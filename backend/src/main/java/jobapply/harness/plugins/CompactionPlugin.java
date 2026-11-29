@@ -26,12 +26,13 @@ import org.springframework.ai.chat.prompt.Prompt;
  *       （{@link #overflow}）下一次拼消息强制压缩，循环重试一次。</li>
  *   <li><b>怎么压缩</b>：从后往前留约 {@link #KEEP} 窗口的最近原文（至少 {@link #MIN_KEPT} 条，不从工具结果中间切开；
  *       超长兜底时只留 {@link #MIN_KEPT} 条），
- *       之前的部分连同上一次的摘要交给模型写成结构化摘要（{@link #SUMMARY_SYSTEM}），追加一行断点到
- *       {@code compactions.jsonl}（{@link SessionCompactions}）。</li>
+ *       之前的部分连同上一次的摘要交给模型写成结构化摘要（系统提示词由 Mode 的 {@code templates.compaction} 给，
+ *       插件里不写业务提示词），追加一行断点到 {@code compactions.jsonl}（{@link SessionCompactions}）。</li>
  *   <li><b>发给模型的</b>：「摘要锚点」一条 + 断点之后的原文。存下的对话（{@code transcript.jsonl}）一条都不改。</li>
  * </ul>
  * 必须排在 Mode 的 {@code plugins:} 最后：前面的插件按对话下标工作（最新页面、旧结果），它们改完以后这里再截掉前面、
- * 平移最新页面的下标。断点的 {@code from} 是 {@code transcript.jsonl} 的下标，所以只用于把全部对话交给循环的 Session。
+ * 平移最新页面的下标。断点的 {@code from} 是原始对话（Session 的 {@code transcript.jsonl}、投递段的
+ * {@code run.conversation()}）的下标，所以只用于把全部对话交给循环的 Mode。
  */
 public final class CompactionPlugin implements Plugin {
 
@@ -51,31 +52,6 @@ public final class CompactionPlugin implements Plugin {
     public static final String ANCHOR = "系统：这个对话太长，早期的内容已经压缩成下面的摘要（原文仍完整保存在对话记录里，"
             + "用户在界面上看得到）。摘要之后是最近的原文。需要早期的细节时重新读取、查候选池或问用户，不要凭摘要编造。\n\n";
 
-    static final String SUMMARY_SYSTEM = """
-            你是对话压缩器。把求职助手和用户的一段早期对话（以及已有的摘要）合并成一份新的结构化摘要，交给助手继续工作。
-            只写对话里真的出现过的事实，不推测、不编造；保留 Job id、公司名、岗位名、链接、文件名等原样；用户的偏好和明确要求尽量保留原话。
-            用中文，总长不超过 1500 字，严格按下面的标题输出（某一节没有内容写「无」）：
-
-            ## 用户目标与偏好
-            ## 已完成的工作与结论
-            ## 岗位与线索（公司 · 岗位 · Job id · 链接 · 状态）
-            ## 进行中与下一步
-            ## 用户原话与约束
-            """;
-
-    static final String APPLY_SUMMARY_SYSTEM = """
-            你是求职投递工作台的对话压缩器。把投递助手和用户的一段早期步骤/对话（以及已有的摘要）结合当前申请状态与 Plan，合并成一份新的结构化摘要，交给助手继续填表。
-            注意：系统的「# 申请状态」（当前阶段、Plan 步骤、字段清单与状态、决定和站点规律）每一步都会自动附在对话末尾，不需要在这里逐条抄写字段表；重点保留结构化状态里没有的对话脉络、用户原话和踩坑经验。
-            只写对话与状态里真的出现过的事实，不推测、不编造；用户的回答、插话、偏好和明确约束尽量保留原话。
-            用中文，总长不超过 1500 字，严格按下面的标题输出（某一节没有内容写「无」）：
-
-            ## 用户原话与约束（回答、插话、偏好原样保留）
-            ## 简历选择与修改结论
-            ## 已完成的 Plan 阶段与页面进展
-            ## 站点/控件踩坑与有效做法
-            ## 待解决与下一步
-            """;
-
     private static final Logger log = LoggerFactory.getLogger(CompactionPlugin.class);
 
     private final ChatModel summarizer;
@@ -83,6 +59,7 @@ public final class CompactionPlugin implements Plugin {
     private final int window;
     private final SessionCompactions store;
     private final Clock clock;
+    private final String summaryPrompt;
     private final Supplier<String> stateSupplier;
     private SessionCompactions.Record anchor;
     private boolean loaded;
@@ -94,28 +71,21 @@ public final class CompactionPlugin implements Plugin {
     private boolean force;
 
     /**
-     * @param summarizer 写摘要的模型（主模型或辅助模型）
-     * @param window     上下文窗口（token）
-     * @param store      断点存在哪
-     */
-    public CompactionPlugin(ChatModel summarizer, int window, SessionCompactions store, Clock clock) {
-        this(summarizer, UsagePlugin.OPENAI, window, store, clock, null);
-    }
-
-    /**
      * @param summarizer    写摘要的模型（主模型或辅助模型）
      * @param provider      接口格式（{@link UsagePlugin#OPENAI} / {@link UsagePlugin#ANTHROPIC} / {@link UsagePlugin#CHATGPT}）
      * @param window        上下文窗口（token）
      * @param store         断点存在哪
-     * @param stateSupplier 投递工作台模式提供最新申请状态与 Plan；Session 模式为 null
+     * @param summaryPrompt 写摘要的系统提示词（Mode 的 {@code templates.compaction}）
+     * @param stateSupplier 有申请状态的 Mode（投递段）提供最新申请状态与 Plan，一起交给摘要模型；没有时为 null
      */
     public CompactionPlugin(ChatModel summarizer, String provider, int window, SessionCompactions store, Clock clock,
-                            Supplier<String> stateSupplier) {
+                            String summaryPrompt, Supplier<String> stateSupplier) {
         this.summarizer = summarizer;
         this.provider = provider == null ? UsagePlugin.OPENAI : provider;
         this.window = window;
         this.store = store;
         this.clock = clock;
+        this.summaryPrompt = summaryPrompt;
         this.stateSupplier = stateSupplier;
     }
 
@@ -207,15 +177,12 @@ public final class CompactionPlugin implements Plugin {
 
     /** 让模型写摘要；出错或写了空的时为 null（记日志，不挡住这次对话）。 */
     private String summarize(String previous, List<AgentRun.Turn> turns) {
-        String systemPrompt;
         String input;
         int clipLimit = Math.max(4_000, window / 2);
         if (stateSupplier == null) {
-            systemPrompt = SUMMARY_SYSTEM;
             input = "# 已有的摘要\n\n" + (previous == null ? "（还没有）" : previous)
                     + "\n\n# 需要并入摘要的对话\n\n" + clip(render(turns), clipLimit);
         } else {
-            systemPrompt = APPLY_SUMMARY_SYSTEM;
             String state = stateSupplier.get();
             String userTurns = renderUserTurns(turns);
             input = "# 已有的摘要\n\n" + (previous == null ? "（还没有）" : previous)
@@ -225,7 +192,7 @@ public final class CompactionPlugin implements Plugin {
                     + "\n\n# 需要并入摘要的早期步骤\n\n" + clip(render(turns), clipLimit);
         }
         try {
-            ChatResponse response = summarizer.call(new Prompt(List.of(new SystemMessage(systemPrompt),
+            ChatResponse response = summarizer.call(new Prompt(List.of(new SystemMessage(summaryPrompt),
                     new UserMessage(input))));
             String text = response == null || response.getResults().isEmpty() ? null
                     : response.getResults().getLast().getOutput().getText();

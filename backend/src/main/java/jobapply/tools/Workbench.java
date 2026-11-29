@@ -226,10 +226,11 @@ public final class Workbench {
         files.addAll(next);
     }
 
-    /** 调了一次模型。 */
-    public void used(long in, long out) {
+    /** 调了一次模型（{@code UsagePlugin} 每次调模型之后交来统一口径的输入、输出 token）：计数并记过程日志。 */
+    public void modelCalled(long in, long out) {
         modelCalls++;
         tokens += in + out;
+        log(RunLog.Entry.modelCall(run.session(), step(), in, out));
     }
 
     public void log(RunLog.Entry entry) {

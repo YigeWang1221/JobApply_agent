@@ -22,7 +22,7 @@ import org.springframework.core.env.ConfigurableEnvironment;
 /**
  * 申请线程用到的 Bean。浏览器连接在第一次调用接口时才建立，应用启动时不连接 Chrome、不写 storage。
  * 主模型在 Agent 循环用到时才从 {@link ModelRegistry} 取，所以启动时可以还没有配置；没有配置时申请线程的状态里会显示
- * 「还没有配置主模型」。对话 Agent（{@link SessionRunner}）同样每次运行时才取主模型。
+ * 「还没有配置主模型」。Session 对话（{@link SessionRunner}）同样每次运行时才取主模型。
  */
 @Configuration
 @EnableConfigurationProperties({StorageProperties.class, BrowserMcpProperties.class, HarnessProperties.class,

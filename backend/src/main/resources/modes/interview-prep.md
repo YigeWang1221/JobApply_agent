@@ -3,7 +3,8 @@ name: interview-prep
 description: 面试准备的子任务：按 JD、简历、这家公司以前的复盘和题库整理可能被问的问题和准备提纲，按需沉淀到轮次复盘和 review，交回要点
 tools: [followup, experience]
 allow-tools: [read_jd, read_resume, search_experience, save_review, remember, read_skill]
-plugins: [followup-context, limit-note]
+plugins: [followup-context]
+needs-job: true
 drop-reply-when-stopped: false
 tool-call-limit: per-message
 skills:

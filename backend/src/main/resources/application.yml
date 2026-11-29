@@ -65,9 +65,9 @@ jobapply:
   harness:
     # Agent 循环的兜底上限：到了让模型总结做到哪了，交给用户决定要不要继续；0 = 不限。
     # 下面两项是默认值：设置页「工具调用上限」改过后存在 storage/settings/tool-calls.yaml，以它为准（C018）
-    # 申请 Agent 一次运行最多这么多次工具调用
+    # 投递段一次运行最多这么多次工具调用
     tool-calls-per-run: 150
-    # 对话 Agent 每条消息（一轮）最多这么多次工具调用
+    # Session 对话每条消息（一轮）最多这么多次工具调用
     tool-calls-per-message: 40
     # 重复操作的提醒（只在工具结果里告诉模型，不强制停）
     same-element-failures: 3

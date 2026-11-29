@@ -20,6 +20,8 @@ import java.util.List;
  * @param error        失败的原因；没有时为 null
  * @param lastPage     浏览器那边的状态（C006-fix-runtime-2）：最后的页面地址（接着做时按它认回原页）、用户批准过的一次点击、
  *                     结束时页面是否像已经投递；旧记录里没有，为 null
+ * @param resumeFirst  这次申请开始时还没有选定简历（P-003）：先在工作台里排简历，不打开浏览器页面，选定后再填表；
+ *                     旧记录里没有，为 false
  */
 public record AgentRun(
         String project,
@@ -38,7 +40,8 @@ public record AgentRun(
         Usage usage,
         String error,
         List<Turn> conversation,
-        LastPage lastPage) {
+        LastPage lastPage,
+        Boolean resumeFirst) {
 
     public static final String RUNNING = "running";
     public static final String WAITING_USER = "waiting_user";
@@ -64,13 +67,20 @@ public record AgentRun(
         conversation = conversation == null ? List.of() : List.copyOf(conversation);
         usage = usage == null ? new Usage(0, 0, 0) : usage;
         round = Math.max(1, round);
+        resumeFirst = Boolean.TRUE.equals(resumeFirst);
     }
 
-    /** 新开始的一次申请：对话里只有一条开始的说明。 */
+    /** 新开始的一次申请：对话里只有一条开始的说明，开始时直接打开岗位页。 */
     public static AgentRun start(String project, String job, String session, String company, String title,
                                  String url, String opening) {
+        return start(project, job, session, company, title, url, opening, false);
+    }
+
+    /** @param resumeFirst 先在工作台里排简历、选定后再打开页面填表（{@link #resumeFirst()}） */
+    public static AgentRun start(String project, String job, String session, String company, String title,
+                                 String url, String opening, boolean resumeFirst) {
         return new AgentRun(project, job, session, company, title, url, RUNNING, null, null, null, null,
-                null, 1, null, null, List.of(Turn.user(opening)), null);
+                null, 1, null, null, List.of(Turn.user(opening)), null, resumeFirst);
     }
 
     /**
@@ -83,27 +93,28 @@ public record AgentRun(
             turns.add(reply);
         }
         return new AgentRun(project, job, session, company, title, url, RUNNING, null, null, null,
-                state, files, round, usage, null, turns, lastPage == null ? null : lastPage.submitted(false));
+                state, files, round, usage, null, turns, lastPage == null ? null : lastPage.submitted(false),
+                resumeFirst);
     }
 
     public AgentRun withProgress(ApplicationState state, Usage usage, List<Turn> conversation) {
         return new AgentRun(project, job, session, company, title, url, status, message, questions, fileSlots,
-                state, files, round, usage, error, conversation, lastPage);
+                state, files, round, usage, error, conversation, lastPage, resumeFirst);
     }
 
     public AgentRun withState(ApplicationState state) {
         return new AgentRun(project, job, session, company, title, url, status, message, questions, fileSlots,
-                state, files, round, usage, error, conversation, lastPage);
+                state, files, round, usage, error, conversation, lastPage, resumeFirst);
     }
 
     public AgentRun waiting(String message, List<Question> questions, List<FileSlot> fileSlots) {
         return new AgentRun(project, job, session, company, title, url, WAITING_USER, message, questions, fileSlots,
-                state, files, round, usage, null, conversation, lastPage);
+                state, files, round, usage, null, conversation, lastPage, resumeFirst);
     }
 
     public AgentRun ready(String message) {
         return new AgentRun(project, job, session, company, title, url, READY, message, null, null, state,
-                files, round, usage, null, conversation, lastPage);
+                files, round, usage, null, conversation, lastPage, resumeFirst);
     }
 
     /** 停在提交前；{@code pageShowsSubmitted}：模型看最新页面判断已经像投递成功了。 */
@@ -114,7 +125,7 @@ public record AgentRun(
 
     public AgentRun failed(String error) {
         return new AgentRun(project, job, session, company, title, url, FAILED, null, null, null, state,
-                files, round, usage, error, conversation, lastPage);
+                files, round, usage, error, conversation, lastPage, resumeFirst);
     }
 
     /** 对话末尾追加一条（结束说明，C006-fix-final-reply）。 */
@@ -122,18 +133,18 @@ public record AgentRun(
         List<Turn> turns = new ArrayList<>(conversation);
         turns.add(turn);
         return new AgentRun(project, job, session, company, title, url, status, message, questions, fileSlots,
-                state, files, round, usage, error, turns, lastPage);
+                state, files, round, usage, error, turns, lastPage, resumeFirst);
     }
 
     /** 记下浏览器那边的状态（每轮存盘前由申请循环更新）。 */
     public AgentRun withLastPage(LastPage lastPage) {
         return new AgentRun(project, job, session, company, title, url, status, message, questions, fileSlots,
-                state, files, round, usage, error, conversation, lastPage);
+                state, files, round, usage, error, conversation, lastPage, resumeFirst);
     }
 
     public AgentRun withFiles(List<StagedFile> files) {
         return new AgentRun(project, job, session, company, title, url, status, message, questions, fileSlots,
-                state, files, round, usage, error, conversation, lastPage);
+                state, files, round, usage, error, conversation, lastPage, resumeFirst);
     }
 
     /** 结束时页面像已经投递成功了（模型在 {@code finish} 里判断）。 */
@@ -303,7 +314,7 @@ public record AgentRun(
     /**
      * 用户附在一条消息里的文件（C006 附件）。
      *
-     * @param file 申请 Agent 里 {@code browser_file_upload} 用的文件编号（同 {@link AgentRun#files()}）；Session 里为 null
+     * @param file 投递段里 {@code browser_file_upload} 用的文件编号（同 {@link AgentRun#files()}）；Session 里为 null
      */
     public record Attachment(String id, String name, String contentType, Integer file) {
     }

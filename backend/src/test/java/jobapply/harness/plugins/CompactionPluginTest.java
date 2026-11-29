@@ -6,6 +6,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import jobapply.agents.Mode;
+import jobapply.agents.Modes;
 import java.util.concurrent.atomic.AtomicInteger;
 import jobapply.domain.AgentRun;
 import jobapply.domain.ApplicationState;
@@ -198,8 +201,9 @@ class CompactionPluginTest {
                         "edu.school", ApplicationState.VERIFIED, null, List.of(), null)),
                 List.of("站点日期框需要点确定"));
         String stateText = StateView.render("Example · Backend Intern", state);
+        String prompt = Modes.get(storage.layout, Modes.APPLY).template(Mode.COMPACTION, Map.of());
         CompactionPlugin plugin = new CompactionPlugin(summarizer, UsagePlugin.OPENAI, WINDOW, jobStore,
-                storage.clock, () -> stateText);
+                storage.clock, prompt, () -> stateText);
 
         List<AgentRun.Turn> turns = new ArrayList<>();
         turns.add(AgentRun.Turn.user("优先用英文简历，遇到城市写 Shanghai"));
@@ -211,7 +215,7 @@ class CompactionPluginTest {
         plugin.context(view);
 
         assertThat(jobStore.read()).hasSize(1);
-        assertThat(summarizer.lastSystem).isEqualTo(CompactionPlugin.APPLY_SUMMARY_SYSTEM);
+        assertThat(summarizer.lastSystem).isEqualTo(prompt);
         assertThat(summarizer.lastInput)
                 .contains("第 2/4 步：教育经历")
                 .contains("[doing] 填写教育经历")
@@ -225,7 +229,7 @@ class CompactionPluginTest {
     @Test
     void anthropicCacheTokensCountTowardEightyPercentThreshold() {
         CompactionPlugin plugin = new CompactionPlugin(summarizer, UsagePlugin.ANTHROPIC, WINDOW, store,
-                storage.clock, null);
+                storage.clock, sessionPrompt(), null);
         List<AgentRun.Turn> turns = new ArrayList<>(rounds(3));
         plugin.context(view(turns));
         assertThat(store.read()).isEmpty();
@@ -244,7 +248,13 @@ class CompactionPluginTest {
     }
 
     private CompactionPlugin plugin() {
-        return new CompactionPlugin(summarizer, WINDOW, store, storage.clock);
+        return new CompactionPlugin(summarizer, UsagePlugin.OPENAI, WINDOW, store, storage.clock, sessionPrompt(),
+                null);
+    }
+
+    /** 摘要提示词在 Mode 里（P-003）：用内置 session Mode 的 templates.compaction。 */
+    private String sessionPrompt() {
+        return Modes.get(storage.layout, Modes.SESSION).template(Mode.COMPACTION, Map.of());
     }
 
     private static ContextView view(List<AgentRun.Turn> turns) {

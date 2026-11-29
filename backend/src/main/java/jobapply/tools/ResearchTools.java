@@ -31,7 +31,7 @@ import jobapply.persistence.StorageLayout;
 import org.springframework.ai.tool.definition.ToolDefinition;
 
 /**
- * 交给对话 Agent（Session Mode：调研、管理候选池、开始申请）的工具（C005）：定义和执行。浏览器只给读和翻页用的那几个（快照、查找、导航、点击、
+ * 交给 Session 对话（Session Mode：调研、管理候选池、开始申请）的工具（C005）：定义和执行。浏览器只给读和翻页用的那几个（快照、查找、导航、点击、
  * 输入、按键、等待、列出/切换标签页），不给填表和上传。投递之后的记状态、轮次和复盘不在这里，在工作台的后续段
  * （{@link FollowupTools}，C022）。
  */
@@ -48,7 +48,7 @@ public final class ResearchTools {
     public static final String CHOOSE_RESUME = "choose_resume";
     public static final String ASK_USER = ControlTools.ASK_USER;
     public static final String READ_SKILL = ControlTools.READ_SKILL;
-    /** 直接写本地 memory（C014），定义和申请 Agent 共用一份。 */
+    /** 直接写本地 memory（C014），定义和投递段共用一份。 */
     public static final String REMEMBER = ControlTools.REMEMBER;
 
     /**

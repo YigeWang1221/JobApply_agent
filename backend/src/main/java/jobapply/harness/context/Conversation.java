@@ -21,7 +21,7 @@ import org.springframework.ai.content.Media;
 import org.springframework.util.MimeTypeUtils;
 
 /**
- * 把一段对话（{@link AgentRun.Turn}）拼成交给模型的消息（申请 Agent 和对话 Agent 共用）：系统提示词 → 上下文 → 对话。
+ * 把一段对话（{@link AgentRun.Turn}）拼成交给模型的消息（投递段和 Session 对话共用）：系统提示词 → 上下文 → 对话。
  * 只有最新一份快照原样给出，标明是网页内容；更早的都省略。最新一份只是弹出层（{@link PopupView}）时，它之前那份整页
  * 快照（{@link LatestPage#base}）也照原样留着。快照在这里再过一遍 {@link SnapshotRedactor}，C 级输入框的值不会发给模型。
  * <p>
@@ -86,7 +86,7 @@ public final class Conversation {
         return messages(systemPrompt, context, turns, latest, attachments, null);
     }
 
-    /** @param state 申请状态那一段（C019），接在最后一条消息的末尾；为 null 时不放（对话 Agent） */
+    /** @param state 申请状态那一段（C019），接在最后一条消息的末尾；为 null 时不放（Session 对话） */
     public static List<Message> messages(String systemPrompt, String context, List<AgentRun.Turn> turns,
                                          LatestPage latest, AttachmentStore attachments, String state) {
         Set<Integer> withImages = new HashSet<>();

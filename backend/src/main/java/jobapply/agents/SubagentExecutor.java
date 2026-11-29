@@ -3,9 +3,7 @@ package jobapply.agents;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
-import jobapply.config.OpenCodeSession;
 import jobapply.domain.AgentRun;
 import jobapply.domain.SubRun;
 import jobapply.domain.Timestamps;
@@ -33,14 +31,15 @@ public final class SubagentExecutor {
 
     /** 最深一层（Session 0 → Job 线程 / Subagent 1 → Subagent 2）。 */
     public static final int MAX_DEPTH = 2;
-    /** 针对一个 Job 的子 Mode：没有 Job 时不起子运行，直接告诉模型要写 {@code job}。 */
-    static final Set<String> NEEDS_JOB = Set.of(Modes.RESUME_MATCH, Modes.PORTAL_CHECK, Modes.INTERVIEW_PREP,
-            Modes.REFLECT);
     /** 交回父运行的结果最多这么多字。 */
     static final int MAX_RESULT = 3_000;
 
-    /** 一次运行在树里的位置（放在 {@link RunContext} 里）。 */
-    public record Frame(String runId, int depth) {
+    /**
+     * 一次运行在树里的位置（放在 {@link RunContext} 里）。
+     *
+     * @param subagent 是不是子运行（交回父运行，不和用户说话；{@code ending} 插件按它决定怎么收尾）
+     */
+    public record Frame(String runId, int depth, boolean subagent) {
     }
 
     private static final Logger log = LoggerFactory.getLogger(SubagentExecutor.class);
@@ -79,10 +78,12 @@ public final class SubagentExecutor {
                     throw new IllegalArgumentException("这里不能交给 " + mode + "，只能交给 " + allowed);
                 }
                 String target = job != null && !job.isBlank() ? job : parent.job();
-                if (target == null && NEEDS_JOB.contains(mode)) {
+                Mode child = Modes.get(services.layout(), mode);
+                // 针对一个 Job 的子 Mode（frontmatter needs-job: true）：没有 Job 时不起子运行，告诉模型要写 job
+                if (target == null && child.needsJob()) {
                     throw new IllegalArgumentException("交给 " + mode + " 要写 job（这件事针对的 Job id），请带上 job 再调一次");
                 }
-                SubRun run = run(Modes.get(services.layout(), mode), parent.project(), parent.session(), target, frame.runId(),
+                SubRun run = run(child, parent.project(), parent.session(), target, frame.runId(),
                         frame.depth() + 1, task, new RunControl(control.stop(), null, LoopObserver.NONE,
                                 control.toolCallLimit()));
                 return forParent(run);
@@ -106,7 +107,7 @@ public final class SubagentExecutor {
         String id = "sub-" + UUID.randomUUID().toString().substring(0, 13);
         String owner = tabOwner(id);
         RunContext ctx = new RunContext(services, project, session, job, owner);
-        ctx.put(Frame.class, new Frame(id, depth));
+        ctx.put(Frame.class, new Frame(id, depth, true));
         AgentRun.Turn brief = AgentRun.Turn.user(task, List.of());
         List<AgentRun.Turn> turns = Collections.synchronizedList(new ArrayList<>(List.of(brief)));
         SubRun started = new SubRun(id, mode.name(), depth, parentRunId, project, session, job, task, SubRun.RUNNING,
@@ -115,11 +116,10 @@ public final class SubagentExecutor {
         String status;
         String result;
         try {
-            LoopEnd end = OpenCodeSession.call("jobapply-" + id, () -> agent.run(mode, ctx, List.of(brief), control,
-                    turn -> {
-                        turns.add(turn);
-                        save(started.withTurns(List.copyOf(turns)), false);
-                    }));
+            LoopEnd end = agent.run(mode, ctx, List.of(brief), control, turn -> {
+                turns.add(turn);
+                save(started.withTurns(List.copyOf(turns)), false);
+            });
             switch (end) {
                 case LoopEnd.Answered answered -> {
                     status = SubRun.DONE;

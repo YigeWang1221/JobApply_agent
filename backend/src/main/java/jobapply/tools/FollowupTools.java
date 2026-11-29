@@ -22,7 +22,7 @@ import org.springframework.ai.tool.definition.ToolDefinition;
 
 /**
  * 工作台「后续」段的工具（C022）：投递之后记状态、记轮次、写复盘，读这份申请用的简历和 JD，浏览器只读地看邮箱或官网。
- * 原来在 Session 的对话 Agent 那里（C007、C014-A），现在跟着申请走；工作台就是这一个 Job，所以不再写 {@code job}。
+ * 原来在 Session 对话那里（C007、C014-A），现在跟着申请走；工作台就是这一个 Job，所以不再写 {@code job}。
  * 定义和执行都在这里；{@link #MARK_SUBMITTED}、{@link #RECORD_OUTCOME} 的执行在 {@link WorkbenchTools}。
  * {@link #MARK_SUBMITTED} 给投递段（用户在工作台里说「投了」），后续段已经是投递之后，不用它。
  */

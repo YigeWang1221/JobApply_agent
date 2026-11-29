@@ -29,7 +29,6 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import jobapply.config.HarnessProperties;
-import jobapply.config.OpenCodeSession;
 import jobapply.domain.Actor;
 import jobapply.domain.AgentRun;
 import jobapply.domain.ApplicationState;
@@ -43,7 +42,7 @@ import jobapply.domain.PrepState;
 import jobapply.domain.Transition;
 import jobapply.harness.policies.BrowserToolPolicy;
 import jobapply.harness.policies.SubmitWords;
-import jobapply.agents.BaseAgent;
+import jobapply.agents.AgentLauncher;
 import jobapply.agents.Modes;
 import jobapply.domain.SubRun;
 import jobapply.harness.runtime.RunControl;
@@ -74,7 +73,7 @@ import org.springframework.ai.chat.model.ChatModel;
 
 /**
  * 统一 Job 线程（C030 Slice 4，agent-runtime.md 7.1 / 7.9）：一个 Job 一条运行线程，贯穿投递段和后续段。开始、回复 /
- * 发消息、插话、停止都从这里进；流程由 Base Agent（{@link BaseAgent}）里的模型决定。查状态是一个 {@code portal-check}
+ * 发消息、插话、停止都从这里进；流程由 Base Agent（经 {@link AgentLauncher} 起）里的模型决定。查状态是一个 {@code portal-check}
  * Subagent（{@link #portalCheck}），不进后续段的对话。
  * <p>
  * <b>Mode 只看 {@code job.md} 的 {@code phase}</b>（{@link JobStatus#applySegment}）：还在投递段（没有阶段或 prep）时一条消息是
@@ -127,6 +126,11 @@ public final class JobThreadService implements AutoCloseable {
     static final String FOLLOWUP_INTERRUPTED_ERROR = "应用重启了，上一次运行被中断。回复后接着做。";
     /** 运行中插话交给投递段时的开头（C010；申请 Mode 的提示词里说插话优先）。收件箱里存原话，取走时才加。 */
     static final String INSERTED = "用户插话：";
+    /** 申请 Mode 的开场白模板（{@code modes/apply.md} 的 {@code templates:}）：已选定简历、说了不用排、先排简历。 */
+    static final String OPENING_CHOSEN = "opening-chosen";
+    static final String OPENING_SKIPPED = "opening-skipped";
+    static final String OPENING_RESUME_FIRST = "opening-resume-first";
+
     /** 排队时用户要求停下：轮到它时不跑。 */
     static final String STOPPED_IN_QUEUE = "排队时按你的要求停下了，还没有开始。回复后重新排队。";
 
@@ -138,8 +142,8 @@ public final class JobThreadService implements AutoCloseable {
     private final StorageLayout layout;
     private final Clock clock;
     private final BrowserSession browser;
-    private final Supplier<ChatModel> mainModel;
-    private final IntSupplier contextWindow;
+    /** 起 Agent 运行的唯一入口（P-003）：投递段、后续段、查状态共用一份服务。 */
+    private final AgentLauncher launcher;
     private final HarnessProperties limits;
     private final WebFetch fetch;
     private final JobThreadStore store;
@@ -218,13 +222,11 @@ public final class JobThreadService implements AutoCloseable {
     public JobThreadService(StorageLayout layout, Clock clock, BrowserSession browser, Supplier<ChatModel> mainModel,
                             IntSupplier contextWindow, HarnessProperties limits, RuntimeEvents events,
                             ExperienceIndex experience, WebFetch fetch) {
-        this.contextWindow = contextWindow;
         this.experience = experience;
         this.events = events;
         this.layout = layout;
         this.clock = clock;
         this.browser = browser;
-        this.mainModel = mainModel;
         this.fetch = fetch;
         this.limits = limits == null ? HarnessProperties.defaults() : limits;
         this.store = new JobThreadStore(layout, clock);
@@ -250,6 +252,8 @@ public final class JobThreadService implements AutoCloseable {
             thread.setDaemon(true);
             return thread;
         });
+        this.launcher = new AgentLauncher(mainModel, contextWindow, new AgentServices(layout, clock, browser, fetch,
+                null, experience, events::changed, null, this::noteToSession, this.limits, events::subrun));
     }
 
     /** 事件日志：每个 Job 的线程现在在做什么、推送（C006-fix）。 */
@@ -297,7 +301,7 @@ public final class JobThreadService implements AutoCloseable {
     // ---- 开始、回复、插话 ----
 
     /**
-     * 对一个 Job 开始申请线程的投递段。还是候选（新发现 / 想投）时先转为申请（C005：候选池和对话 Agent 都从这里开始）。
+     * 对一个 Job 开始申请线程的投递段。还是候选（新发现 / 想投）时先转为申请（C005：候选池和 Session 对话都从这里开始）。
      * 对同一个 Job 再次开始会丢掉上一次投递段的对话，重新开始。
      */
     public synchronized ApplicationStatus start(String jobId, String projectId, String sessionId) {
@@ -341,27 +345,19 @@ public final class JobThreadService implements AutoCloseable {
         }
         boolean skipped = job.extra().get("resume_choice") instanceof Map<?, ?> choice
                 && choice.get("skipped") != null;
-        String opening;
+        // 开场白在申请 Mode 的 templates 里（P-003）：已选定简历、说了不用排、先排简历三种
+        boolean resumeFirst = resume == null && sent == null && !skipped;
+        Map<String, String> vars = new LinkedHashMap<>();
+        vars.put("company", job.posting().company());
+        vars.put("title", job.posting().title());
         if (resume != null || sent != null) {
-            String chosenName = resume != null ? assets.find(resume).get().fileName() + "（" + resume + "）"
-                    : sent.name() + "（用户在对话里发来的，只用于这次申请）";
-            opening = "开始申请：" + job.posting().company() + " · " + job.posting().title()
-                    + "。先看页面：判断要不要登录、怎么进入申请表，然后按工作方法填写，停在最终提交之前。"
-                    + "\n简历：已选定用 " + chosenName
-                    + "，已经是文件 1，到简历上传位置直接 browser_file_upload 文件 1，不用再问。填项目、实习、教育和描述"
-                    + "之前先 read_resume 读文件 1 的原文。";
-        } else if (skipped) {
-            opening = "开始申请：" + job.posting().company() + " · " + job.posting().title()
-                    + "。先看页面：判断要不要登录、怎么进入申请表，然后按工作方法填写，停在最终提交之前。";
-        } else {
-            opening = "开始申请：" + job.posting().company() + " · " + job.posting().title()
-                    + "。第一步先在工作台里帮用户匹配简历：调用 read_jd 读岗位要求、list_resumes 和 read_resume 读本 Project 的全部简历，"
-                    + "在回复里给出一张简历匹配度排名表（名次 | 简历 | 匹配理由 | 缺口）和针对本岗位的简历修改建议，"
-                    + "然后用 ask_user 请用户确认用哪一份（用户也可以直接上传改好的简历，或说不用排直接投）。"
-                    + "用户确认后调用 choose_resume 选定简历，再打开岗位页面填写申请表，停在最终提交前。";
+            vars.put("resume", resume != null ? assets.find(resume).get().fileName() + "（" + resume + "）"
+                    : sent.name() + "（用户在对话里发来的，只用于这次申请）");
         }
+        String opening = launcher.mode(Modes.APPLY).template(resume != null || sent != null ? OPENING_CHOSEN
+                : skipped ? OPENING_SKIPPED : OPENING_RESUME_FIRST, vars);
         AgentRun run = AgentRun.start(projectId, jobId, sessionId, job.posting().company(), job.posting().title(), url,
-                opening);
+                opening, resumeFirst);
         uploads.reset(jobId);
         if (resume != null) {
             run = run.withFiles(stage(run, List.of(new Choice(
@@ -904,7 +900,7 @@ public final class JobThreadService implements AutoCloseable {
         return concurrency();
     }
 
-    /** 工具调用上限（C018）：投递段每次运行、对话 Agent 和后续段每条消息，设置页改了马上生效。 */
+    /** 工具调用上限（C018）：投递段每次运行、 Session 对话和后续段每条消息，设置页改了马上生效。 */
     public ToolCallLimits toolCallLimits() {
         return toolCalls;
     }
@@ -1057,17 +1053,12 @@ public final class JobThreadService implements AutoCloseable {
         try {
             List<AgentRun.Turn> history = store.followupTurns(projectId, jobId).stream()
                     .map(SessionRepository.TimedTurn::turn).toList();
-            BaseAgent agent = newAgent(new AgentServices(layout, clock, browser, fetch, null,
-                    experience, events::changed, null, this::noteToSession, null, events::subrun));
-            // 发往 OpenCode 的模型请求带这份申请后续段的 id（C025-fix）
-            OpenCodeSession.run("jobapply-followup-" + jobId, () -> agent.followup(projectId, jobId, session,
-                    history, new RunControl(() -> stopRequested.contains(jobId), () -> inbox.take(jobId),
-                            events.followupObserver(jobId), toolCalls::perMessage),
-                    turn -> {
+            launcher.followup(projectId, jobId, session, history, new RunControl(() -> stopRequested.contains(jobId),
+                    () -> inbox.take(jobId), events.followupObserver(jobId), toolCalls::perMessage), turn -> {
                         if (!discarded.contains(jobId)) {
                             store.appendFollowup(projectId, jobId, turn);
                         }
-                    }));
+                    });
         } catch (RuntimeException e) {
             error = rootMessage(e);
             log.warn("Job {} 的后续段出错：{}", jobId, error);
@@ -1106,7 +1097,7 @@ public final class JobThreadService implements AutoCloseable {
      */
     void checkReady(Job job) {
         sessionOf(job);
-        mainModel.get();
+        launcher.requireModel();
     }
 
     /**
@@ -1127,11 +1118,10 @@ public final class JobThreadService implements AutoCloseable {
      */
     SubRun portalCheck(Job job, BooleanSupplier stop) {
         String session = sessionOf(job);
-        BaseAgent agent = newAgent(new AgentServices(layout, clock, browser, fetch, null,
-                experience, events::changed, null, this::noteToSession, null, events::subrun));
-        String task = "查这份申请（" + job.posting().company() + " · " + job.posting().title() + "）现在在官网上的状态，"
-                + "用 record_portal_check 记下（只读，不登录）。";
-        return agent.subagent(Modes.PORTAL_CHECK, job.project(), session, job.id(), job.id(), 1, task,
+        // 任务文本在 portal-check Mode 的 templates.task 里（P-003）
+        String task = launcher.mode(Modes.PORTAL_CHECK).template("task", Map.of("company", job.posting().company(),
+                "title", job.posting().title()));
+        return launcher.subagent(Modes.PORTAL_CHECK, job.project(), session, job.id(), job.id(), 1, task,
                 new RunControl(stop, null, null, toolCalls::perMessage));
     }
 
@@ -1174,7 +1164,7 @@ public final class JobThreadService implements AutoCloseable {
                 + " 在下面回复，它会再试。"));
     }
 
-    /** 这次运行里已经记为已投递了（申请 Agent 的 mark_submitted）或者结束了（record_outcome）。读不出时当作没有。 */
+    /** 这次运行里已经记为已投递了（投递段的 mark_submitted）或者结束了（record_outcome）。读不出时当作没有。 */
     private boolean appliedNow(AgentRun run) {
         try {
             JobStatus status = jobs.load(run.project(), run.job()).status();
@@ -1189,23 +1179,12 @@ public final class JobThreadService implements AutoCloseable {
         return flat.length() > max ? flat.substring(0, max) + "…" : flat;
     }
 
-    private BaseAgent newAgent(AgentServices services) {
-        ChatModel model = mainModel.get();
-        return contextWindow == null ? new BaseAgent(model, services)
-                : new BaseAgent(model, services, contextWindow.getAsInt());
-    }
-
     private AgentRun executeApply(AgentRun run) {
-        // 开始和回复都是用户的动作：浏览器断着的话再留一次重连，由第一次用浏览器时的 ensureConnected 去连；
-        // 连不上时申请 Mode 照常停下等你（C006-fix-browser 第 1 节，不再在这里单独重连）
-        browser.retryOnNextUse();
+        // 开始和回复都是用户的动作：launcher 每次运行再取模型（C006-fix-2 第 6 条）、给浏览器再留一次重连
+        // （C006-fix-browser 第 1 节）；连不上时申请 Mode 照常停下等你
         String jobId = run.job();
-        // 每次运行再取模型（C006-fix-2 第 6 条）：改了模型设置，下一次运行就用新的
-        BaseAgent agent = newAgent(new AgentServices(layout, clock, browser, null, null,
-                experience, null, null, this::noteToSession, limits, events::subrun));
         // 每轮存盘后发一次 changed：工作台侧栏的「进度」跟着申请状态刷新（C019）
-        // 发往 OpenCode 的模型请求带这份申请的对话 id（C025-fix）
-        return OpenCodeSession.call("jobapply-apply-" + jobId, () -> agent.apply(run, new RunControl(
+        return launcher.apply(run, new RunControl(
                 () -> stopRequested.contains(jobId),
                 () -> inbox.take(jobId).stream().map(turn -> AgentRun.Turn.user(INSERTED + turn.text(),
                         turn.attachments())).toList(),
@@ -1214,7 +1193,7 @@ public final class JobThreadService implements AutoCloseable {
                         store.saveRun(progressed);
                         events.changed(progressed.session(), progressed.job());
                     }
-                }));
+                });
     }
 
     /** 投递段一次运行结束：按结果更新 {@code prep_state}；停在提交前时把报告定稿、清空上传区。 */

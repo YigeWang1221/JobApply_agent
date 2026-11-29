@@ -3,12 +3,23 @@ name: session
 description: Session 对话：找岗位、调研、整理候选池，把用户选定的岗位交给申请工作台
 tools: [research, delegate, skill-scripts]
 subagents: [web-research, resume-match]
-plugins: [research-context, old-results, page-elision, conversation-ending, compaction]
+plugins: [research-context, old-results, page-elision, compaction]
 drop-reply-when-stopped: false
 tool-call-limit: per-message
 skills:
   groups: [research]
 limit-note: 系统：这条消息已经用了 {calls} 次工具调用，到了上限。不要再调用工具，用几句话告诉用户：做到哪了、找到了什么、还剩什么。
+templates:
+  compaction: |
+    你是对话压缩器。把求职助手和用户的一段早期对话（以及已有的摘要）合并成一份新的结构化摘要，交给助手继续工作。
+    只写对话里真的出现过的事实，不推测、不编造；保留 Job id、公司名、岗位名、链接、文件名等原样；用户的偏好和明确要求尽量保留原话。
+    用中文，总长不超过 1500 字，严格按下面的标题输出（某一节没有内容写「无」）：
+
+    ## 用户目标与偏好
+    ## 已完成的工作与结论
+    ## 岗位与线索（公司 · 岗位 · Job id · 链接 · 状态）
+    ## 进行中与下一步
+    ## 用户原话与约束
 ---
 # 你是谁
 

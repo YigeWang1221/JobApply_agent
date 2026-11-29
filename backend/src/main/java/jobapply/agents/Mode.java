@@ -18,11 +18,15 @@ import jobapply.harness.context.SkillCatalog;
  * @param toolCallLimit        {@code per-run}（申请一次运行）或 {@code per-message}（对话每条消息），上限的值在设置页
  * @param limitNote            到了上限时的系统说明，{@code {calls}} 换成已经用掉的次数
  * @param skills               这个 Mode 的 skill 目录范围
+ * @param needsJob             {@code needs-job: true}：这件事针对一个 Job，交给它（{@code delegate}）时必须有 Job
+ * @param templates            {@code templates:} 里的文字模板（开场白、任务文本、压缩摘要提示词……），{@code {名字}} 是占位；
+ *                             storage 里的 Mode 缺某一段时用内置同名 Mode 的那一段（{@link Modes}）
  * @param source               从哪个文件读的（报错时写清是哪个文件）
  */
 public record Mode(String name, String description, String system, List<String> tools, List<String> allowTools,
                    List<String> plugins, List<String> subagents, boolean dropReplyWhenStopped, String toolCallLimit,
-                   String limitNote, SkillScope skills, String source) {
+                   String limitNote, SkillScope skills, boolean needsJob, Map<String, String> templates,
+                   String source) {
 
     public static final String PER_RUN = "per-run";
     public static final String PER_MESSAGE = "per-message";
@@ -32,6 +36,27 @@ public record Mode(String name, String description, String system, List<String> 
         allowTools = List.copyOf(allowTools);
         plugins = List.copyOf(plugins);
         subagents = List.copyOf(subagents);
+        templates = templates == null ? Map.of() : Map.copyOf(templates);
+    }
+
+    /** 压缩摘要的系统提示词（{@code templates.compaction}，{@code compaction} 插件用）。 */
+    public static final String COMPACTION = "compaction";
+
+    /**
+     * 取一段模板，{@code {名字}} 换成 {@code vars} 里的值（没给的占位原样留着）。
+     *
+     * @throws IllegalArgumentException 这个 Mode（和同名的内置 Mode）都没有这一段
+     */
+    public String template(String key, Map<String, String> vars) {
+        String text = templates.get(key);
+        if (text == null) {
+            throw new IllegalArgumentException(source + " 的 templates 里没有 " + key);
+        }
+        String out = text.strip();
+        for (Map.Entry<String, String> var : vars.entrySet()) {
+            out = out.replace("{" + var.getKey() + "}", var.getValue() == null ? "" : var.getValue());
+        }
+        return out;
     }
 
     /**

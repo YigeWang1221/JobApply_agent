@@ -336,7 +336,7 @@ public final class RuntimeEvents {
         return current == null ? null : new InFlight(current.assistant(), Map.copyOf(current.results()));
     }
 
-    /** 对话 Agent 的循环（{@code job} 为 null）或申请线程（{@code job} 是它的 Job，{@code session} 是它所在的 Session）。 */
+    /** Session 对话的循环（{@code job} 为 null）或申请线程（{@code job} 是它的 Job，{@code session} 是它所在的 Session）。 */
     LoopObserver observer(String session, String job) {
         return observer(session, job, key(session, job));
     }
