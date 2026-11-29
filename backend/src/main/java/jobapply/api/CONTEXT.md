@@ -1,0 +1,48 @@
+# jobapply.api
+
+## 模块职责
+
+提供本地 Web 前端所需的 HTTP/SSE REST 接口（无独立 DTO 映射层，直接由 Controller 与 `Views` 组合只读视图与请求记录），同时负责同源与写接口内容类型防护（`LocalRequestGuard`）及全局异常到标准错误 JSON 的映射（`ApiErrors`）。
+
+## 文件 / 子包地图
+
+| 文件 | 职责 |
+| --- | --- |
+| `LocalRequestGuard.java` | `OncePerRequestFilter` 请求守卫：校验 `Origin` 白名单并限制写请求须为 JSON（上传除外） |
+| `ApiErrors.java` | `@RestControllerAdvice` 全局异常处理，统一映射为 `{"error": "<原因>"}` 与对应 HTTP 状态码 |
+| `Views.java` | 只读视图组装器，构建 `JobView`、`PortalCheckView`、`ProposalView`、`RoundView` 及折叠对话消息流 |
+| `ProjectController.java` | `/api/projects`、`/api/jobs`：Project 列表/创建/更新/软删除、全局 Job 列表、新建 Session（201） |
+| `SessionController.java` | `/api/sessions/{id}`：读写对话、发消息（202 后台跑）、附件上传/读取、重生成与停止 |
+| `ApplicationController.java` | `/api/jobs/{jobId}`：投递段启动/状态/回复（202）、附件、停止、填写报告与工作区清理 |
+| `FollowupController.java` | `/api/jobs/{id}/followup`：投递后「后续」段对话、发消息（202）、附件、单岗查状态与停止 |
+| `JobController.java` | `/api/jobs/{id}`：Job 详情、候选池 `PATCH /lead`、手动标记已投/未投、结果记录、重开与轮次复盘读取 |
+| `EventController.java` | `GET /api/events` SSE 实时事件流（支持 `session`/`job` 过滤、`Last-Event-ID` 补发与 25 秒心跳） |
+| `SubRunController.java` | `/api/sessions/{id}/subruns`、`/api/jobs/{id}/subruns`、`/api/projects/{project}/subruns/{subId}` 子运行查询 |
+| `StatusCheckController.java` | `/api/status-checks`、`/api/status-proposals/{approve,reject}` 批量查状态与官网状态建议核准/驳回 |
+| `LeadGroupController.java` | `POST /api/lead-groups` 候选池公司名与地点归并（失败仍返回 200 并附 `error`） |
+| `BrowserController.java`、`BrowserTabsController.java` | `/api/browser` 连接状态与重连、`/api/browser/tabs` 标签页列表及工作台转交标签页 |
+| `AssetController.java`、`SourceController.java`、`ImportRunController.java` | `/api/assets` 原件上传/备注/删除、`/api/sources` 来源登记与目录浏览、`/api/import-runs` 估算/整理/决策 |
+| `ProfileController.java` | `/api/profile` 事实分组浏览、项目卡中英修改与画像生成/确认 |
+| `ModelSettingsController.java`、`PersonalSettingsController.java` | `/api/settings/models`（提供方/Key/测试/用途/ChatGPT SIWC 登录）、`/api/settings/personal`（C 级敏感信息） |
+| `WorkerSettingsController.java`、`CheckSettingsController.java`、`ToolCallSettingsController.java` | 申请并发数、查状态间隔天数（全局与 Project 覆盖）、工具调用上限设置 |
+| `AppStorageController.java`、`RagController.java`、`package-info.java` | `/api/app/storage` 数据目录检查与迁移配置、`/api/rag` 本地嵌入模型状态与下载触发、包说明 |
+
+## 核心对外接口 / 入口
+
+- 实时事件流：`EventController.events`（`GET /api/events`）消费 `RuntimeEvents`，支持 `reset`/`caught_up` 对齐与断线重连。
+- 长任务异步入口：`SessionController`、`ApplicationController`、`FollowupController`、`ImportRunController` 的触发写接口立即返回 `202 Accepted`，前端通过 `GET /api/events` 或轮询 `GET` 获取进度。
+- 系统配置与状态：`ModelSettingsController`、`PersonalSettingsController`、`AppStorageController`、`BrowserController`、`ProjectController`。
+
+## 关键不变量与注意事项
+
+- **本地请求守卫（`LocalRequestGuard`）**：带 `Origin` 头时仅放行 `ApiProperties.allowedOrigins()`（无 `Origin` 如 `curl` 直接放行），否则返回 `403`；除 `GET/HEAD/OPTIONS` 外写请求必须为 `application/json`，仅 `POST /api/assets` 与 `/api/jobs/*/application|followup/attachments`、`/api/sessions/*/attachments` 允许 `multipart/form-data`，否则返回 `415`。
+- **绝不泄漏密钥与 C 级真值**：`ModelSettingsController` 仅返回 `keySet` 与末四位；`PersonalSettingsController` 仅返回键的「已设置/未设置」状态；`ApiErrors` 对未捕获或业务异常统一返回 `{"error": ...}` 且不泄露密钥。
+- **并发与生命周期冲突**：线程运行中或浏览器被占用时相关启动/切换请求返回 `409 Conflict`；`AppStorageController.save` 仅写入 `app.yaml` 并要求重启生效，不热切换也不搬迁旧数据。
+
+## 验证命令
+
+在 `backend/` 目录执行：
+
+```bash
+JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home mvn -B clean test
+```

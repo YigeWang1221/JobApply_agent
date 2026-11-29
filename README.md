@@ -149,7 +149,7 @@ JobApply 在浏览器操作层守住两条硬底线：一是通过 [SubmitGuard]
 
 ## 当前演进方向（C030 计划中）
 
-当前代码仍由 `SessionLoop`、`HarnessLoop`、`FollowupLoop` 分别组织各自的上下文与工具分发。下一步架构收束方案已整理在 [C030 统一 Base Agent 运行时与安全排毒](plan/coding/04-refinement/C030-unified-base-agent-and-detox.md)（索引见 [dev-plan.md](dev-plan.md)），目前处于 **Slice 0 清理阶段、Slice 1–6 待确认后实施**（尚未上线）：
+当前代码仍由 `SessionLoop`、`HarnessLoop`、`FollowupLoop` 分别组织各自的上下文与工具分发。下一步架构收束方案已整理在 [C030 统一 Base Agent 运行时与安全排毒](docs/dev-plans/archive/C030-unified-base-agent-and-detox.md)（索引见 [dev-tree.md](dev-tree.md)），目前处于 **Slice 0 清理阶段、Slice 1–6 待确认后实施**（尚未上线）：
 
 - 计划将三套循环收拢为单一 Base Agent 运行时，配合插件拦截链、外置 Mode 与统一工具注册表；
 - 计划统一 Job 跨阶段运行线程，并引入深度受限的单向 Subagent 机制以隔离调研、投递复盘与官网状态巡检等任务；
