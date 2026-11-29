@@ -24,6 +24,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -59,6 +60,7 @@ import jobapply.persistence.JobRepository;
 import jobapply.persistence.JobThreadStore;
 import jobapply.persistence.ProjectRepository;
 import jobapply.persistence.RunLog;
+import jobapply.persistence.SessionCompactions;
 import jobapply.persistence.SessionRepository;
 import jobapply.persistence.StorageLayout;
 import jobapply.persistence.Trash;
@@ -137,6 +139,7 @@ public final class JobThreadService implements AutoCloseable {
     private final Clock clock;
     private final BrowserSession browser;
     private final Supplier<ChatModel> mainModel;
+    private final IntSupplier contextWindow;
     private final HarnessProperties limits;
     private final WebFetch fetch;
     private final JobThreadStore store;
@@ -206,6 +209,16 @@ public final class JobThreadService implements AutoCloseable {
     public JobThreadService(StorageLayout layout, Clock clock, BrowserSession browser, Supplier<ChatModel> mainModel,
                             HarnessProperties limits, RuntimeEvents events, ExperienceIndex experience,
                             WebFetch fetch) {
+        this(layout, clock, browser, mainModel, null, limits, events, experience, fetch);
+    }
+
+    /**
+     * @param contextWindow 主模型的上下文窗口（P-002-fix 投递工作台上下文压缩）；为 null 时按模型名取默认值
+     */
+    public JobThreadService(StorageLayout layout, Clock clock, BrowserSession browser, Supplier<ChatModel> mainModel,
+                            IntSupplier contextWindow, HarnessProperties limits, RuntimeEvents events,
+                            ExperienceIndex experience, WebFetch fetch) {
+        this.contextWindow = contextWindow;
         this.experience = experience;
         this.events = events;
         this.layout = layout;
@@ -669,6 +682,7 @@ public final class JobThreadService implements AutoCloseable {
 
         // 2. 删掉这个 Job 的申请 memory
         store.deleteRun(jobId);
+        SessionCompactions.forJob(layout, project, jobId).clear();
         reports.delete(project, jobId);
         answers.clear(project, jobId);
         deleteRecursively(layout.uploadsDir(jobId));
@@ -1043,7 +1057,7 @@ public final class JobThreadService implements AutoCloseable {
         try {
             List<AgentRun.Turn> history = store.followupTurns(projectId, jobId).stream()
                     .map(SessionRepository.TimedTurn::turn).toList();
-            BaseAgent agent = new BaseAgent(mainModel.get(), new AgentServices(layout, clock, browser, fetch, null,
+            BaseAgent agent = newAgent(new AgentServices(layout, clock, browser, fetch, null,
                     experience, events::changed, null, this::noteToSession, null, events::subrun));
             // 发往 OpenCode 的模型请求带这份申请后续段的 id（C025-fix）
             OpenCodeSession.run("jobapply-followup-" + jobId, () -> agent.followup(projectId, jobId, session,
@@ -1113,7 +1127,7 @@ public final class JobThreadService implements AutoCloseable {
      */
     SubRun portalCheck(Job job, BooleanSupplier stop) {
         String session = sessionOf(job);
-        BaseAgent agent = new BaseAgent(mainModel.get(), new AgentServices(layout, clock, browser, fetch, null,
+        BaseAgent agent = newAgent(new AgentServices(layout, clock, browser, fetch, null,
                 experience, events::changed, null, this::noteToSession, null, events::subrun));
         String task = "查这份申请（" + job.posting().company() + " · " + job.posting().title() + "）现在在官网上的状态，"
                 + "用 record_portal_check 记下（只读，不登录）。";
@@ -1175,13 +1189,19 @@ public final class JobThreadService implements AutoCloseable {
         return flat.length() > max ? flat.substring(0, max) + "…" : flat;
     }
 
+    private BaseAgent newAgent(AgentServices services) {
+        ChatModel model = mainModel.get();
+        return contextWindow == null ? new BaseAgent(model, services)
+                : new BaseAgent(model, services, contextWindow.getAsInt());
+    }
+
     private AgentRun executeApply(AgentRun run) {
         // 开始和回复都是用户的动作：浏览器断着的话再留一次重连，由第一次用浏览器时的 ensureConnected 去连；
         // 连不上时申请 Mode 照常停下等你（C006-fix-browser 第 1 节，不再在这里单独重连）
         browser.retryOnNextUse();
         String jobId = run.job();
         // 每次运行再取模型（C006-fix-2 第 6 条）：改了模型设置，下一次运行就用新的
-        BaseAgent agent = new BaseAgent(mainModel.get(), new AgentServices(layout, clock, browser, null, null,
+        BaseAgent agent = newAgent(new AgentServices(layout, clock, browser, null, null,
                 experience, null, null, this::noteToSession, limits, events::subrun));
         // 每轮存盘后发一次 changed：工作台侧栏的「进度」跟着申请状态刷新（C019）
         // 发往 OpenCode 的模型请求带这份申请的对话 id（C025-fix）

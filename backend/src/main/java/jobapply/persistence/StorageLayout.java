@@ -279,6 +279,11 @@ public record StorageLayout(Path root) {
         return jobDir(projectId, jobId).resolve("events.jsonl");
     }
 
+    /** 投递工作台的上下文压缩断点（P-002-fix）：一行一次压缩，{@code run.conversation()} 原文不动。 */
+    public Path jobCompactions(String projectId, String jobId) {
+        return jobDir(projectId, jobId).resolve("compactions.jsonl");
+    }
+
     /** 填写报告（草稿和定稿是同一个文件，草稿的头部标「草稿」）。 */
     public Path fillReport(String projectId, String jobId) {
         return jobDir(projectId, jobId).resolve("fill-report.md");

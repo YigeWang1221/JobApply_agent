@@ -7,6 +7,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
@@ -75,8 +76,9 @@ public final class SkillLibrary {
             throw new IllegalArgumentException("要写 skill 目录的路径");
         }
         Path source = Path.of(path.strip()).toAbsolutePath().normalize();
-        if (!Files.isRegularFile(source.resolve(SkillCatalog.FILE_NAME))) {
-            throw new IllegalArgumentException("这个目录下没有 SKILL.md：" + source);
+        Path skillFile = source.resolve(SkillCatalog.FILE_NAME);
+        if (!Files.isRegularFile(skillFile, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IllegalArgumentException("这个目录下没有 SKILL.md（不支持符号链接）：" + source);
         }
         Path staging = newStaging();
         try {
@@ -182,7 +184,8 @@ public final class SkillLibrary {
             Files.createDirectories(raw);
             boolean any = false;
             for (ZipEntry item; (item = in.getNextEntry()) != null; ) {
-                Path target = raw.resolve(item.getName()).normalize();
+                String entryName = item.getName().replace('\\', '/');
+                Path target = raw.resolve(entryName).normalize();
                 if (target.equals(raw)) {
                     continue;
                 }

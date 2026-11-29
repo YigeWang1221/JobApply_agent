@@ -954,7 +954,9 @@ function Files({ project, slots, offered, attachments, picked, setPicked }: {
   }, [project]);
 
   useEffect(() => {
-    if (!offered || offered.length === 0) {
+    if (offered && offered.length > 0) {
+      setAssets(offered);
+    } else {
       void reload();
     }
   }, [offered, reload]);

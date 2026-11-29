@@ -431,8 +431,16 @@ final class Views {
      * {@code attachmentUrl} 是读附件的路径前缀（后面接附件编号）。
      */
     static List<ChatMessage> messages(List<AgentRun.Turn> turns, RuntimeEvents.InFlight live, String attachmentUrl) {
+        return messages(turns, live, attachmentUrl, List.of());
+    }
+
+    /**
+     * 同上；{@code compactions} 是投递工作台的上下文压缩断点（P-002-fix），在 {@code from} 那条之前插压缩分隔条。
+     */
+    static List<ChatMessage> messages(List<AgentRun.Turn> turns, RuntimeEvents.InFlight live, String attachmentUrl,
+                                      List<SessionCompactions.Record> compactions) {
         return timed(turns.stream().map(turn -> new SessionRepository.TimedTurn(null, turn)).toList(), live,
-                attachmentUrl);
+                attachmentUrl, compactions);
     }
 
     /**

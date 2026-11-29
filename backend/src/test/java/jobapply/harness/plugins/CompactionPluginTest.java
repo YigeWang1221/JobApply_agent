@@ -8,6 +8,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import jobapply.domain.AgentRun;
+import jobapply.domain.ApplicationState;
+import jobapply.harness.context.StateView;
 import jobapply.harness.runtime.AgentLoopEngine;
 import jobapply.harness.runtime.LoopEnd;
 import jobapply.harness.runtime.RunControl;
@@ -185,6 +187,62 @@ class CompactionPluginTest {
         assertThat(sessions.readTurns("alpha", session)).hasSize(9);
     }
 
+    @Test
+    void applyCompactionIncludesPlanStateAndUserTurnsAndPreservesTail() {
+        String job = "2026-10-22-001";
+        SessionCompactions jobStore = SessionCompactions.forJob(storage.layout, "alpha", job);
+        ApplicationState state = new ApplicationState("第 2/4 步：教育经历",
+                List.of(new ApplicationState.Step("核对简历", "done"),
+                        new ApplicationState.Step("填写教育经历", "doing")),
+                List.of(new ApplicationState.Field("edu.school", "教育经历", "学校", "text", "Example Univ",
+                        "edu.school", ApplicationState.VERIFIED, null, List.of(), null)),
+                List.of("站点日期框需要点确定"));
+        String stateText = StateView.render("Example · Backend Intern", state);
+        CompactionPlugin plugin = new CompactionPlugin(summarizer, UsagePlugin.OPENAI, WINDOW, jobStore,
+                storage.clock, () -> stateText);
+
+        List<AgentRun.Turn> turns = new ArrayList<>();
+        turns.add(AgentRun.Turn.user("优先用英文简历，遇到城市写 Shanghai"));
+        turns.addAll(rounds(8));
+        List<AgentRun.Turn> snapshot = List.copyOf(turns);
+        ContextView view = view(turns);
+        view.tail(stateText);
+
+        plugin.context(view);
+
+        assertThat(jobStore.read()).hasSize(1);
+        assertThat(summarizer.lastSystem).isEqualTo(CompactionPlugin.APPLY_SUMMARY_SYSTEM);
+        assertThat(summarizer.lastInput)
+                .contains("第 2/4 步：教育经历")
+                .contains("[doing] 填写教育经历")
+                .contains("优先用英文简历，遇到城市写 Shanghai");
+        assertThat(view.tail()).isEqualTo(stateText);
+        assertThat(view.turns().getFirst().role()).isEqualTo(AgentRun.Turn.NOTE);
+        assertThat(view.turns().getFirst().text()).startsWith(CompactionPlugin.ANCHOR);
+        assertThat(turns).isEqualTo(snapshot);
+    }
+
+    @Test
+    void anthropicCacheTokensCountTowardEightyPercentThreshold() {
+        CompactionPlugin plugin = new CompactionPlugin(summarizer, UsagePlugin.ANTHROPIC, WINDOW, store,
+                storage.clock, null);
+        List<AgentRun.Turn> turns = new ArrayList<>(rounds(3));
+        plugin.context(view(turns));
+        assertThat(store.read()).isEmpty();
+
+        // Anthropic：input_tokens=50 只算未命中部分，加上 cacheRead=600 + cacheWrite=100 才反映真实 750 token 上下文
+        ChatResponse response = new ChatResponse(List.of(new Generation(new AssistantMessage("x"))),
+                ChatResponseMetadata.builder()
+                        .usage(new DefaultUsage(50, 10, 60, null, 600L, 100L))
+                        .build());
+        plugin.response(response);
+        turns.addAll(rounds(5).subList(3, 5));
+        plugin.context(view(turns));
+
+        assertThat(store.read()).singleElement()
+                .satisfies(record -> assertThat(record.tokens()).isGreaterThanOrEqualTo(800));
+    }
+
     private CompactionPlugin plugin() {
         return new CompactionPlugin(summarizer, WINDOW, store, storage.clock);
     }
@@ -208,14 +266,21 @@ class CompactionPluginTest {
                 ChatResponseMetadata.builder().usage(new DefaultUsage(promptTokens, 10)).build());
     }
 
-    /** 写摘要的模型：数一下被调了几次。 */
+    /** 写摘要的模型：数一下被调了几次，记住最近一次收到的系统与输入。 */
     private static final class Summarizer implements ChatModel {
 
         final AtomicInteger calls = new AtomicInteger();
+        String lastSystem;
+        String lastInput;
 
         @Override
         public ChatResponse call(Prompt prompt) {
             calls.incrementAndGet();
+            List<Message> instructions = prompt.getInstructions();
+            if (instructions.size() >= 2) {
+                lastSystem = instructions.get(0).getText();
+                lastInput = instructions.get(1).getText();
+            }
             return new ChatResponse(List.of(new Generation(new AssistantMessage(SUMMARY))));
         }
     }

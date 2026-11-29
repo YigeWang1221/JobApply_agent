@@ -7,6 +7,7 @@ import jobapply.config.ChatGptResponsesChatModel;
 import jobapply.domain.AgentRun;
 import jobapply.domain.SubRun;
 import jobapply.config.ModelPresets;
+import jobapply.harness.context.StateView;
 import jobapply.harness.plugins.CompactionPlugin;
 import jobapply.harness.plugins.ApplicationStatePlugin;
 import jobapply.harness.plugins.ConversationEndingPlugin;
@@ -170,12 +171,19 @@ public final class BaseAgent {
                 case "followup-context" -> new FollowupContextPlugin(services.layout(), services.clock(),
                         ctx.project(), ctx.job(), ControlTools.catalog(ctx), mode.skills());
                 case "compaction" -> {
-                    // 断点的下标是 transcript.jsonl 的下标：只用于把全部对话交给循环的 Session
-                    if (ctx.job() != null || ctx.session() == null) {
-                        throw new IllegalArgumentException(mode.source() + " 的 compaction 插件只用于 Session");
+                    // 断点的下标是原始对话（transcript.jsonl 或 run.conversation()）的下标
+                    if (ctx.job() == null && ctx.session() != null) {
+                        yield new CompactionPlugin(model, provider(model), contextWindow,
+                                new SessionCompactions(services.layout(), ctx.project(), ctx.session()),
+                                services.clock(), null);
                     }
-                    yield new CompactionPlugin(model, contextWindow, new SessionCompactions(services.layout(),
-                            ctx.project(), ctx.session()), services.clock());
+                    if (ctx.job() != null && ctx.has(Workbench.class)) {
+                        Workbench bench = ctx.slot(Workbench.class);
+                        yield new CompactionPlugin(model, provider(model), contextWindow,
+                                SessionCompactions.forJob(services.layout(), ctx.project(), ctx.job()),
+                                services.clock(), () -> StateView.render(null, bench.state()));
+                    }
+                    throw new IllegalArgumentException(mode.source() + " 的 compaction 插件只用于 Session 或申请工作台");
                 }
                 default -> throw new IllegalArgumentException(mode.source() + " 的 plugins 里没有这个插件：" + name);
             });

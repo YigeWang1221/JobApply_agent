@@ -25,7 +25,7 @@ ContextDoc: [harness](backend/src/main/java/jobapply/harness/CONTEXT.md) | [conf
   Code: docs/dev-plans/P-002-RuntimeUxPhase2.md, backend/src/main/java/jobapply/harness/CONTEXT.md, backend/src/main/java/jobapply/persistence/CONTEXT.md, backend/src/main/java/jobapply/api/CONTEXT.md
   Verify: 单测覆盖三协议 Usage/缓存字段解析与 all/30d/7d 聚合，mvn -B clean verify 通过，接口不含计价字段。
 
-- [ ] **Settings 新增用量面板（概览热力图 + 模型分布）** <!-- id: P002-T02 -->
+- [x] **Settings 新增用量面板（概览热力图 + 模型分布）** <!-- id: P002-T02 -->
   Context: 在 Settings 新增「用量」页签（#/settings/usage），照用户截图实现 概览/模型 双视图与 全部/30天/7天 筛选，只展示用量与命中率。
   Code: docs/dev-plans/P-002-RuntimeUxPhase2.md, frontend/src/CONTEXT.md
   Verify: npm run build 通过；Settings 页双视图、日历热力图、堆叠柱状图、模型明细与缓存命中率渲染正常。
@@ -65,3 +65,10 @@ ContextDoc: [harness](backend/src/main/java/jobapply/harness/CONTEXT.md) | [conf
   Context: Step 2（Step 1 稳定后推进）：实现 run_skill_script 隔离执行 Skill 自带 scripts/，彻底剥离 .env/personal.env 与密钥环境变量。
   Code: docs/dev-plans/P-002-RuntimeUxPhase2.md, backend/src/main/java/jobapply/tools/CONTEXT.md, docs/reference/agent-platform/E-skill-scripts.md
   Verify: 测试验证子进程环境不含任何密钥、仅限目标 Skill scripts/ 且超时可中止；mvn -B clean verify 通过。
+
+### 5. P-002 收尾修补（-fix）
+
+- [x] **P-002-fix：投递工作台压缩、结构化 FillEvent 透传及前后端收尾小修** <!-- id: P002-T09 -->
+  Context: P-002-fix：投递工作台（apply）基于 Plan+现状+用户对话的上下文压缩（含三协议缓存 token 及 workFollowup/portalCheck 统一 contextWindow）、FillEvent 结构化 options/needDay 透传、SkillLibrary 符号链接与 Windows zip 边界、#/settings/usage 侧栏高亮与 .usage-page 冲突修复、用量热力图 P95 峰值单独着色、JobPage Files offered 同步；另已把全项目体检大块治理待办记入 P-002-RuntimeUxPhase2.md。
+  Code: backend/src/main/java/jobapply/harness/plugins/CompactionPlugin.java, backend/src/main/java/jobapply/harness/plugins/ApplicationStatePlugin.java, backend/src/main/java/jobapply/tools/BrowserException.java, backend/src/main/java/jobapply/tools/FillEvent.java, backend/src/main/java/jobapply/workflow/JobThreadService.java, backend/src/main/java/jobapply/harness/context/SkillLibrary.java, frontend/src/App.tsx, frontend/src/pages/UsageSettings.tsx, frontend/src/pages/JobPage.tsx, frontend/src/styles.css
+  Verify: mvn -B test（ApplicationState*/CompactionPluginTest/SkillLibraryTest/UsagePluginTest/UsageStatsTest/SkillScriptRunnerTest/RuntimeEventsTest）与 npm run build 全部通过。

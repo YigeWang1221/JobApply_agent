@@ -3402,7 +3402,7 @@ svg.chart text.today {
 
 /* ---- 设置页「用量」（P-002）：紧凑卡片，概览 KPI + 热力图，模型堆叠柱 + 明细 ---- */
 
-.usage {
+.usage-page {
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -3469,6 +3469,19 @@ svg.chart rect.heat.l4,
 .usage-heat-legend i.heat.l4 {
   fill: var(--accent);
   background: var(--accent);
+}
+
+svg.chart rect.heat.peak,
+.usage-heat-legend i.heat.peak {
+  fill: #d97706;
+  background: #d97706;
+}
+
+.usage-heat-peak {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 8px;
 }
 
 .usage-heat-legend {

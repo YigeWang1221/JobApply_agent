@@ -68,7 +68,8 @@ public class ApplicationConfiguration {
     JobThreadService jobThreadService(StorageLayout layout, Clock clock, BrowserSession browser,
                                       ModelRegistry models, HarnessProperties limits, RuntimeEvents events,
                                       ExperienceIndex experience, WebFetch fetch) {
-        return new JobThreadService(layout, clock, browser, models::main, limits, events, experience, fetch);
+        return new JobThreadService(layout, clock, browser, models::main,
+                () -> models.contextWindow(ModelSettingsFile.MAIN), limits, events, experience, fetch);
     }
 
     @Bean

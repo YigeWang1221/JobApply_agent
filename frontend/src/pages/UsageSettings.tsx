@@ -60,7 +60,7 @@ export default function UsageSettings() {
   }, [range]);
 
   return (
-    <section className="card usage">
+    <section className="card usage-page">
       <div className="usage-bar">
         <div className="seg" role="group" aria-label="视图">
           {VIEWS.map(([id, label]) => (
@@ -121,14 +121,21 @@ function Heatmap({ report }: { report: UsageReport }) {
   const first = report.range === "all" ? addDays(end, -364) : report.from ?? end;
   const start = weekStart(first);
   const byDay = new Map(report.days.map((d) => [d.date, d]));
-  const max = Math.max(1, ...report.days.map((d) => d.tokens));
+  const visible = report.days
+    .filter((d) => d.date >= first && d.date <= end && d.tokens > 0)
+    .map((d) => d.tokens)
+    .sort((a, b) => a - b);
+  const p95 = visible.length === 0
+    ? 1
+    : Math.max(1, visible[Math.min(visible.length - 1, Math.ceil(visible.length * 0.95) - 1)]);
+  const hasPeak = visible.some((v) => v > p95);
   const weeks: string[] = [];
   for (let w = start; w <= end; w = addDays(w, 7)) {
     weeks.push(w);
   }
   const W = HL + weeks.length * (CELL + GAP);
   const H = HT + 7 * (CELL + GAP);
-  const level = (v: number) => (v <= 0 ? 0 : Math.min(4, Math.ceil((v / max) * 4)));
+  const level = (v: number) => (v <= 0 ? "l0" : v > p95 ? "peak" : `l${Math.min(4, Math.ceil((v / p95) * 4))}`);
   return (
     <div className="usage-heat">
       <div className="chartwrap">
@@ -149,9 +156,9 @@ function Heatmap({ report }: { report: UsageReport }) {
                   const data: UsageDay | undefined = byDay.get(day);
                   const v = data?.tokens ?? 0;
                   return (
-                    <rect key={day} className={`heat l${level(v)}`} x={x} y={HT + row * (CELL + GAP)}
+                    <rect key={day} className={`heat ${level(v)}`} x={x} y={HT + row * (CELL + GAP)}
                       width={CELL} height={CELL} rx={2}>
-                      <title>{v > 0 ? `${day}：${tokens(v)} Token · ${data?.messages ?? 0} 条消息` : `${day}：无`}</title>
+                      <title>{v > 0 ? `${day}：${tokens(v)} Token · ${data?.messages ?? 0} 条消息${v > p95 ? "（峰值 >P95）" : ""}` : `${day}：无`}</title>
                     </rect>
                   );
                 })}
@@ -162,6 +169,7 @@ function Heatmap({ report }: { report: UsageReport }) {
       </div>
       <div className="usage-heat-legend">
         少{[0, 1, 2, 3, 4].map((l) => <i key={l} className={`heat l${l}`} />)}多
+        {hasPeak && <span className="usage-heat-peak"><i className="heat peak" />峰值 (&gt;P95)</span>}
       </div>
     </div>
   );

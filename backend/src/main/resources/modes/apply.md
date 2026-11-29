@@ -3,7 +3,7 @@ name: apply
 description: 申请工作台的投递段：排简历、在用户的 Chrome 里填表，停在最终提交前
 tools: [browser-fill, apply-control, workbench-fill, delegate, skill-scripts]
 subagents: [resume-match, reflect]
-plugins: [application-state, job-page, page-elision, loop-reminder]
+plugins: [application-state, job-page, page-elision, loop-reminder, compaction]
 drop-reply-when-stopped: true
 tool-call-limit: per-run
 limit-note: 系统：这一次运行已经用了 {calls} 次工具调用，到了上限。不要再调用工具，用几句话告诉用户：做到哪了、还剩什么、卡在哪里。

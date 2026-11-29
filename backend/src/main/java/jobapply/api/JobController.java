@@ -20,6 +20,7 @@ import jobapply.domain.HiringRound;
 import jobapply.domain.Transition;
 import jobapply.persistence.JobLedger;
 import jobapply.persistence.JobRepository;
+import jobapply.persistence.SessionCompactions;
 import jobapply.persistence.SessionRepository;
 import jobapply.persistence.StorageLayout;
 import jobapply.workflow.ApplicationException;
@@ -115,7 +116,8 @@ public class JobController {
                 .orElseGet(() -> sessions.list(job.project()).stream().findFirst().map(s -> s.id()).orElse(null));
         return new JobDetail(view(job), events, status,
                 threads.run(id).map(run -> Views.messages(run.conversation(), threads.events().jobInFlight(id),
-                                "/api/jobs/" + id + "/application/attachments"))
+                                "/api/jobs/" + id + "/application/attachments",
+                                SessionCompactions.forJob(layout, job.project(), id).read()))
                         .orElse(List.of()),
                 Views.activity(threads.events().jobActivity(id)), usable,
                 referenced.stream().filter(s -> !sessions.exists(job.project(), s)).toList(),

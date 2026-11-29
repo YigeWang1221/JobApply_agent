@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Supplier;
 import jobapply.domain.AgentRun;
 import jobapply.domain.Timestamps;
 import jobapply.harness.context.Conversation;
@@ -62,12 +63,27 @@ public final class CompactionPlugin implements Plugin {
             ## 用户原话与约束
             """;
 
+    static final String APPLY_SUMMARY_SYSTEM = """
+            你是求职投递工作台的对话压缩器。把投递助手和用户的一段早期步骤/对话（以及已有的摘要）结合当前申请状态与 Plan，合并成一份新的结构化摘要，交给助手继续填表。
+            注意：系统的「# 申请状态」（当前阶段、Plan 步骤、字段清单与状态、决定和站点规律）每一步都会自动附在对话末尾，不需要在这里逐条抄写字段表；重点保留结构化状态里没有的对话脉络、用户原话和踩坑经验。
+            只写对话与状态里真的出现过的事实，不推测、不编造；用户的回答、插话、偏好和明确约束尽量保留原话。
+            用中文，总长不超过 1500 字，严格按下面的标题输出（某一节没有内容写「无」）：
+
+            ## 用户原话与约束（回答、插话、偏好原样保留）
+            ## 简历选择与修改结论
+            ## 已完成的 Plan 阶段与页面进展
+            ## 站点/控件踩坑与有效做法
+            ## 待解决与下一步
+            """;
+
     private static final Logger log = LoggerFactory.getLogger(CompactionPlugin.class);
 
     private final ChatModel summarizer;
+    private final String provider;
     private final int window;
     private final SessionCompactions store;
     private final Clock clock;
+    private final Supplier<String> stateSupplier;
     private SessionCompactions.Record anchor;
     private boolean loaded;
     /** 上一次回复的 promptTokens 和那次发出时对话有几条；没有时为 0 / -1。 */
@@ -83,10 +99,24 @@ public final class CompactionPlugin implements Plugin {
      * @param store      断点存在哪
      */
     public CompactionPlugin(ChatModel summarizer, int window, SessionCompactions store, Clock clock) {
+        this(summarizer, UsagePlugin.OPENAI, window, store, clock, null);
+    }
+
+    /**
+     * @param summarizer    写摘要的模型（主模型或辅助模型）
+     * @param provider      接口格式（{@link UsagePlugin#OPENAI} / {@link UsagePlugin#ANTHROPIC} / {@link UsagePlugin#CHATGPT}）
+     * @param window        上下文窗口（token）
+     * @param store         断点存在哪
+     * @param stateSupplier 投递工作台模式提供最新申请状态与 Plan；Session 模式为 null
+     */
+    public CompactionPlugin(ChatModel summarizer, String provider, int window, SessionCompactions store, Clock clock,
+                            Supplier<String> stateSupplier) {
         this.summarizer = summarizer;
+        this.provider = provider == null ? UsagePlugin.OPENAI : provider;
         this.window = window;
         this.store = store;
         this.clock = clock;
+        this.stateSupplier = stateSupplier;
     }
 
     @Override
@@ -117,8 +147,8 @@ public final class CompactionPlugin implements Plugin {
     @Override
     public void response(ChatResponse response) {
         var usage = response == null || response.getMetadata() == null ? null : response.getMetadata().getUsage();
-        Integer prompt = usage == null ? null : usage.getPromptTokens();
-        if (prompt != null && prompt > 0) {
+        long prompt = UsagePlugin.tokens(usage, provider).input();
+        if (prompt > 0) {
             lastPrompt = prompt;
             lastTurns = sentTurns;
         } else {
@@ -134,7 +164,8 @@ public final class CompactionPlugin implements Plugin {
             return lastPrompt + tokens(turns.subList(lastTurns, turns.size()));
         }
         int from = anchor == null ? 0 : Math.min(anchor.from(), turns.size());
-        return tokens(view.system()) + tokens(view.context()) + (anchor == null ? 0 : tokens(anchor.summary()))
+        return tokens(view.system()) + tokens(view.context()) + tokens(view.tail())
+                + (anchor == null ? 0 : tokens(anchor.summary()))
                 + tokens(turns.subList(from, turns.size()));
     }
 
@@ -176,10 +207,25 @@ public final class CompactionPlugin implements Plugin {
 
     /** 让模型写摘要；出错或写了空的时为 null（记日志，不挡住这次对话）。 */
     private String summarize(String previous, List<AgentRun.Turn> turns) {
-        String input = "# 已有的摘要\n\n" + (previous == null ? "（还没有）" : previous)
-                + "\n\n# 需要并入摘要的对话\n\n" + clip(render(turns), Math.max(4_000, window / 2));
+        String systemPrompt;
+        String input;
+        int clipLimit = Math.max(4_000, window / 2);
+        if (stateSupplier == null) {
+            systemPrompt = SUMMARY_SYSTEM;
+            input = "# 已有的摘要\n\n" + (previous == null ? "（还没有）" : previous)
+                    + "\n\n# 需要并入摘要的对话\n\n" + clip(render(turns), clipLimit);
+        } else {
+            systemPrompt = APPLY_SUMMARY_SYSTEM;
+            String state = stateSupplier.get();
+            String userTurns = renderUserTurns(turns);
+            input = "# 已有的摘要\n\n" + (previous == null ? "（还没有）" : previous)
+                    + "\n\n# 当前申请状态与 Plan（系统实时维护，后续每步仍会自动提供）\n\n"
+                    + (state == null || state.isBlank() ? "（无）" : state)
+                    + "\n\n# 早期对话里的用户原话与插话\n\n" + userTurns
+                    + "\n\n# 需要并入摘要的早期步骤\n\n" + clip(render(turns), clipLimit);
+        }
         try {
-            ChatResponse response = summarizer.call(new Prompt(List.of(new SystemMessage(SUMMARY_SYSTEM),
+            ChatResponse response = summarizer.call(new Prompt(List.of(new SystemMessage(systemPrompt),
                     new UserMessage(input))));
             String text = response == null || response.getResults().isEmpty() ? null
                     : response.getResults().getLast().getOutput().getText();
@@ -188,6 +234,19 @@ public final class CompactionPlugin implements Plugin {
             log.warn("上下文压缩没有写出摘要：{}", e.getMessage());
             return null;
         }
+    }
+
+    private static String renderUserTurns(List<AgentRun.Turn> turns) {
+        StringBuilder out = new StringBuilder();
+        for (AgentRun.Turn turn : turns) {
+            if (AgentRun.Turn.USER.equals(turn.role())) {
+                String content = text(turn.text());
+                if (!content.isEmpty()) {
+                    out.append("- ").append(content).append('\n');
+                }
+            }
+        }
+        return out.isEmpty() ? "（无）" : out.toString().stripTrailing();
     }
 
     /** 发给模型的：锚点 + 断点之后的原文；最新页面的下标跟着平移。 */
