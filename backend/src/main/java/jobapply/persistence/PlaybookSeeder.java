@@ -26,6 +26,8 @@ public final class PlaybookSeeder {
     /** 预置 skill 的相对路径。 */
     static final List<String> BUNDLED = List.of(
             "apply-form/SKILL.md",
+            "apply-preferences/SKILL.md",
+            "components/apply-quota/SKILL.md",
             "components/cascader-city/SKILL.md",
             "components/date-picker/SKILL.md",
             "components/readonly-select/SKILL.md",
@@ -33,6 +35,9 @@ public final class PlaybookSeeder {
             "components/resume-parse/SKILL.md",
             "components/repeatable-entries/SKILL.md",
             "components/cover-letter/SKILL.md",
+            "components/login-handoff/SKILL.md",
+            "components/multi-step-save/SKILL.md",
+            "components/page-loading/SKILL.md",
             "memory-update/SKILL.md",
             "research/broad-search/SKILL.md",
             "research/verify-official/SKILL.md");

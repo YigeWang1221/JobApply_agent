@@ -35,6 +35,7 @@
 - **收尾合一（P-003）**：`EndingPlugin` 由 `BaseAgent` 自动接上（不写进 Mode）：`LimitReached` 时加 Mode `limit-note` 的 `NOTE`；`Finished` 时 `REPLY`（Session、后续段）写给用户的回复 / `STOPPED` / 总结加「回复继续」，`HAND_BACK`（子运行）不补，`STATE`（申请）交给 `ApplicationStatePlugin` 写进申请状态。
 - **上下文压缩（P-002）**：`CompactionPlugin` 用上一次回复的 `promptTokens` + 新对话估算（中日韩字 1 token、其余 4 字符 1 token），达到窗口 `TRIGGER = 0.8` 时从后往前留约 `KEEP = 0.2` 窗口的原文（至少 2 条、不从工具结果中间切开；超长兜底只留 2 条），之前的连同旧摘要交给主模型写结构化摘要，断点追加到 `compactions.jsonl`；发给模型的是 `NOTE` 锚点（`ANCHOR` + 摘要）+ 断点之后的原文，最新页面下标随之平移。摘要的系统提示词由 Mode 的 `templates.compaction` 传入（插件里没有业务提示词）；投递段另把申请状态一并交给摘要模型。必须排在 Mode `plugins:` 最后；断点 `from` 是原始对话下标，所以只用于 Session 和申请工作台（`BaseAgent` 对后续段拒绝装配）。写不出摘要时只记日志、这次不压缩。
 - **Skill 渐进加载与预算**：`SkillCatalog.scan` 仅解析 `SKILL.md` frontmatter（损坏文件隔离到 `unavailable()` 不拖垮目录）；正文在 `load(name)` 时按 `BODY_BUDGET = 8_000` 字符截断加载。
+- **Skill 按页面特征写（P-003）**：预置 skill 的 `description` 写「看到什么页面特征时用」，不按公司 / 平台写；控件工具（选下拉、设日期）只回状态码 + 选项原文，怎么处理写在 components skill 里；`apply-form` 末尾有「页面特征 → skill」索引。选下拉 / 设日期的「已核对」由 `FillEvent.Filled.readBack()`（脚本读回的结构化结果）决定，不从说明文字反推。
 - **Skill 启停与导入（P-002）**：skill 目录里有 `.disabled` 标记文件即停用，进 `disabled()`、不进 `skills()`（上下文不列、`read_skill` 读不到、`run_skill_script` 不能跑）。`SkillLibrary` 导入外部标准 skill 到 `playbook/skills/<name>/`：先在 `playbook/.importing/<uuid>/` 暂存（zip 条目越出解压目录即整体拒绝），用与扫描同一套 `SkillCatalog.parse` 校验，同名拒绝，再一步挪入；软删经 `Trash.moveSkill` 挪进 `storage/.trash/`。
 
 ## 验证命令

@@ -79,6 +79,8 @@ final class OwnerBrowser {
     /** 这个会话上一次看到的标签页列表（点击后多出来的页 = 可能是弹窗）。 */
     private List<Listed> lastListed = List.of();
     private String notice;
+    /** 上一次选下拉 / 设日期的脚本读回控件的值对得上（P-003：结构化交给申请状态，不再从说明文字里反推）。 */
+    private boolean readBack;
     private BrowserSession.TabInfo handed;
     /** 给别的使用者看的网址快照（不拿这个对象的锁也能读）。 */
     private volatile Set<String> urls = Set.of();
@@ -102,6 +104,7 @@ final class OwnerBrowser {
         selected = false;
         lastListed = List.of();
         notice = null;
+        readBack = false;
         handed = null;
         publish();
         dropClient();
@@ -217,9 +220,17 @@ final class OwnerBrowser {
         BrowserToolPolicy.check(tool, args, context);
         boolean readOnly = BrowserToolPolicy.SNAPSHOT.equals(tool) || BrowserToolPolicy.WAIT_FOR.equals(tool);
         ensureCurrent(!readOnly);
+        boolean control = BrowserToolPolicy.SELECT_OPTION.equals(tool) || BrowserToolPolicy.SET_DATE.equals(tool);
+        readBack = false;
         String result;
         try {
-            result = call(tool, args, context);
+            if (control) {
+                PlaywrightMcpClient.Control done = calls.use(this, c -> c.control(tool, args, context));
+                result = done.text();
+                readBack = done.verified();
+            } else {
+                result = call(tool, args, context);
+            }
         } catch (BrowserException.ToolFailed e) {
             result = afterTimeout(tool, args, e);
         }
@@ -227,8 +238,8 @@ final class OwnerBrowser {
             verify(result, false);
             return remember(PageSnapshot.parse(result));
         }
-        if (BrowserToolPolicy.SELECT_OPTION.equals(tool) || BrowserToolPolicy.SET_DATE.equals(tool)) {
-            // 选下拉、设日期的脚本返回的是给模型的一句话（C016）：放进说明，快照照常取
+        if (control) {
+            // 选下拉、设日期的脚本返回的是给模型的一句话（C016）：放进说明，快照照常取；读回结果在 readBack 里
             notice = notice == null ? result : notice + result;
         }
         if (BrowserToolPolicy.CLICK.equals(tool)) {
@@ -265,6 +276,13 @@ final class OwnerBrowser {
     synchronized String takeNotice() {
         String taken = notice;
         notice = null;
+        return taken;
+    }
+
+    /** 上一次选下拉 / 设日期读回对得上，取一次就清掉。 */
+    synchronized boolean takeReadBack() {
+        boolean taken = readBack;
+        readBack = false;
         return taken;
     }
 
