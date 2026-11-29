@@ -1,0 +1,449 @@
+/* 申请工作台：标题行、右栏折叠块、进度、填写报告、右栏面板、读取骨架（P-003 E 从 styles.css 按域拆出；导入顺序见 ../styles.css） */
+
+/* 申请工作台的标题行（C006-fix） */
+.headmeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.row.nowrap {
+  flex: none;
+  flex-wrap: nowrap;
+  margin: 0;
+}
+
+.iconbtn.labeled.attn {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+}
+
+/* 工作台右栏的折叠块（C023-E）：一行折叠头（箭头 + 标题 + 一行状态），level 2 是块里的第二层 */
+.fold.l1 {
+  border-top: 1px solid var(--grid);
+  padding-top: 6px;
+}
+
+.fold.l1.fold-action {
+  border-top: 0;
+  background: var(--surface);
+  border: 1px solid var(--accent-border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--r);
+  padding: 6px 10px;
+  box-shadow: var(--shadow-xs);
+}
+
+.fold.l1.fold-action > .foldhead {
+  margin: 0;
+  padding: 4px 2px;
+}
+
+.foldhead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  padding: 6px 4px;
+  margin: 0 -4px;
+  box-sizing: content-box;
+  text-align: left;
+  color: var(--ink);
+}
+
+.foldhead:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.foldtitle {
+  flex: none;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.foldmeta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  text-align: right;
+}
+
+.foldbody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 0 10px;
+  min-width: 0;
+}
+
+.fold.l2 {
+  border-left: 1px solid var(--grid);
+  padding-left: 10px;
+  margin-left: 5px;
+}
+
+.fold.l2 > .foldhead {
+  padding: 3px 4px;
+}
+
+.fold.l2 > .foldhead .foldtitle {
+  font-weight: 500;
+}
+
+.fold.l2 > .foldbody {
+  padding: 0 0 6px;
+  gap: 4px;
+}
+
+/* 进度：当前阶段、计划步骤、字段行 */
+.stagehead {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+
+.stagehead strong {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.subhead {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.subhead .legend {
+  margin-left: auto;
+  font-weight: 400;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 4px;
+}
+
+.subhead .legend .frmark {
+  margin-left: 4px;
+}
+
+ol.plansteps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+ol.plansteps li {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 3px 0 3px 0;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+/* 步骤之间一条细竖线把点串起来 */
+ol.plansteps li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 17px;
+  bottom: -5px;
+  width: 1px;
+  background: var(--grid);
+}
+
+.psmark {
+  flex: none;
+  position: relative;
+  z-index: 1;
+  width: 13px;
+  height: 13px;
+  margin-top: 2px;
+  border-radius: 50%;
+  border: 1.5px solid var(--axis);
+  background: var(--surface);
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pstext {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ps-done .psmark {
+  border-color: var(--muted);
+  background: var(--muted);
+  color: var(--surface);
+}
+
+.ps-done .pstext {
+  color: var(--muted);
+}
+
+.ps-doing .psmark {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 2.5px var(--surface);
+  background: var(--accent);
+}
+
+.ps-doing .pstext {
+  font-weight: 600;
+}
+
+.ps-blocked .psmark {
+  border-color: var(--crit);
+  background: var(--crit);
+  box-shadow: inset 0 0 0 2.5px var(--surface);
+}
+
+.ps-blocked .pstext {
+  color: var(--crit-ink);
+}
+
+ul.fieldrows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+ul.fieldrows li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  padding: 2px 0;
+  font-size: var(--fs-sm);
+  min-width: 0;
+}
+
+.frmark {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid var(--axis);
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fm-verified {
+  border-color: var(--good);
+  background: var(--good);
+  color: var(--surface);
+}
+
+.fm-filled {
+  border-color: var(--muted);
+  color: var(--muted);
+}
+
+.fm-needs_user {
+  border-color: var(--warn);
+  background: var(--warn);
+}
+
+.fm-skipped {
+  border: 0;
+  border-radius: 0;
+  height: 1.5px;
+  background: var(--muted);
+}
+
+.frlabel {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fr-verified .frlabel,
+.fr-filled .frlabel,
+.fr-skipped .frlabel {
+  color: var(--ink-2);
+}
+
+.frnote {
+  flex: 1 1 0;
+  min-width: 4em;
+  border: 0;
+  background: none;
+  padding: 0;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.frnote:hover:not(:disabled) {
+  background: none;
+  color: var(--ink-2);
+}
+
+.frnote.full {
+  flex-basis: 100%;
+  padding-left: 18px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+ul.noterows {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+}
+
+ul.noterows li {
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+}
+
+/* 填写报告：工具按钮、头部说明 */
+.reporttools {
+  margin: 0;
+}
+
+.reporthead {
+  margin: 0;
+}
+
+.fold .foldbody > .stats {
+  margin: 0;
+}
+
+.chip.muted {
+  color: var(--muted);
+}
+
+.composer textarea {
+  flex: 1;
+  border: 0;
+  padding: 6px 0;
+  resize: none;
+  background: none;
+  font-size: 15px;
+  line-height: 1.6;
+  outline: none;
+  box-shadow: none;
+  max-height: 200px;
+}
+
+.composer textarea:focus {
+  box-shadow: none;
+}
+
+.sendbtn {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--shadow-xs);
+}
+
+.sendbtn:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.sendbtn:disabled {
+  background: var(--grid);
+  color: var(--muted);
+  opacity: 1;
+  box-shadow: none;
+}
+
+/* 右侧岗位面板：可收起；窄屏变成顶部按钮弹出 */
+.jobsside {
+  /* 宽度由左边缘的手柄调（C023-B）；窗口不够宽时先压右栏，主对话区至少留 400px */
+  flex: 0 1 var(--panel-w, 340px);
+  min-width: 240px;
+  border-left: 1px solid var(--line);
+  background: var(--side-bg);
+  /* 顶上不留白：右栏头部和对话页头部同一高度（C023-A） */
+  padding: 0 16px 14px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  container-type: inline-size;
+}
+
+@media (max-width: 1100px) {
+  .jobsside {
+    position: absolute;
+    top: 52px;
+    right: 12px;
+    width: min(360px, calc(100% - 24px));
+    min-width: 0;
+    max-height: 70vh;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+    z-index: 20;
+  }
+}
+
+/* 读取中的骨架 */
+.skeleton {
+  max-width: 720px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 32px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.skel {
+  height: 14px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.skel.right {
+  align-self: flex-end;
+  height: 34px;
+  border-radius: 16px;
+}
+
+.w40 { width: 40%; }
+.w60 { width: 60%; }
+.w70 { width: 70%; }
+.w80 { width: 80%; }
+.w90 { width: 90%; }

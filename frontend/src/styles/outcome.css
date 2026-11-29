@@ -1,0 +1,288 @@
+/* 结局：投递失败 / 不投了、看板压缩卡片、时间线（P-003 E 从 styles.css 按域拆出；导入顺序见 ../styles.css） */
+
+/* 投递失败 / 不投了（C024）：原因框、工作台头部的结束行、Dashboard 面板、总表里的原因 */
+.dialog-sub {
+  margin: -0.4em 0 0.9em;
+  color: var(--ink-2);
+}
+
+.dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35em;
+  margin-bottom: 0.9em;
+}
+
+.dialog-field span {
+  font-weight: 500;
+}
+
+.dialog-field textarea {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+}
+
+.endnote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
+.endnote .reason {
+  color: var(--ink-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.outcomes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.outcomes li {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1.2fr) minmax(0, 2fr) 3.5em 9em;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.outcomes li:first-child {
+  border-top: 0;
+}
+
+.outcomes .who,
+.outcomes .reason {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outcomes .reason {
+  color: var(--ink-2);
+}
+
+.outcomes .acts {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.outcomes li > .chip {
+  justify-self: start;
+}
+
+.endreason {
+  display: inline-block;
+  max-width: 16em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  color: var(--ink-2);
+}
+
+@media (max-width: 760px) {
+  .outcomes li {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .outcomes .reason {
+    grid-column: 1 / -1;
+    white-space: normal;
+  }
+}
+
+/* C024-fix：看板卡片压成一行，一列多了折起 */
+button.bcard.line {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+.bcard.line .nm {
+  flex: 1 1 7em;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bcard.line .nm b {
+  font-weight: 600;
+}
+
+.bcard.line .st {
+  flex: none;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.colmore,
+.morebtn {
+  align-self: flex-start;
+  font-size: var(--fs-xs);
+  margin-top: 4px;
+}
+
+.failurelink {
+  font-size: var(--fs-xs);
+}
+
+/* C024-fix：时间线，一份申请一条圆角长条，点开看详情 */
+.tlist {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tbar {
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--ink-2);
+  border-radius: 10px;
+  background: var(--bg);
+  overflow: hidden;
+  transition: border-color var(--ease), background var(--ease);
+}
+
+
+.tbar.good {
+  border-left-color: var(--good);
+}
+
+.tbar.crit {
+  border-left-color: var(--crit);
+}
+
+.tbar.ended {
+  border-left-color: var(--axis);
+}
+
+button.tbar-h {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 15em 13em;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 14px 5px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  font-size: var(--fs-sm);
+}
+
+button.tbar-h:hover:not(:disabled) {
+  background: var(--accent-wash);
+}
+
+.tbar-h .nm {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tbar-h .nm b {
+  font-weight: 600;
+}
+
+.tbar-h .steps {
+  flex: none;
+  display: inline-flex;
+  gap: 2px;
+}
+
+.tbar-h .steps i {
+  width: 14px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--grid);
+}
+
+.tbar-h .steps i.on {
+  background: var(--ink-2);
+}
+
+.tbar.good .steps i.on {
+  background: var(--good);
+}
+
+.tbar-h .stage {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tbar-h .dates {
+  text-align: right;
+  font-size: var(--fs-xs);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.tbar-d {
+  padding: 4px 16px 10px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+}
+
+.tbar-d dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 6px 0 8px;
+}
+
+.tbar-d dt {
+  color: var(--muted);
+}
+
+.tbar-d dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tsteps {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+}
+
+@media (max-width: 760px) {
+  .tbar-h .steps,
+  .tbar-h .dates .muted {
+    display: none;
+  }
+
+  button.tbar-h {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .tbar-h .dates {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+}
