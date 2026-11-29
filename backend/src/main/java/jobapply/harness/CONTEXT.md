@@ -12,15 +12,15 @@
 | `runtime/` | 10 | `AgentLoopEngine`（唯一循环）、`Loop`、`LoopEnd`、`LoopEvent`、`LoopObserver`、`ModelCaller`、`RunControl`、`ToolBox`、`ToolRegistry` |
 | `plugins/` | 14 | `Plugin`、`PluginChain`、`ContextView`、`ApplicationStatePlugin`、`JobPagePlugin`、`PageElisionPlugin`、`LoopDetector`、`LoopReminderPlugin`、`ConversationEndingPlugin`、`LimitNotePlugin`、`OldResultsPlugin`、`ResearchContextPlugin`、`FollowupContextPlugin` |
 | `policies/` | 10 | `BrowserToolPolicy`、`SubmitGuard`、`SubmitWords`、`FieldClassGuard`、`FieldIntent`、`GuardDecision`、`SnapshotRedactor`、`WebUrlPolicy`、`ToolNotAllowedException` |
-| `context/` | 6 | `Conversation`、`FillContext`、`PopupView`、`SkillCatalog`、`StateView` |
+| `context/` | 7 | `Conversation`、`FillContext`、`PopupView`、`SkillCatalog`、`SkillLibrary`（P-002 Skill 导入/启停/软删）、`StateView` |
 
 ## 核心对外接口 / 入口
 
 - `AgentLoopEngine.run()`：按停止检查 → `inbox` 插话 → 工具上限 → `ContextView` 组装 → `ModelCaller.call` → 顺序工具执行（`toolBefore` / `ToolBox.run` / `toolAfter`）推进直至返回 `LoopEnd`（`Answered` / `Stopped` / `Ended` / `Summarized`）。
-- `ToolRegistry.toolsFor(toolsets, allow, ctx)` / `ToolRegistry.toolsets()`：按 Mode 工具集（`browser-fill`、`apply-control`、`workbench-fill`、`research`、`followup`、`portal-check`、`workbench-followup`、`experience`、`reflect`、`delegate`）与 `allowTools` 装配 `ToolBox`。
+- `ToolRegistry.toolsFor(toolsets, allow, ctx)` / `ToolRegistry.toolsets()`：按 Mode 工具集（`browser-fill`、`apply-control`、`workbench-fill`、`research`、`followup`、`portal-check`、`workbench-followup`、`experience`、`reflect`、`delegate`、`skill-scripts`）与 `allowTools` 装配 `ToolBox`。
 - `Plugin` / `PluginChain`：生命周期钩子 `prompt`、`tools`、`context`、`response`、`toolBefore`、`toolAfter`、`on(LoopEvent, Loop)`；事件含 `Started`、`PageShown`、`Heard`、`RoundDone`、`LimitReached`、`Finished`。
 - 策略入口：`BrowserToolPolicy.check`、`SubmitGuard.click` / `readOnly` / `pageWarning`、`FieldClassGuard.check` / `withoutClassC`、`SnapshotRedactor.redact` / `withoutValues`、`WebUrlPolicy.check`、`FieldIntent.from` / `strip`。
-- 上下文入口：`Conversation.messages`、`FillContext.context` / `sendable`、`StateView.render`、`PopupView.of`、`SkillCatalog.scan` / `load` / `autoInclude`。
+- 上下文入口：`Conversation.messages`、`FillContext.context` / `sendable`、`StateView.render`、`PopupView.of`、`SkillCatalog.scan` / `load` / `autoInclude` / `disabled` / `directory`；`SkillLibrary.list` / `importDirectory` / `importZip` / `setEnabled` / `remove`。
 
 ## 关键不变量与注意事项
 
@@ -30,6 +30,7 @@
 - **快照省略与打转提醒**：`Conversation` 对无结果调用补 `INTERRUPTED`，仅保留最新整页（或 `PopupView` 弹出层及基准整页 `LatestPage#base`），仅最近 `IMAGE_TURNS = 3` 条用户消息附带图片；`LoopDetector` / `LoopReminderPlugin` 仅追加提醒，不强制中断。
 - **申请状态自动记账与起页时机**：`ApplicationStatePlugin` 在 `toolAfter` 消费 `FillEvent` 自动更新 `ApplicationState` 与报告草稿，并在 `Response` 钩子记录用量与 `RunLog`；`JobPagePlugin` 在 `LoopEvent.Started` 且未延迟（`!browser.deferred()`）时校验/打开岗位页并注入页面警告。
 - **Skill 渐进加载与预算**：`SkillCatalog.scan` 仅解析 `SKILL.md` frontmatter（损坏文件隔离到 `unavailable()` 不拖垮目录）；正文在 `load(name)` 时按 `BODY_BUDGET = 8_000` 字符截断加载。
+- **Skill 启停与导入（P-002）**：skill 目录里有 `.disabled` 标记文件即停用，进 `disabled()`、不进 `skills()`（上下文不列、`read_skill` 读不到、`run_skill_script` 不能跑）。`SkillLibrary` 导入外部标准 skill 到 `playbook/skills/<name>/`：先在 `playbook/.importing/<uuid>/` 暂存（zip 条目越出解压目录即整体拒绝），用与扫描同一套 `SkillCatalog.parse` 校验，同名拒绝，再一步挪入；软删经 `Trash.moveSkill` 挪进 `storage/.trash/`。
 
 ## 验证命令
 

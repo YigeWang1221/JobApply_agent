@@ -1,7 +1,7 @@
 ---
 name: session
 description: Session 对话：找岗位、调研、整理候选池，把用户选定的岗位交给申请工作台
-tools: [research, delegate]
+tools: [research, delegate, skill-scripts]
 subagents: [web-research, resume-match]
 plugins: [research-context, old-results, page-elision, conversation-ending]
 drop-reply-when-stopped: false

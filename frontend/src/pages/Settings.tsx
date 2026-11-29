@@ -6,6 +6,7 @@ import CheckSettings from "./CheckSettings";
 import ModelSettings from "./ModelSettings";
 import PersonalSettings from "./PersonalSettings";
 import RagSettings from "./RagSettings";
+import SkillSettings from "./SkillSettings";
 import StorageLocationSettings from "./StorageLocation";
 import ToolCallSettings from "./ToolCallSettings";
 import WorkerSettings from "./WorkerSettings";
@@ -28,13 +29,14 @@ function storedSub(): Sub {
   }
 }
 
-// 「运行」子页：同时申请（C012）、工具调用上限（C018）。新的运行类设置卡片加在这里
+// 「运行」子页：同时申请（C012）、工具调用上限（C018）、Skill 管理（P-002）。新的运行类设置卡片加在这里
 function RunSettings() {
   return (
     <>
       <WorkerSettings />
       <ToolCallSettings />
       <CheckSettings />
+      <SkillSettings />
     </>
   );
 }

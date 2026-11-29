@@ -777,6 +777,22 @@ export interface ToolCallSettings {
   defaultPerMessage: number;
 }
 
+// Skill 管理（P-002）：playbook/skills/ 下的一个 skill。bundled = 预置（删掉后下次启动补回），hasScripts = 带 scripts/
+export interface SkillEntry {
+  name: string;
+  description: string;
+  path: string;
+  group: string;
+  enabled: boolean;
+  bundled: boolean;
+  hasScripts: boolean;
+}
+
+export interface SkillListing {
+  skills: SkillEntry[];
+  unavailable: { path: string; reason: string }[];
+}
+
 // 敏感信息（C014-D）：一个键的名字和「已设置 / 未设置」，从不带值
 export interface PersonalKey {
   key: string;
@@ -840,6 +856,12 @@ export const api = {
   toolCallSettings: () => request<ToolCallSettings>("GET", "/api/settings/tool-calls"),
   saveToolCallSettings: (perRun: number, perMessage: number) =>
     request<ToolCallSettings>("PUT", "/api/settings/tool-calls", { perRun, perMessage }),
+  skills: () => request<SkillListing>("GET", "/api/skills"),
+  importSkillDir: (path: string) => request<SkillEntry>("POST", "/api/skills/import", { path }),
+  importSkillZip: (file: File) => uploadFile<SkillEntry>("/api/skills/import/zip", file),
+  setSkillEnabled: (name: string, enabled: boolean) =>
+    request<SkillEntry>("PATCH", `/api/skills/${enc(name)}`, { enabled }),
+  deleteSkill: (name: string) => request<{ name: string; trash: string }>("DELETE", `/api/skills/${enc(name)}`),
 
   personalKeys: () => request<{ keys: PersonalKey[] }>("GET", PERSONAL),
   savePersonal: (key: string, value: string, label?: string) =>

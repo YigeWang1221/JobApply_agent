@@ -74,6 +74,8 @@ public final class BaseAgent {
         if (!mode.subagents().isEmpty()) {
             ctx.put(Subagents.class, new SubagentExecutor(this, services).bind(mode, ctx, control));
         }
+        // 工具里要看停止开关的（run_skill_script 中止子进程）从上下文取
+        ctx.put(RunControl.class, control);
         ToolBox tools = ToolRegistry.toolsFor(mode.tools(), mode.allowTools(), ctx);
         for (String name : mode.allowTools()) {
             if (!tools.has(name)) {
