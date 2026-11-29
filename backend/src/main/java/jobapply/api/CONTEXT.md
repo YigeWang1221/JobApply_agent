@@ -18,7 +18,7 @@
 | `JobController.java` | `/api/jobs/{id}`：Job 详情、候选池 `PATCH /lead`、手动标记已投/未投、结果记录、重开与轮次复盘读取 |
 | `EventController.java` | `GET /api/events` SSE 实时事件流（支持 `session`/`job` 过滤、`Last-Event-ID` 补发与 25 秒心跳） |
 | `SubRunController.java` | `/api/sessions/{id}/subruns`、`/api/jobs/{id}/subruns`、`/api/projects/{project}/subruns/{subId}` 子运行查询 |
-| `StatusCheckController.java` | `/api/status-checks`、`/api/status-proposals/{approve,reject}` 批量查状态与官网状态建议核准/驳回 |
+| `StatusCheckController.java` | `/api/status-checks`（读进度 / 开始 / `stop`）、`POST /api/status-checks/{jobId}/show`（把用户的 Chrome 切到要处理的门户页，浏览器出错 503）、`/api/status-proposals/{approve,reject}` 官网状态建议核准/驳回；进度变化经 `/api/events` 的 `statusChecks` 事件推送（P-003 C） |
 | `LeadGroupController.java` | `POST /api/lead-groups` 候选池公司名与地点归并（失败仍返回 200 并附 `error`） |
 | `BrowserController.java`、`BrowserTabsController.java` | `/api/browser` 连接状态与重连、`/api/browser/tabs` 标签页列表及工作台转交标签页 |
 | `AssetController.java`、`SourceController.java`、`ImportRunController.java` | `/api/assets` 原件上传/备注/删除、`/api/sources` 来源登记与目录浏览、`/api/import-runs` 估算/整理/决策 |

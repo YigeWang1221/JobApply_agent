@@ -27,7 +27,7 @@ JobApply 前端 React 19 + TypeScript 单页应用源码（共 79 个文件）�
 
 ## 核心对外接口 / 入口
 - **页面路由（`route.ts`）**：`#/global[/<project>]`、`#/session/<id>`、`#/job/<id>`、`#/settings/<models|profile|usage>`（旧 `#/project/<id>` 兼容落入 `global`）。
-- **数据与实时流**：REST 统一经 `api.ts` 调用 `/api/*`；SSE 经 `eventsUrl` + `subscribe` 连接 `/api/events`（全局、`?session=`、`?job=`），`useLiveUpdates` 将增量事件合并重读（250ms 去抖）并保留 30s 运行中保底轮询；`delta` 事件（P002-T03）不触发重读，拼进 `streaming` 流式段，由 `MessageList` 渲染成流式气泡 + `StreamingThinking` 思考折叠区。
+- **数据与实时流**：REST 统一经 `api.ts` 调用 `/api/*`；SSE 经 `eventsUrl` + `subscribe` 连接 `/api/events`（全局、`?session=`、`?job=`），`useLiveUpdates` 将增量事件合并重读（250ms 去抖）并保留 30s 运行中保底轮询；`delta` 事件（P002-T03）不触发重读，拼进 `streaming` 流式段，由 `MessageList` 渲染成流式气泡 + `StreamingThinking` 思考折叠区。`statusChecks` 事件（P-003 C，只在全局流）带批量查状态的完整进度：`dashboard/CheckBar.tsx` 打开时读一次 `/api/status-checks`、之后只跟着它更新（重连 `caught_up` / `reset` 时再读），不轮询；条下面 `AttentionRow` 每份要处理的门户一行：「去 Chrome 里看」（`api.showStatusCheck`）、「重查」（`api.checkStatus`）。
 - **原生外壳协议（`shell.ts`）**：调用 `pickFolder`、`restartBackend`、`reveal`、`startDrag`、`setTheme`，注册 `onBack` 响应 macOS 返回菜单与 `⌘[`。
 
 ## 关键不变量与注意事项

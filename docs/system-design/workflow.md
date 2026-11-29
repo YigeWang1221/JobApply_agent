@@ -190,7 +190,7 @@ AWAITING_REVIEW（填完待用户审阅） ──→ 有提交证据 → phase =
 5. **匹配、额度与关卡 A**。
 6. **投递后追踪与复盘**：在工作台更新轮次、起草复盘、生成轮次表、题库、按公司汇总、`dashboard.md` 快照。
 7. **前端**：类 Claude 界面，包括 Project / Session / 已打开工作台侧栏、对话区、状态和报告面板、Dashboard。
-8. **官网状态查询（C026 / C030）**：用户在 Dashboard 或工作台点「查状态」时，由只读 **`portal-check` 子 Agent** 在本机 Chrome 里查官网门户；遇到要登录的记 `needs_login` 并在整批结束后按站点在 Chrome 打开；查到的状态作为建议进入「核准列表」，用户核准后更新阶段。查看间隔由全局与 Project 天数配置。施工见 [C026-portal-status-check.md](../dev-plans/archive/C026-portal-status-check.md)。
+8. **官网状态查询（C026 / C030）**：用户在 Dashboard 或工作台点「查状态」时，由只读 **`portal-check` 子 Agent** 在本机 Chrome 里查官网门户；遇到要登录的记 `needs_login` 并在整批结束后按站点在 Chrome 打开，看板查状态条下面留一个入口（点了切到那页，登录后可单独重查，P-003 C）；进度经 `statusChecks` 事件推送；查到的状态作为建议进入「核准列表」，用户核准后更新阶段。查看间隔由全局与 Project 天数配置。施工见 [C026-portal-status-check.md](../dev-plans/archive/C026-portal-status-check.md)。
 9. **运行时与架构演进（C030）**：统一为单 Base Agent（`AgentLoopEngine` + 6 个 Capability Plugins + 外置 `Mode`）+ 统一 Job Thread（`apply` → `SegmentBoundary` → `followup`）+ Depth=2/3 单向 Subagent 树（含 `web-research`、投递后 `reflect` 优化、`portal-check`、`resume-match` / `interview-prep`）。
 
 ## 已确认事项

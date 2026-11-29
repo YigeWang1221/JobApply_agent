@@ -507,24 +507,54 @@ public final class BrowserSession implements AutoCloseable {
             if (site == null || !sites.add(site)) {
                 continue;
             }
-            Connection current = connected();
             try {
-                synchronized (keeperLock) {
-                    current.keeper().call(BrowserToolPolicy.TABS, Map.of("action", "new", "url", url));
-                }
+                keeperTabs("new", Map.of("url", url));
             } catch (BrowserException.ToolFailed e) {
                 log.warn("给用户开页没开成 {}：{}", url, e.getMessage());
                 continue;
-            } catch (BrowserException.Stalled e) {
-                throw stuckOrGone(current, e);
-            } catch (BrowserException.Disconnected e) {
-                lost(current, e);
-                throw e;
             }
-            answered(current);
             opened.add(url);
         }
         return opened;
+    }
+
+    /**
+     * 把用户的 Chrome 切到这个网址所在网站已经开着、不在任何使用者名下的那页（P-003 C：查状态要登录 / 没找到状态页的门户，
+     * 用户在看板上点入口）；同一个网址优先，没有开着的就用保活会话新开一页（同 {@link #openForUser}，不记在任何使用者名下）。
+     * 返回切到（或新开）的那页的网址。
+     */
+    public String showForUser(String url) {
+        String site = BrowserToolPolicy.siteOf(url);
+        Set<String> taken = othersUrls(null);
+        List<OwnerBrowser.Listed> free = keeperTabs().stream().filter(tab -> !taken.contains(tab.url())).toList();
+        OwnerBrowser.Listed target = free.stream().filter(tab -> url.equals(tab.url())).findFirst()
+                .or(() -> site == null ? java.util.Optional.empty() : free.stream()
+                        .filter(tab -> site.equals(BrowserToolPolicy.siteOf(tab.url()))).findFirst())
+                .orElse(null);
+        if (target == null) {
+            keeperTabs("new", Map.of("url", url));
+            return url;
+        }
+        keeperTabs("select", Map.of("index", target.index()));
+        return target.url();
+    }
+
+    /** 用保活会话做一次标签页动作（{@code new} / {@code select}），只给用户开页、切页用。 */
+    private void keeperTabs(String action, Map<String, Object> args) {
+        Map<String, Object> call = new java.util.LinkedHashMap<>(args);
+        call.put("action", action);
+        Connection current = connected();
+        try {
+            synchronized (keeperLock) {
+                current.keeper().call(BrowserToolPolicy.TABS, call);
+            }
+        } catch (BrowserException.Stalled e) {
+            throw stuckOrGone(current, e);
+        } catch (BrowserException.Disconnected e) {
+            lost(current, e);
+            throw e;
+        }
+        answered(current);
     }
 
     /** 用保活会话列出浏览器里所有的标签页（给界面用）。 */
