@@ -10,7 +10,11 @@ import okhttp3.MediaType;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
+import okhttp3.ResponseBody;
 import okio.Buffer;
+import okio.ForwardingSource;
+import okio.Okio;
+import okio.Source;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -25,7 +29,8 @@ import tools.jackson.databind.node.ObjectNode;
  * 做法和 {@link OpenCodeSession} 一样，按 host 挂 OkHttp 拦截器：响应里记下「工具调用 id → 签名」（有上限的内存表）；
  * 请求里每条 assistant 消息的工具调用没有签名时，按 id 补上记下的值。整条消息一个签名都找不到（应用重启过、旧记录里的调用）
  * 时给第一个工具调用补官方文档给的占位值 {@link #DUMMY}（并行调用时 Gemini 本来也只在第一个上给签名）。
- * 对别的 host 什么都不做。只处理非流式响应（JobApply 只用 {@code call()}）。
+ * 对别的 host 什么都不做。非流式响应读 {@code choices[].message.tool_calls}；主循环的流式响应（P002-T03）读各分片的
+ * {@code choices[].delta.tool_calls}。
  */
 public final class GeminiThoughtSignatures {
 
@@ -48,8 +53,7 @@ public final class GeminiThoughtSignatures {
             return chain.proceed(request);
         }
         Response response = chain.proceed(withSignatures(request));
-        remember(response);
-        return response;
+        return remember(response);
     };
 
     private GeminiThoughtSignatures() {
@@ -110,16 +114,79 @@ public final class GeminiThoughtSignatures {
         return changed ? JSON.writeValueAsString(root) : null;
     }
 
-    /** 响应体里每个工具调用的签名按 id 记下；响应体原样留给 SDK 读。 */
-    private static void remember(Response response) {
-        MediaType type = response.body() == null ? null : response.body().contentType();
-        if (!response.isSuccessful() || type == null || !"json".equalsIgnoreCase(type.subtype())) {
-            return;
+    /**
+     * 响应体里每个工具调用的签名按 id 记下；响应体原样留给 SDK 读。流式响应（P002-T03，{@code text/event-stream}）
+     * 边转交给 SDK 边复制一份，读到流尾时再按 SSE 分片记。
+     */
+    private static Response remember(Response response) {
+        ResponseBody body = response.body();
+        MediaType type = body == null ? null : body.contentType();
+        if (!response.isSuccessful() || type == null) {
+            return response;
+        }
+        if ("event-stream".equalsIgnoreCase(type.subtype())) {
+            Buffer copy = new Buffer();
+            Source tee = new ForwardingSource(body.source()) {
+                private boolean recorded;
+
+                @Override
+                public long read(Buffer sink, long byteCount) throws IOException {
+                    long read = super.read(sink, byteCount);
+                    if (read > 0 && copy.size() < MAX_PEEK) {
+                        sink.copyTo(copy, sink.size() - read, read);
+                    }
+                    if (read == -1 && !recorded) {
+                        recorded = true;
+                        try {
+                            recordStream(copy.readUtf8());
+                        } catch (RuntimeException e) {
+                            // 记不下来不影响这次调用；下一轮按占位值发
+                        }
+                    }
+                    return read;
+                }
+            };
+            return response.newBuilder()
+                    .body(ResponseBody.create(Okio.buffer(tee), type, body.contentLength())).build();
+        }
+        if (!"json".equalsIgnoreCase(type.subtype())) {
+            return response;
         }
         try {
             record(response.peekBody(MAX_PEEK).string());
         } catch (IOException | RuntimeException e) {
             // 记不下来不影响这次调用；下一轮按占位值发
+        }
+        return response;
+    }
+
+    /** 流式响应：每个 {@code data:} 分片里 {@code choices[].delta.tool_calls[]} 带 id 和签名时记下。 */
+    static void recordStream(String sse) {
+        for (String line : sse.split("\\r?\\n")) {
+            if (!line.startsWith("data:")) {
+                continue;
+            }
+            String data = line.substring(5).strip();
+            if (data.isEmpty() || data.equals("[DONE]")) {
+                continue;
+            }
+            JsonNode root;
+            try {
+                root = JSON.readTree(data);
+            } catch (RuntimeException e) {
+                continue;
+            }
+            for (JsonNode choice : root.path("choices")) {
+                for (JsonNode call : choice.path("delta").path("tool_calls")) {
+                    String id = call.path("id").asString("");
+                    String signature = signature(call);
+                    if (!id.isEmpty() && !signature.isEmpty()) {
+                        synchronized (SIGNATURES) {
+                            SIGNATURES.put(id, signature);
+                        }
+                    }
+                }
+            }
         }
     }
 

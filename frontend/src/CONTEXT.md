@@ -25,13 +25,14 @@ JobApply 前端 React 19 + TypeScript 单页应用源码（共 58 个文件）�
 
 ## 核心对外接口 / 入口
 - **页面路由（`route.ts`）**：`#/global[/<project>]`、`#/session/<id>`、`#/job/<id>`、`#/settings/<models|profile|usage>`（旧 `#/project/<id>` 兼容落入 `global`）。
-- **数据与实时流**：REST 统一经 `api.ts` 调用 `/api/*`；SSE 经 `eventsUrl` + `subscribe` 连接 `/api/events`（全局、`?session=`、`?job=`），`useLiveUpdates` 将增量事件合并重读（250ms 去抖）并保留 30s 运行中保底轮询。
+- **数据与实时流**：REST 统一经 `api.ts` 调用 `/api/*`；SSE 经 `eventsUrl` + `subscribe` 连接 `/api/events`（全局、`?session=`、`?job=`），`useLiveUpdates` 将增量事件合并重读（250ms 去抖）并保留 30s 运行中保底轮询；`delta` 事件（P002-T03）不触发重读，拼进 `streaming` 流式段，由 `MessageList` 渲染成流式气泡 + `StreamingThinking` 思考折叠区。
 - **原生外壳协议（`shell.ts`）**：调用 `pickFolder`、`restartBackend`、`reveal`、`startDrag`、`setTheme`，注册 `onBack` 响应 macOS 返回菜单与 `⌘[`。
 
 ## 关键不变量与注意事项
 - **SPA 路由与内存返回栈**：`route.ts` 在内存维护上限 `MAX_STACK = 50` 的访问栈；切换 Dashboard 的 Project 使用 `replaceRoute` 仅替换栈顶；`App.tsx` 刷新侧栏后调 `pruneStack` 清除已删除对象，防止 `back()` 退回 404。
 - **主题 Tokens 同步**：`styles.css` 通过 `:root[data-theme="dark"]` 与 `@media (prefers-color-scheme: dark)` 驱动全套颜色变量；`theme.ts` 变更模式时同时写 `data-theme` 并调 `shell.setTheme` 同步原生窗口外观。
 - **SSE 作用域隔离**：`useLiveUpdates` 在 Session 页只认不带 `job` 的 `activity`，忽略它派生的申请线程进度；收到 `caught_up` 或 `reset`（后端重启）时清空临时 `activity` 并触发整页重读。
+- **流式段无缝切换**：流式段收到这一页自己的 `activity` / `step` / `message` / `status` 或 `caught_up` / `reset` 时标记为已收完（settled），在随后那次重读返回、持久化消息进入视图的同一次渲染里移除；`restart` 增量丢弃未收完的段；`running` 变为 false 或换页时清空。Session 页只认不带 `job` 的增量。
 - **写请求防护头**：`api.ts` 中非 `GET` 的 JSON 请求必须带 `Content-Type: application/json`（无请求体时发 `{}`），仅 `uploadFile` 使用 `FormData`。
 - **上下文压缩分隔条（P-002）**：Session 消息里 `kind: "compaction"` 的消息由 `chat/process.ts` 的 `toTurns` 变成带 `compaction` 的独立 Turn，`MessageList` 渲染为可折叠的「已自动压缩早期上下文」分隔条（点开看摘要）；断点之上的原文照常显示、可往上翻。
 - **三领域状态分离**：`status.tsx` 主标签永远显示申请生命周期（`phase` / `prepState` / `outcome`），`RunChip` 仅在运行中/等待/失败/中断时挂载；`SubmitConfirm` 仅在用户于 Chrome 手动提交后确认记为 `applied`。

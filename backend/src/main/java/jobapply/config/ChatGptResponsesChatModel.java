@@ -1,6 +1,9 @@
 package jobapply.config;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -17,6 +20,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
@@ -36,6 +41,8 @@ import org.springframework.ai.model.tool.StructuredOutputChatOptions;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.FluxSink;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -130,11 +137,11 @@ public final class ChatGptResponsesChatModel implements ChatModel {
         String requestModel = requestModel(prompt);
         String body = requestBody(prompt).toString();
         String token = tokens.current();
-        HttpResponse<String> response = send(body, token);
+        HttpResponse<String> response = send(body, token, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (response.statusCode() == 401) {
             tokens.invalidate();
             token = tokens.current();
-            response = send(body, token);
+            response = send(body, token, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (response.statusCode() == 401) {
                 throw new NonTransientAiException("ChatGPT 登录已失效，请在设置页重新登录（"
                         + reason(response.body(), token) + "）");
@@ -144,6 +151,160 @@ public final class ChatGptResponsesChatModel implements ChatModel {
             throw httpError(response.statusCode(), response.body(), token);
         }
         return parse(response.body(), token, requestModel);
+    }
+
+    /**
+     * 流式（P002-T03）：边收 SSE 边把正文增量（{@code response.output_text.delta}）和思考摘要（到目前为止的全文，放在
+     * metadata {@code reasoningContent}）作为分片发出去；收完后用 {@link #parse} 解析整条流（成功 / 失败的判定、工具调用、
+     * 推理项记忆、用量都和 {@link #call} 一样），最后一片带工具调用、用量和还没发过的正文。取消订阅时关掉连接。
+     */
+    @Override
+    public Flux<ChatResponse> stream(Prompt prompt) {
+        String requestModel = requestModel(prompt);
+        String body = requestBody(prompt).toString();
+        return Flux.create(sink -> {
+            AtomicReference<InputStream> open = new AtomicReference<>();
+            AtomicBoolean cancelled = new AtomicBoolean();
+            Thread worker = Thread.ofVirtual().name("chatgpt-stream").start(() -> {
+                try {
+                    streamInto(sink, body, requestModel, open, cancelled);
+                } catch (RuntimeException e) {
+                    if (!cancelled.get()) {
+                        sink.error(e);
+                    }
+                }
+            });
+            sink.onDispose(() -> {
+                cancelled.set(true);
+                closeQuietly(open.get());
+                worker.interrupt();
+            });
+        });
+    }
+
+    private void streamInto(FluxSink<ChatResponse> sink, String body, String requestModel,
+                            AtomicReference<InputStream> open, AtomicBoolean cancelled) {
+        String token = tokens.current();
+        HttpResponse<InputStream> response = send(body, token, HttpResponse.BodyHandlers.ofInputStream());
+        if (response.statusCode() == 401) {
+            readAll(response.body());
+            tokens.invalidate();
+            token = tokens.current();
+            response = send(body, token, HttpResponse.BodyHandlers.ofInputStream());
+            if (response.statusCode() == 401) {
+                throw new NonTransientAiException("ChatGPT 登录已失效，请在设置页重新登录（"
+                        + reason(readAll(response.body()), token) + "）");
+            }
+        }
+        if (response.statusCode() / 100 != 2) {
+            throw httpError(response.statusCode(), readAll(response.body()), token);
+        }
+        InputStream in = response.body();
+        open.set(in);
+        if (cancelled.get()) {
+            closeQuietly(in);
+            return;
+        }
+        // 和 call() 一样：整个回复在超时内收完，超时就断开
+        AtomicBoolean finished = new AtomicBoolean();
+        AtomicBoolean timedOut = new AtomicBoolean();
+        CompletableFuture.delayedExecutor(timeout.toMillis(), TimeUnit.MILLISECONDS).execute(() -> {
+            if (!finished.get()) {
+                timedOut.set(true);
+                closeQuietly(in);
+            }
+        });
+        StringBuilder all = new StringBuilder();
+        StringBuilder data = new StringBuilder();
+        StringBuilder streamed = new StringBuilder();
+        StringBuilder summary = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                all.append(line).append('\n');
+                if (line.startsWith("data:")) {
+                    // 原样留着 data 行，空行到了交给 events() 按同样的规则解析这一个事件
+                    data.append(line).append('\n');
+                    continue;
+                }
+                if (!line.isEmpty() || data.isEmpty()) {
+                    continue;
+                }
+                List<JsonNode> parsed = events(data.toString());
+                data.setLength(0);
+                for (JsonNode event : parsed) {
+                    switch (event.path("type").asString("")) {
+                        case "response.output_text.delta" -> {
+                            String piece = event.path("delta").asString("");
+                            if (!piece.isEmpty()) {
+                                streamed.append(piece);
+                                sink.next(chunk(piece, null));
+                            }
+                        }
+                        case "response.reasoning_summary_text.delta" -> {
+                            summary.append(event.path("delta").asString(""));
+                            sink.next(chunk("", summary.toString()));
+                        }
+                        case "response.reasoning_summary_part.done" -> summary.append("\n\n");
+                        default -> {
+                            // 其它事件收完后由 parse 处理
+                        }
+                    }
+                }
+            }
+        } catch (IOException e) {
+            if (cancelled.get()) {
+                return;
+            }
+            if (timedOut.get()) {
+                throw new RuntimeException("ChatGPT 请求超时（" + timeout.toSeconds() + " 秒）");
+            }
+            throw new RuntimeException("ChatGPT 请求失败：" + redact(e.getMessage() == null
+                    ? e.getClass().getSimpleName() : e.getMessage(), token));
+        } finally {
+            finished.set(true);
+        }
+        if (cancelled.get()) {
+            return;
+        }
+        if (timedOut.get()) {
+            throw new RuntimeException("ChatGPT 请求超时（" + timeout.toSeconds() + " 秒）");
+        }
+        ChatResponse full = parse(all.toString(), token, requestModel);
+        Generation generation = full.getResult();
+        AssistantMessage message = generation.getOutput();
+        String text = message.getText() == null ? "" : message.getText();
+        String rest = text.startsWith(streamed.toString()) ? text.substring(streamed.length()) : "";
+        AssistantMessage last = AssistantMessage.builder().content(rest).properties(message.getMetadata())
+                .toolCalls(message.getToolCalls()).build();
+        sink.next(new ChatResponse(List.of(new Generation(last, generation.getMetadata())), full.getMetadata()));
+        sink.complete();
+    }
+
+    /** 一个流式分片：新增的正文，或到目前为止的思考摘要全文。 */
+    private static ChatResponse chunk(String text, String reasoning) {
+        Map<String, Object> properties = reasoning == null ? Map.of() : Map.of("reasoningContent", reasoning);
+        return new ChatResponse(List.of(new Generation(AssistantMessage.builder().content(text)
+                .properties(properties).build())));
+    }
+
+    private static String readAll(InputStream in) {
+        try (in) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    private static void closeQuietly(InputStream in) {
+        if (in == null) {
+            return;
+        }
+        try {
+            in.close();
+        } catch (IOException ignored) {
+            // 已经断开
+        }
     }
 
     /** 单次请求选项里的模型名；没写时用创建时的模型名。 */
@@ -288,17 +449,16 @@ public final class ChatGptResponsesChatModel implements ChatModel {
         }
     }
 
-    private HttpResponse<String> send(String body, String token) {
+    private <T> HttpResponse<T> send(String body, String token, HttpResponse.BodyHandler<T> handler) {
         HttpRequest.Builder request = HttpRequest.newBuilder(responsesUri)
                 .header("Content-Type", "application/json")
                 .header("Accept", "text/event-stream")
                 .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
         headers.forEach(request::header);
         request.header("Authorization", "Bearer " + token);
-        CompletableFuture<HttpResponse<String>> future = HTTP.sendAsync(request.build(),
-                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        CompletableFuture<HttpResponse<T>> future = HTTP.sendAsync(request.build(), handler);
         try {
-            // 整个回复（含完整的 SSE 流）都在超时内收完；stream:true 是路由要求，这里收完再解析
+            // call()：整个回复（含完整的 SSE 流）都在超时内收完，收完再解析；stream()：这里只等到响应头，流在 streamInto 里读
             return future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             future.cancel(true);

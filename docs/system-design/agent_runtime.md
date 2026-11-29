@@ -98,6 +98,7 @@
 来源：C006 之后的四个问题和用户要求「从流程和结构上解决，不要打补丁」；参考 OpenMAIC、Deep Agents，出处见 [research-agent-design.md](../reference/research-agent-design.md)「运行时」，施工见 [C006-fix-runtime.md](../dev-plans/archive/C006-fix-runtime.md)。
 
 1. **事件日志是真相的变化记录，推送只是它的尾巴**：应用级一条带序号的事件日志；`GET /api/events` 按 `Last-Event-ID` 补发、发 `caught_up`、心跳、不关流；应用重启（纪元变了）发 `reset`。Session 的推送包括它涉及的 Job 的事件。客户端靠浏览器原生重连，不因为一次出错就退回轮询。
+   - **模型流式增量 `delta`（P002-T03）**：主循环经 `ModelCaller.stream` 调模型，正文 / 思考增量作为 `delta` 事件（`{session, job, kind: text|thinking|restart, text}`）只推给当前连着的订阅：不进事件日志、不占序号、不带 SSE id，重连不补发；`restart` 表示出错重试、之前的增量作废。整段收完后才落盘、执行工具，并照旧发 `step` / `message` / `activity` / `status`；前端收到这些（或 `caught_up` / `reset`）后在下一次重读时把流式气泡换成持久化消息。用户停止时流立即取消，本次以「已停止」结束。
 2. **子 Agent 回报父 Session**：申请线程停在提交前、等用户、出错、结束时，往发起它的 Session 记一条（transcript 的 note + 事件）。父 Session 空闲时**不自动唤醒模型**，用户下一句话时对话 Agent 看得到。界面上回报（和 C024 的「投递失败 / 不投了」通知）是按到达时间排的一张通知卡，不并进上一轮的回复（C006-fix-final-reply，2026-11-04）。
 3. **用户说的事实优先于 Agent 的流程状态**：已提交、岗位下线、撤回、不投了，在任何未结束的状态下都接受；正在跑的线程先停下，结束时不覆盖用户定下的状态。Agent 自己的进度状态仍按状态机走。
 4. **有副作用的工具可重放**：按业务键幂等，重复调用返回回执，不做第二次。重新生成保留上一次的调用和结果原文，不合成「已经生效、不要重复」这类约束句。

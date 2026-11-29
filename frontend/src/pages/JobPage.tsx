@@ -317,7 +317,7 @@ export default function JobPage({ id, onChanged }: { id: string; onChanged?: () 
           <>
             <MessageList messages={followup.messages} running={followupRunning} jobs={[job]}
               inserted={followup.inserted ?? []} error={followup.error}
-              activity={sse.activity !== undefined ? sse.activity : followup.activity}
+              activity={sse.activity !== undefined ? sse.activity : followup.activity} streaming={sse.streaming}
               onStop={() => void call(() => api.stopFollowup(job.id))}
               before={<FillSegment steps={steps} job={job}
                 check={<PortalCheckBar job={job} busy={busy} call={call}
@@ -343,7 +343,7 @@ export default function JobPage({ id, onChanged }: { id: string; onChanged?: () 
         ) : (
         <>
         <MessageList messages={steps} running={running} jobs={[job]} inserted={status?.inserted ?? []}
-          activity={sse.activity !== undefined ? sse.activity : detail.activity}
+          activity={sse.activity !== undefined ? sse.activity : detail.activity} streaming={sse.streaming}
           onStop={() => void call(() => api.stop(job.id))}
           empty={
             <div className="emptychat">
