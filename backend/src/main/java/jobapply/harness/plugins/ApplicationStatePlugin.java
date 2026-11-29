@@ -25,7 +25,6 @@ import jobapply.persistence.FillReportWriter;
 import jobapply.persistence.FrontmatterFile;
 import jobapply.persistence.JobThreadStore;
 import jobapply.persistence.MemoryNotes;
-import jobapply.tools.PlaywrightMcpClient;
 import jobapply.persistence.RunLog;
 import jobapply.persistence.SiteNotes;
 import jobapply.persistence.StorageLayout;
@@ -37,8 +36,6 @@ import jobapply.tools.PageSnapshot;
 import jobapply.tools.SnapshotIndex;
 import jobapply.tools.ToolOutcome;
 import jobapply.tools.Workbench;
-import org.springframework.ai.chat.metadata.Usage;
-import org.springframework.ai.chat.model.ChatResponse;
 
 /**
  * 申请状态插件（ApplicationState，C019；原来散在 {@code HarnessLoop} 里）：
@@ -46,13 +43,14 @@ import org.springframework.ai.chat.model.ChatResponse;
  *   <li>注入：每一步的资料和上下文（{@link FillContext}），申请状态（{@link StateView}）接在最后一条消息末尾；</li>
  *   <li>自动记录：浏览器填写工具报告的 {@link FillEvent}（填了、核对上了、没填的原因、见过的选项、C 级交给用户、
  *       被拒绝的提交类按钮）记进申请状态和报告草稿；</li>
- *   <li>用量和每轮存盘；结束时按原因写出这次运行的 {@link AgentRun}（等用户、停在提交前、浏览器断开、停止、上限）。</li>
+ *   <li>每轮存盘；结束时按原因写出这次运行的 {@link AgentRun}（等用户、停在提交前、浏览器断开、停止、上限）。上限时的
+ *       系统说明和收尾的话由 {@link EndingPlugin} 统一给（这里是申请 Mode 追加自己的状态）；每次调模型的用量由
+ *       {@link UsagePlugin} 交给工作台（{@link Workbench#modelCalled}）。</li>
  * </ul>
  * 过程日志只记工具、元素的角色和名字、页面标题和地址、守卫的判断和 token 数，不记值、快照和对话。
  */
 public final class ApplicationStatePlugin implements Plugin {
 
-    public static final String STOPPED = "已按你的要求停下。回复后接着做。";
     /** 模型只回了空文字时给用户的话。 */
     public static final String BLANK_REPLY = "我没有想好下一步。请看一下页面，告诉我接下来做什么。";
 
@@ -63,21 +61,16 @@ public final class ApplicationStatePlugin implements Plugin {
     private final SiteNotes sites;
     private final MemoryNotes memoryNotes;
     private final Predicate<SkillCatalog.Skill> skills;
-    private final String limitNote;
     private AgentRun result;
 
-    /**
-     * @param skills    这个 Mode 的 skill 范围
-     * @param limitNote 到了上限时的系统说明，{@code {calls}} 换成已经用掉的次数
-     */
+    /** @param skills 这个 Mode 的 skill 范围 */
     public ApplicationStatePlugin(Workbench bench, StorageLayout layout, java.time.Clock clock,
-                                  Predicate<SkillCatalog.Skill> skills, String limitNote) {
+                                  Predicate<SkillCatalog.Skill> skills) {
         this.bench = bench;
         this.layout = layout;
         this.sites = new SiteNotes(layout, clock);
         this.memoryNotes = new MemoryNotes(layout);
         this.skills = skills;
-        this.limitNote = limitNote;
     }
 
     /** 这次运行结束时的运行记录；还没结束时为 null。 */
@@ -113,7 +106,7 @@ public final class ApplicationStatePlugin implements Plugin {
             profileSummary = null;
         }
         String jobNote = bench.jobs().exists(run.project(), run.job())
-                ? bench.jobs().load(run.project(), run.job()).extraString("lead_note") : null;
+                ? bench.jobs().load(run.project(), run.job()).leadNotes().note() : null;
         if (jobNote != null && jobNote.isBlank()) {
             jobNote = null;
         }
@@ -123,20 +116,6 @@ public final class ApplicationStatePlugin implements Plugin {
                 notes, goal(run), bench.state(),
                 memoryNotes.company(run.company()).orElse(null), memoryNotes.lessons().orElse(null),
                 profileSummary, jobNote);
-    }
-
-    /** 每次调模型之后记用量。 */
-    @Override
-    public void response(ChatResponse response) {
-        long in = 0;
-        long out = 0;
-        Usage usage = response == null || response.getMetadata() == null ? null : response.getMetadata().getUsage();
-        if (usage != null) {
-            in = usage.getPromptTokens() == null ? 0 : usage.getPromptTokens();
-            out = usage.getCompletionTokens() == null ? 0 : usage.getCompletionTokens();
-        }
-        bench.used(in, out);
-        bench.log(RunLog.Entry.modelCall(bench.run().session(), bench.step(), in, out));
     }
 
     // ---- 自动记录 ----
@@ -151,7 +130,7 @@ public final class ApplicationStatePlugin implements Plugin {
             switch (event) {
                 case FillEvent.Filled filled -> {
                     if (!filled.call().fields().isEmpty()) {
-                        recordFields(filled.call(), filled.before(), filled.after(), filled.notice());
+                        recordFields(filled.call(), filled.before(), filled.after(), filled.readBack());
                         draft = true;
                     }
                     if (!filled.call().fileNumbers().isEmpty()) {
@@ -189,14 +168,13 @@ public final class ApplicationStatePlugin implements Plugin {
      * 填写成功：每个字段记进申请状态（C019）——值、来源、控件、状态和报告那一行。新快照里输入框的文字和填的值一样、
      * 选下拉 / 设日期读回对得上时记成「已核对」，否则「已填」。
      */
-    private void recordFields(BrowserTools.Call call, PageSnapshot before, PageSnapshot after, String notice) {
+    private void recordFields(BrowserTools.Call call, PageSnapshot before, PageSnapshot after, boolean readBack) {
         List<String> values = BrowserFillTools.values(call);
         List<String> widgets = widgets(call);
         SnapshotIndex index = SnapshotIndex.of(before);
         // 页面原值只从遮掉 C 级值以后的快照里取
         SnapshotIndex shown = SnapshotIndex.of(SnapshotRedactor.redact(before));
         SnapshotIndex now = SnapshotIndex.of(after);
-        boolean readBack = PlaywrightMcpClient.readBackMatched(notice);
         for (int i = 0; i < call.fields().size(); i++) {
             FieldIntent field = call.fields().get(i);
             String value = i < values.size() ? values.get(i) : "";
@@ -315,11 +293,9 @@ public final class ApplicationStatePlugin implements Plugin {
             // 每轮之后、用户插话加进对话后都交给调用方存盘，工作台马上看得到（C010）
             case LoopEvent.RoundDone done -> bench.saveProgress(loop.turns(), loop.calls());
             case LoopEvent.Heard heard -> bench.saveProgress(loop.turns(), loop.calls());
-            case LoopEvent.LimitReached limit -> {
-                bench.log(RunLog.Entry.budget(bench.run().session(), bench.step(), "run_limit",
-                        bench.toolCalls(loop.calls()), bench.tokens()));
-                loop.add(AgentRun.Turn.user(ConversationEndingPlugin.limitText(limitNote, limit.calls())));
-            }
+            // 上限的系统说明由 EndingPlugin 加，这里只记过程日志
+            case LoopEvent.LimitReached limit -> bench.log(RunLog.Entry.budget(bench.run().session(), bench.step(),
+                    "run_limit", bench.toolCalls(loop.calls()), bench.tokens()));
             case LoopEvent.Finished finished -> result = finished(finished.end(), loop);
             default -> {
             }
@@ -335,11 +311,10 @@ public final class ApplicationStatePlugin implements Plugin {
                 yield text == null || text.isBlank() ? told(waiting(loop, BLANK_REPLY), BLANK_REPLY)
                         : waiting(loop, text.strip());
             }
-            case LoopEnd.Stopped stopped -> told(waiting(loop, STOPPED), STOPPED);
+            case LoopEnd.Stopped stopped -> told(waiting(loop, EndingPlugin.STOPPED), EndingPlugin.STOPPED);
             case LoopEnd.Summarized summary -> {
                 loop.reply(AgentRun.Turn.assistant(summary.text(), List.of(), summary.thinking()));
-                yield waiting(loop, (summary.text().isEmpty() ? "这一次运行做了很多步，到了上限。" : summary.text())
-                        + "\n\n回复「继续」我接着做。" + ConversationEndingPlugin.RAISE_LIMIT);
+                yield waiting(loop, EndingPlugin.summarized(summary.text()));
             }
             case LoopEnd.Ended ended -> switch (ended.ending()) {
                 case Ending.AskUser ask -> current(loop).waiting(ask.message(), ask.questions(), ask.files());

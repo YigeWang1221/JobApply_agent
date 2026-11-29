@@ -73,19 +73,16 @@ public final class BrowserFillTools {
     // ---- 开始时的页面 ----
 
     /**
-     * 本次启动是否先不打开 Chrome 页面（C021）：刚开工作台、上传区还没有简历、没有已认领的标签页、且开场提示要求先在
-     * 工作台里匹配简历。
+     * 本次启动是否先不打开 Chrome 页面（C021）：这次申请开始时要先在工作台里排简历（{@link AgentRun#resumeFirst()}）、
+     * 刚开工作台、上传区还没有简历、没有已认领的标签页、也还没有选定简历。
      */
     public boolean deferred() {
         AgentRun run = bench.run();
-        if (!bench.fresh() || !bench.files().isEmpty() || browser.ownsTab(run.job())) {
+        if (!Boolean.TRUE.equals(run.resumeFirst()) || !bench.fresh() || !bench.files().isEmpty() || browser.ownsTab(run.job())) {
             return false;
         }
-        if (bench.jobs().exists(run.project(), run.job())
-                && bench.resumes().current(bench.jobs().load(run.project(), run.job()))) {
-            return false;
-        }
-        return run.conversation().stream().anyMatch(turn -> turn.text() != null && turn.text().contains("匹配简历"));
+        return !(bench.jobs().exists(run.project(), run.job())
+                && bench.resumes().current(bench.jobs().load(run.project(), run.job())));
     }
 
     /**
@@ -257,6 +254,7 @@ public final class BrowserFillTools {
         bench.setLatest(after);
         boolean changedPage = !(after.url() + after.title()).equals(before.url() + before.title());
         String notice = browser.takeNotice(job());
+        boolean readBack = browser.takeReadBack(job());
         SubmitGuard.ClickIntent click = translated.click();
         bench.log(RunLog.Entry.toolCall(session(), bench.step(), tool, ref, Workbench.element(before, ref),
                 click == null ? null : click.purpose(), click == null ? null : click.evidence(),
@@ -281,7 +279,7 @@ public final class BrowserFillTools {
                 .observed(new ToolOutcome.BrowserAction(tool, ref, translated.args().toString(), translated.write(),
                         false, pageText(after), null, RunLog.Entry.loopDetected(session(), bench.step(), "repeat",
                         tool, ref, Workbench.element(before, ref), Workbench.page(after))));
-        return translated.write() ? out.filled(List.of(new FillEvent.Filled(translated, before, after, notice))) : out;
+        return translated.write() ? out.filled(List.of(new FillEvent.Filled(translated, before, after, readBack))) : out;
     }
 
     /** 这次 {@code browser_type} / {@code browser_fill_form} 里键入不会生效的字段 → 原因（C016 A）；查不了时为空。 */

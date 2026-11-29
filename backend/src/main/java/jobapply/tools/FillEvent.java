@@ -10,8 +10,11 @@ import jobapply.harness.policies.FieldIntent;
  */
 public sealed interface FillEvent {
 
-    /** 写操作成功：{@code before} 是操作之前的页面，{@code after} 是之后的，{@code notice} 是系统的补充说明（可能为 null）。 */
-    record Filled(BrowserTools.Call call, PageSnapshot before, PageSnapshot after, String notice) implements FillEvent {
+    /**
+     * 写操作成功：{@code before} 是操作之前的页面，{@code after} 是之后的；{@code readBack} 是选下拉 / 设日期的脚本读回控件的值
+     * 对得上（其它工具为 false，由快照核对）。
+     */
+    record Filled(BrowserTools.Call call, PageSnapshot before, PageSnapshot after, boolean readBack) implements FillEvent {
     }
 
     /** 填写工具失败（{@code message} 和 {@code options} 已遮值）：每个字段记下原因、见过的选项、是否缺日。 */

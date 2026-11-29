@@ -1,10 +1,10 @@
 ---
 name: broad-search
-description: 撒网调研怎么想搜索词：从画像和偏好拆出方向、城市、岗位类型，组合成多组短查询，读 JD 原文再放进候选池。
+description: 用户要撒网找岗位时用：从画像和偏好拆出方向、城市、岗位类型，组合成多组短查询；海外公司的 Greenhouse / Lever / Ashby 公开接口地址；读 JD 原文、去重后再放进候选池。
 applies_to:
   url_patterns: []
   page_markers: []
-version: 1
+version: 2
 observed_count: 0
 ---
 
@@ -39,5 +39,6 @@ observed_count: 0
 ## 放进候选池
 
 - add_lead：公司、岗位名（用页面原文）、链接（读到过的那个）、城市、类型；note 用一两句话写为什么合适、哪里要核对。
-- 放之前先 list_jobs，已经有的不重复放。
+- 放之前先 list_jobs，已经有的不重复放：同公司、同岗位名、链接只差 `utm_*`、`spm`、`from` 这类来源参数的算同一个（岗位编号在 query 里的不算，见 verify-official）。
+- 链接用去掉来源参数后的那个；聚合站的链接在 note 里注明「聚合站，待换官方链接」。
 - 一轮下来告诉用户：搜了哪些方向、放进几个、哪些拿不准、下一步建议（例如对哪几个做官网核验）。

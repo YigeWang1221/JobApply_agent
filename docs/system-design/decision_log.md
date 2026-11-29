@@ -1025,3 +1025,17 @@
   - **macOS 融合标题栏与防闪白**：在 `.macapp` 类下为 `.side` 预留顶部红绿灯安全区，并在侧栏折叠为 `52px` 窄条时给 `.main > .top` 和 `.chathead` 增加 `44px` 左内边距避免标题与缩放绿灯重叠；空白区域通过 `NSWindow.performDrag(with:)` 原生拖拽移动窗口，比 CSS `-webkit-app-region` 在自定义组件上更可控。
   - **保留安全与输入法兼容**：未修改 `PersonalSettings.tsx` 的 `-webkit-text-security: disc` 中文输入法兼容方案，未引入任何后端改动；因此 `WorkspaceSummary` 未包含单岗 `portal-check` 状态字段的项暂保持原状。
 - 未决：用户实际在浏览器与打包后的 `JobApply.app` 中检查浅色/深色模式、窗口缩放、拖拽与 Dashboard 布局效果。
+
+## 2026-11-29 · P-003：Mode / Plugin / Skill 架构清理的取舍
+
+原意：项目已收成「一个 agent + Mode + Plugin + Skill」，P-003 借这个架构把散落在 Java 里的补丁式 if/else、业务文本和双轨存储清掉，降低维护成本，不改投递主流程。
+
+取舍：
+- **控件脚本改放 `resources/browser/*.js`**（推翻 C016「脚本放 `PageScripts` Java 文本块、不放资源目录」）：JS 在 Java 文本块里难读难改，月份解析还出现了两份；拆成 page-dom / select / date / inspect / diagnose 几个文件，`PageScripts` 只负责加载拼装。
+- **Skill 按页面特征写，不按站点/平台写**：同一种控件（自绘下拉、滚轮日期、级联、多步向导、登录交接等）在各站点反复出现，按特征写一份可复用；站点 playbook 不再扩充。
+- **Java 只回状态码 + 简短事实 + 选项原文**，怎么接着操作的业务打法写在 skill 里：改打法不用重新打包，模型按状态码读对应 skill。
+- **旧记录一次性迁移后删兜底**：`StorageMigration` 启动时跑一次、幂等，改前把原文件备份到 `storage/.migrations/`；之后读取路径只认新格式，删掉前缀解码、plan 兜底等双轨分支。
+- **投递段 / 后续段保持两个 workspace**：两段的工具、上下文和存储都不同，不合成一个；文档改成与实际存储一致（去掉不存在的 `thread.jsonl`）。
+- **tracker 删 score / eligibility / next_action / blocker 四列**，台账与 session 标签在锁外去抖（300ms）异步写：这四列无人读，同步写台账拖慢每次落盘；代价是台账比 job.md 晚约 300ms。
+
+未决：K01–K26 题卡复跑与真实投递试用尚未运行，等用户试用后再定是否需要补 skill。

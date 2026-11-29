@@ -1,0 +1,183 @@
+/* 查状态：状态条、核准列表、官网状态（P-003 E 从 styles.css 按域拆出；导入顺序见 ../styles.css） */
+
+/* C026-C 查状态条、核准列表 */
+.checkbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--surface);
+}
+
+.cbrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cblabel {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  min-width: 30px;
+}
+
+.cbchip {
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.cbchip[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-wash);
+  font-weight: 500;
+}
+
+.cbdue {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-2);
+  margin-left: 6px;
+}
+
+.cbgap {
+  flex: 1;
+}
+
+.cbprog {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.cbdays {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.cbdays input {
+  width: 48px;
+}
+
+/* P-003 C：查状态条下面要你处理的门户（要登录 / 没找到状态页 / 没查成），每份一行入口 */
+.cbattn {
+  list-style: none;
+  margin: 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cbattnrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-2);
+  min-width: 0;
+}
+
+.cbattnname {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cbattnkind {
+  flex: none;
+  box-shadow: none;
+}
+
+.cbattnkind.needs_login {
+  color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-wash);
+}
+
+.cbquote {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.li.approval {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+}
+
+.li.approval .acts {
+  align-items: center;
+}
+
+/* C026-D：官网状态（动态阶段、官网叫法、最近查看来源、工作台「查状态」和待核准建议） */
+.portalstage {
+  display: inline-block;
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  color: var(--ink-2);
+}
+
+.checksrc {
+  margin-left: 4px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.bcard.line .bstage {
+  flex: 1 1 100%;
+  font-size: var(--fs-xs);
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.portalbar {
+  max-width: 720px;
+  margin: 0 auto 8px;
+}
+
+.portalbar > .row {
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.proposalcard {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 8px;
+  background: var(--accent-wash);
+}
+
+.proposalcard p {
+  margin: 0 0 8px;
+}
+
+.proposalcard .row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* C025-fix：提供方卡片的错误放在删除按钮旁 */
+.ms-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 60%;
+  text-align: right;
+}

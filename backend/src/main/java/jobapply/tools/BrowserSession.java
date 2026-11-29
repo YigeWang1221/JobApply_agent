@@ -211,6 +211,17 @@ public final class BrowserSession implements AutoCloseable {
     }
 
     /**
+     * 上一次选下拉 / 设日期的脚本读回控件显示的值和要的值对得上（P-003 结构化结果，原生下拉按选项原文选的也算）；取一次就清掉。
+     */
+    public boolean takeReadBack(String owner) {
+        OwnerBrowser o = owner(owner);
+        synchronized (o) {
+            o.sync(serial);
+            return o.takeReadBack();
+        }
+    }
+
+    /**
      * 填写之前的只读检查（C016 A）：{@code fields} 是 ref → 字段类型（{@code browser_type} 写 textbox），返回键入 / 填写
      * 不会生效的那些 ref → 原因。检查本身出错、还没有标签页时返回空（照常发出，由 MCP 报错）；连接断开、卡住照常抛出。
      */
@@ -496,24 +507,54 @@ public final class BrowserSession implements AutoCloseable {
             if (site == null || !sites.add(site)) {
                 continue;
             }
-            Connection current = connected();
             try {
-                synchronized (keeperLock) {
-                    current.keeper().call(BrowserToolPolicy.TABS, Map.of("action", "new", "url", url));
-                }
+                keeperTabs("new", Map.of("url", url));
             } catch (BrowserException.ToolFailed e) {
                 log.warn("给用户开页没开成 {}：{}", url, e.getMessage());
                 continue;
-            } catch (BrowserException.Stalled e) {
-                throw stuckOrGone(current, e);
-            } catch (BrowserException.Disconnected e) {
-                lost(current, e);
-                throw e;
             }
-            answered(current);
             opened.add(url);
         }
         return opened;
+    }
+
+    /**
+     * 把用户的 Chrome 切到这个网址所在网站已经开着、不在任何使用者名下的那页（P-003 C：查状态要登录 / 没找到状态页的门户，
+     * 用户在看板上点入口）；同一个网址优先，没有开着的就用保活会话新开一页（同 {@link #openForUser}，不记在任何使用者名下）。
+     * 返回切到（或新开）的那页的网址。
+     */
+    public String showForUser(String url) {
+        String site = BrowserToolPolicy.siteOf(url);
+        Set<String> taken = othersUrls(null);
+        List<OwnerBrowser.Listed> free = keeperTabs().stream().filter(tab -> !taken.contains(tab.url())).toList();
+        OwnerBrowser.Listed target = free.stream().filter(tab -> url.equals(tab.url())).findFirst()
+                .or(() -> site == null ? java.util.Optional.empty() : free.stream()
+                        .filter(tab -> site.equals(BrowserToolPolicy.siteOf(tab.url()))).findFirst())
+                .orElse(null);
+        if (target == null) {
+            keeperTabs("new", Map.of("url", url));
+            return url;
+        }
+        keeperTabs("select", Map.of("index", target.index()));
+        return target.url();
+    }
+
+    /** 用保活会话做一次标签页动作（{@code new} / {@code select}），只给用户开页、切页用。 */
+    private void keeperTabs(String action, Map<String, Object> args) {
+        Map<String, Object> call = new java.util.LinkedHashMap<>(args);
+        call.put("action", action);
+        Connection current = connected();
+        try {
+            synchronized (keeperLock) {
+                current.keeper().call(BrowserToolPolicy.TABS, call);
+            }
+        } catch (BrowserException.Stalled e) {
+            throw stuckOrGone(current, e);
+        } catch (BrowserException.Disconnected e) {
+            lost(current, e);
+            throw e;
+        }
+        answered(current);
     }
 
     /** 用保活会话列出浏览器里所有的标签页（给界面用）。 */

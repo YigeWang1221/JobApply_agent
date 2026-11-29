@@ -4,7 +4,7 @@ import type { IconName } from "./icons";
 // 把后端的消息流整理成「一轮」：用户的一句话 + Agent 为它做的事。Agent 写的每一段文字都常显；相邻的思考和工具调用
 // 合成一个可折叠的过程块（C006-fix-final-reply，Claude.ai / deep-agents-ui 的做法）。运行的结束说明是这一轮末尾的状态行；
 // 申请线程的回报不显示（2026-11-07 用户改动：状态看侧栏圆点），但仍在那里断开一轮，前后的消息不合并。
-// 后端有 steps 时照用；没有时用旧的 tools（名字、说明、结果首行）拼出来。思考只在 steps 里真的有时出现
+// 过程只读后端的 steps（P-003 D 起旧的 tools 摘要已删）。思考只在 steps 里真的有时出现
 
 export interface Step extends ProcessStep {
   status: StepStatus;
@@ -115,35 +115,11 @@ function textBlocks(text: string, steps: Step[]): Block[] {
   return [{ kind: "ask", text }];
 }
 
+// 状态由后端给（工具结果产生时定下，没有状态的旧记录已由迁移补上）；没有时按还在不在跑算
 function stepsOf(message: AssistantMessage, live: boolean): Step[] {
-  if (message.steps && message.steps.length > 0) {
-    return message.steps
-      .filter((s) => s.kind === "tool" || s.text?.trim())
-      .map((s) => ({ ...s, status: s.status ?? statusOf(s.result ?? null, live) }));
-  }
-  return (message.tools ?? []).map((t) => ({
-    kind: "tool" as const,
-    name: t.name,
-    summary: t.summary,
-    args: t.args ?? null,
-    result: t.result,
-    startedAt: t.startedAt ?? null,
-    endedAt: t.endedAt ?? null,
-    status: t.status ?? statusOf(t.result, live),
-  }));
-}
-
-function statusOf(result: string | null, live: boolean): StepStatus {
-  if (result == null) {
-    return live ? "running" : "done";
-  }
-  if (result.startsWith("失败")) {
-    return "failed";
-  }
-  if (result.startsWith("被拒绝")) {
-    return "rejected";
-  }
-  return "done";
+  return (message.steps ?? [])
+    .filter((s) => s.kind === "tool" || s.text?.trim())
+    .map((s) => ({ ...s, status: s.status ?? (live ? "running" : "done") }));
 }
 
 // ---- 说明文字 ----

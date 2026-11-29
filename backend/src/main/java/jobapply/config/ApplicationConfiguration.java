@@ -7,6 +7,7 @@ import jobapply.persistence.EnvFile;
 import jobapply.persistence.ModelSettingsFile;
 import jobapply.persistence.PersonalEnv;
 import jobapply.persistence.StorageLayout;
+import jobapply.persistence.StorageMigration;
 import jobapply.tools.BrowserSession;
 import jobapply.tools.WebFetch;
 import jobapply.tools.WebSearch;
@@ -22,7 +23,7 @@ import org.springframework.core.env.ConfigurableEnvironment;
 /**
  * 申请线程用到的 Bean。浏览器连接在第一次调用接口时才建立，应用启动时不连接 Chrome、不写 storage。
  * 主模型在 Agent 循环用到时才从 {@link ModelRegistry} 取，所以启动时可以还没有配置；没有配置时申请线程的状态里会显示
- * 「还没有配置主模型」。对话 Agent（{@link SessionRunner}）同样每次运行时才取主模型。
+ * 「还没有配置主模型」。Session 对话（{@link SessionRunner}）同样每次运行时才取主模型。
  */
 @Configuration
 @EnableConfigurationProperties({StorageProperties.class, BrowserMcpProperties.class, HarnessProperties.class,
@@ -40,9 +41,17 @@ public class ApplicationConfiguration {
         return StorageLocation.resolve(env, properties);
     }
 
+    /**
+     * storage 布局。选好数据位置以后先跑一次性存储迁移（P-003 D，{@link StorageMigration}：幂等，没有旧格式时不写任何
+     * 文件），保证别的 Bean 读到的都是新格式。
+     */
     @Bean
-    StorageLayout storageLayout(StorageLocation location) {
-        return new StorageLayout(location.root());
+    StorageLayout storageLayout(StorageLocation location, Clock clock) {
+        StorageLayout layout = new StorageLayout(location.root());
+        if (!location.needsChoice()) {
+            new StorageMigration(layout, clock).run();
+        }
+        return layout;
     }
 
     @Bean(destroyMethod = "close")

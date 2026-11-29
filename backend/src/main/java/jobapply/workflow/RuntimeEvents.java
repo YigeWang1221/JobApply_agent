@@ -54,6 +54,13 @@ public final class RuntimeEvents {
      * {@link #STEP} / {@link #MESSAGE} / {@link #STATUS} 和落盘的记录到达界面。
      */
     public static final String DELTA = "delta";
+    /**
+     * 批量查状态的进度变了（P-003 C，全局事件，{@code session}、{@code job} 都为 null）：payload 是
+     * {@link StatusCheckBatch.Update}（{@code kind}：{@code started} 批量开始 / {@code checked} 一份查完（{@code result}
+     * 是 found / needs_login / not_found / failed / stopped）/ {@code stopped} 用户停下 / {@code opened} 门户页已在 Chrome
+     * 里打开 / {@code finished} 整批结束；{@code checks} 是此刻的完整进度）。看板的查状态条只跟着它更新，不再轮询。
+     */
+    public static final String STATUS_CHECKS = "statusChecks";
 
     /**
      * 现在在做什么。
@@ -265,6 +272,11 @@ public final class RuntimeEvents {
         publish(SUBRUN, run.session(), run.job(), run.header());
     }
 
+    /** 批量查状态的进度变了（{@link StatusCheckBatch}）。只进全局流。 */
+    void statusChecks(StatusCheckBatch.Update update) {
+        publish(STATUS_CHECKS, null, null, update);
+    }
+
     /** 浏览器连接状态变了（{@code BrowserSession} 的监听者）。只进全局流（{@link #all()}）。 */
     public void browser(BrowserState state) {
         publish(BROWSER, null, null, state);
@@ -336,7 +348,7 @@ public final class RuntimeEvents {
         return current == null ? null : new InFlight(current.assistant(), Map.copyOf(current.results()));
     }
 
-    /** 对话 Agent 的循环（{@code job} 为 null）或申请线程（{@code job} 是它的 Job，{@code session} 是它所在的 Session）。 */
+    /** Session 对话的循环（{@code job} 为 null）或申请线程（{@code job} 是它的 Job，{@code session} 是它所在的 Session）。 */
     LoopObserver observer(String session, String job) {
         return observer(session, job, key(session, job));
     }

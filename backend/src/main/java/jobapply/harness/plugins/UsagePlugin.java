@@ -34,12 +34,23 @@ public final class UsagePlugin implements Plugin {
     public record Tokens(long input, long output, long cacheRead, long cacheWrite) {
     }
 
+    /** 每次调模型之后要知道用量的一方（申请工作台计数、记过程日志）。 */
+    @FunctionalInterface
+    public interface Listener {
+        Listener NONE = (input, output) -> {
+        };
+
+        /** 调了一次模型：统一口径的输入、输出 token（服务商没报时为 0）。 */
+        void called(long input, long output);
+    }
+
     private final UsageLog usage;
     private final String provider;
     private final String defaultModel;
     private final String mode;
     private final String session;
     private final String job;
+    private final Listener listener;
 
     /**
      * @param provider     接口格式（{@link #OPENAI} / {@link #ANTHROPIC} / {@link #CHATGPT}）
@@ -47,21 +58,29 @@ public final class UsagePlugin implements Plugin {
      */
     public UsagePlugin(UsageLog usage, String provider, String defaultModel, String mode, String session,
                        String job) {
+        this(usage, provider, defaultModel, mode, session, job, null);
+    }
+
+    /** @param listener 每次调模型之后都通知（包括服务商没报用量时）；为 null 时不通知 */
+    public UsagePlugin(UsageLog usage, String provider, String defaultModel, String mode, String session,
+                       String job, Listener listener) {
         this.usage = usage;
         this.provider = provider;
         this.defaultModel = defaultModel;
         this.mode = mode;
         this.session = session;
         this.job = job;
+        this.listener = listener == null ? Listener.NONE : listener;
     }
 
     @Override
     public void response(ChatResponse response) {
-        if (response == null || response.getMetadata() == null) {
+        Usage raw = response == null || response.getMetadata() == null ? null : response.getMetadata().getUsage();
+        Tokens tokens = tokens(raw, provider);
+        listener.called(tokens.input(), tokens.output());
+        if (raw == null) {
             return;
         }
-        Usage raw = response.getMetadata().getUsage();
-        Tokens tokens = tokens(raw, provider);
         if (tokens.input() == 0 && tokens.output() == 0) {
             // 服务商没报用量（或空回复）：不记一行 0
             return;

@@ -2,7 +2,8 @@
 name: reflect
 description: 投递后复盘的子任务：读这次投递脱敏后的记录，有摩擦时静默更新站点 / 公司 / 通用教训 / skill，交回改了什么（没有就说没有）
 tools: [reflect]
-plugins: [limit-note]
+plugins: []
+needs-job: true
 drop-reply-when-stopped: false
 tool-call-limit: per-message
 limit-note: 系统：这个子任务已经用了 {calls} 次工具调用，到了上限。不要再调用工具，交回已经写了什么。

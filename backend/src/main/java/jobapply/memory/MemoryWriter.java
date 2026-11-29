@@ -82,8 +82,8 @@ public final class MemoryWriter {
     /**
      * 写一条记录，返回给模型的结果（写到了哪里、现在有什么）。
      *
-     * @param defaultHost    没写 {@code host} 时用的站点（申请 Agent 的当前页面）；可以为 null
-     * @param defaultCompany 没写 {@code company} 时用的公司（申请 Agent 的这个岗位）；可以为 null
+     * @param defaultHost    没写 {@code host} 时用的站点（投递段的当前页面）；可以为 null
+     * @param defaultCompany 没写 {@code company} 时用的公司（投递段的这个岗位）；可以为 null
      * @throws IllegalArgumentException 参数不对、没对上要改的条目、超过上限
      * @throws ToolNotAllowedException  C 级明文
      */

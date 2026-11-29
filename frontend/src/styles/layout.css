@@ -1,0 +1,490 @@
+/* 应用外框：左侧栏（Project / Session / 工作台三级）+ 主区域、页面容器（P-003 E 从 styles.css 按域拆出；导入顺序见 ../styles.css） */
+
+/* ---- 应用外框：左侧栏 + 主区域（Notion 暖灰侧栏 + Claude 暖纸主画布） ---- */
+
+.app {
+  display: grid;
+  grid-template-columns: var(--side-w, 248px) minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.side {
+  background: var(--side-bg);
+  border-right: 1px solid var(--line);
+  padding: 16px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+}
+
+.macapp .side {
+  padding-top: 38px;
+}
+
+.macapp .side.rail {
+  padding-top: 40px;
+}
+
+.macapp .app.collapsed .main > .top,
+.macapp .app.collapsed .chathead {
+  padding-left: 44px;
+}
+
+.brand {
+  font-weight: 600;
+  font-size: 14.5px;
+  letter-spacing: -0.01em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px;
+}
+
+.brand-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.brand-badge {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  letter-spacing: 0;
+  box-shadow: var(--shadow-xs);
+  flex: none;
+}
+
+/* 侧栏顶部右侧的小按钮组：返回（只在 App 里）+ 收起侧栏 */
+.brand .brandtools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* 首次启动欢迎卡片（C031） */
+.firstrun {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 32px 20px;
+  background: var(--bg);
+}
+
+.firstrun-card {
+  width: min(540px, 100%);
+  padding: 28px;
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-md);
+  margin: 0;
+}
+
+.firstrun-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.firstrun-head .brand-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  font-size: 16px;
+  margin-top: 2px;
+}
+
+.firstrun-head h1 {
+  margin: 0 0 4px;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.firstrun-head p {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+}
+
+.firstrun-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.side h6 {
+  margin: 4px 0 6px;
+  padding: 0 6px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.side .pbtn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 6px 8px;
+  border-radius: 7px;
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+
+.side .pbtn:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.side .pbtn[aria-current="true"] {
+  background: var(--accent-wash);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.side .pbtn[aria-current="true"] .pico .icon {
+  color: var(--accent);
+}
+
+.side .pbtn small {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+}
+
+/* 「该查看了」的个数（C007） */
+.side .pbtn .duebadge {
+  margin-left: auto;
+  margin-right: 6px;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  color: var(--warn-ink);
+  background: color-mix(in srgb, var(--warn) 22%, transparent);
+}
+
+.sess {
+  list-style: none;
+  margin: 2px 0 8px 10px;
+  padding: 0 0 0 10px;
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sess button {
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 4px 6px;
+  border-radius: 5px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sesst {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sessday {
+  display: block;
+  margin: 6px 0 0 20px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.rundot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--accent);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.rundot.bad {
+  background: var(--crit);
+  animation: none;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.newchat {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--accent-border);
+  background: var(--surface);
+  color: var(--accent);
+  font-weight: 600;
+  font-size: var(--fs-sm);
+  box-shadow: var(--shadow-xs);
+}
+
+.newchat:hover:not(:disabled) {
+  background: var(--accent-wash);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* 收起后的侧栏：一列图标 */
+.app.collapsed {
+  grid-template-columns: 52px minmax(0, 1fr);
+}
+
+.side.rail {
+  padding: 14px 8px;
+  align-items: center;
+  gap: 8px;
+}
+
+.sess button:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.sess button[aria-current="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+}
+
+/* 三级侧栏（C021）：Session 下面已经打开的工作台，缩进一道竖线 */
+.sess .side-workspaces {
+  list-style: none;
+  margin: 2px 0 4px 6px;
+  padding: 0 0 0 8px;
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sess .side-workspaces li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  position: relative;
+}
+
+.sess .side-workspaces li > button.side-workspace {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border: 0;
+  box-shadow: none;
+  background: none;
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--ink-2);
+  text-align: left;
+}
+
+.sess button.side-workspace:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.sess button.side-workspace.active {
+  background: var(--surface);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+}
+
+/* 工作台条目 hover 显示垃圾桶 */
+.sess .side-ws-del {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  border-radius: 4px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.sess .side-workspaces li:hover .side-ws-del,
+.sess .side-workspaces li .side-ws-del:focus-visible {
+  opacity: 0.7;
+  pointer-events: auto;
+}
+
+.sess .side-ws-del:hover {
+  opacity: 1;
+}
+
+.side-ws-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 工作台状态圆点：在跑（呼吸）/ 等你（黄）/ 停在提交前（蓝）/ 已投递（绿） */
+.side-ws-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  opacity: 0.5;
+}
+
+.side-ws-dot.running {
+  background: var(--accent);
+  opacity: 1;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.side-ws-dot.waiting {
+  background: var(--warn);
+  opacity: 1;
+}
+
+.side-ws-dot.ready {
+  background: var(--accent);
+  opacity: 1;
+}
+
+.side-ws-dot.applied {
+  background: var(--good);
+  opacity: 1;
+}
+
+/* C024-fix：正常结束灰点、投递失败 / 不投了（Failures）红点 */
+.side-ws-dot.closed {
+  background: var(--axis);
+  opacity: 1;
+}
+
+.side-ws-dot.dropped {
+  background: var(--crit);
+  opacity: 1;
+}
+
+.side .newproject {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.side .bottom {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.side.rail .bottom {
+  align-items: center;
+  width: 100%;
+}
+
+.main {
+  min-width: 0;
+  padding: 24px 28px 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.macapp .main {
+  padding-top: 28px;
+}
+
+/* 对话页占满整屏高度，消息区自己滚动 */
+.main.full {
+  padding: 0;
+  gap: 0;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.pad {
+  padding: 12px 20px;
+  margin: 0;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.top h1 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.top p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* 旧页面用的容器宽度（设置页） */
+.content {
+  max-width: 960px;
+}

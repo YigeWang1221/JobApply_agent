@@ -4,7 +4,7 @@ import java.util.List;
 import jobapply.domain.AgentRun;
 
 /**
- * 循环跑的时候告诉调用方现在在做什么（C006-agent：界面上的「正在做什么」和按步推送）。对话 Agent 和申请 Agent 共用。
+ * 循环跑的时候告诉调用方现在在做什么（C006-agent：界面上的「正在做什么」和按步推送）。 Session 对话和投递段共用。
  * 这里不能抛异常：观察的一方出错不影响循环。
  */
 public interface LoopObserver {

@@ -3,7 +3,7 @@ name: web-research
 description: 找岗位 / 核实岗位的子任务：搜索、读详情页、上官网核验；任务里要入池时当场 add_lead（候选池实时更新），交回数量和关键岗位
 tools: [research]
 allow-tools: [web_search, web_fetch, list_jobs, add_lead, update_lead, read_skill, browser_navigate, browser_tabs, browser_snapshot, browser_find, browser_click, browser_type, browser_press_key, browser_wait_for]
-plugins: [research-context, old-results, page-elision, loop-reminder, limit-note]
+plugins: [research-context, old-results, page-elision, loop-reminder]
 drop-reply-when-stopped: false
 tool-call-limit: per-message
 skills:

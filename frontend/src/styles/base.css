@@ -1,0 +1,178 @@
+/* 设计变量（亮 / 暗主题 tokens）、元素重置、细滚动条（P-003 E 从 styles.css 按域拆出；导入顺序见 ../styles.css） */
+
+/* Claude（暖纸阅读画布）+ Notion（暖灰侧栏与克制工具层级），森林绿 / 鼠尾草绿系（C031） */
+:root {
+  --bg: #faf9f5;
+  --side-bg: #f3f2ec;
+  --surface: #ffffff;
+  --surface-2: #f0efea;
+  --surface-hover: #eae8e1;
+  --ink: #1c1b18;
+  --ink-2: #4d4b45;
+  /* 小字对比度 ≥ 4.5:1 */
+  --muted: #6e6b63;
+  --grid: #e6e4dc;
+  --axis: #c5c2b7;
+  --line: rgba(28, 27, 24, 0.085);
+  --line-strong: rgba(28, 27, 24, 0.15);
+  /* 森林绿强调色 */
+  --accent: #2d6a4f;
+  --accent-hover: #23533d;
+  --accent-ink: #ffffff;
+  --accent-wash: rgba(45, 106, 79, 0.095);
+  --accent-border: rgba(45, 106, 79, 0.28);
+  /* 图表：主系列森林绿 + 暖琥珀对比，漏斗由深绿到浅鼠尾草绿 f1…f6 */
+  --s1: #2d6a4f;
+  --s2: #d97736;
+  --f1: #1b4332;
+  --f2: #2d6a4f;
+  --f3: #40916c;
+  --f4: #52b788;
+  --f5: #74c69d;
+  --f6: #95d5b2;
+  --good: #2d8a56;
+  --warn: #d98a1a;
+  --crit: #c8433e;
+  --good-ink: #1e633c;
+  --warn-ink: #8a5408;
+  --crit-ink: #9a2b27;
+  /* 阴影与动效 */
+  --shadow-xs: 0 1px 2px rgba(28, 27, 24, 0.04);
+  --shadow-sm: 0 1px 3px rgba(28, 27, 24, 0.06), 0 1px 2px rgba(28, 27, 24, 0.03);
+  --shadow-md: 0 4px 14px rgba(28, 27, 24, 0.07), 0 1px 3px rgba(28, 27, 24, 0.04);
+  --shadow-float: 0 8px 28px rgba(28, 27, 24, 0.09), 0 2px 6px rgba(28, 27, 24, 0.04);
+  --ease: 150ms cubic-bezier(0.2, 0, 0, 1);
+  --sans: "IBM Plex Sans", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, -apple-system, "Segoe UI",
+    sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --r: 10px;
+  --r-sm: 6px;
+  --r-lg: 14px;
+  /* 字号四级 + 标题：页面里不再出现 12px 以下的字（图表坐标字 11px） */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 20px;
+  color-scheme: light;
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+:root[data-theme="dark"] {
+  --bg: #1f1f1d;
+  --side-bg: #181816;
+  --surface: #262624;
+  --surface-2: #2e2e2b;
+  --surface-hover: #353531;
+  --ink: #f2f1ec;
+  --ink-2: #c2c0b8;
+  --muted: #98968d;
+  --grid: #30302d;
+  --axis: #43433e;
+  --line: rgba(255, 255, 255, 0.085);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --accent: #52b788;
+  --accent-hover: #69c79b;
+  --accent-ink: #0f2419;
+  --accent-wash: rgba(82, 183, 136, 0.14);
+  --accent-border: rgba(82, 183, 136, 0.34);
+  --s1: #52b788;
+  --s2: #e68a47;
+  --f1: #95d5b2;
+  --f2: #74c69d;
+  --f3: #52b788;
+  --f4: #40916c;
+  --f5: #2d6a4f;
+  --f6: #245740;
+  --good-ink: #52b788;
+  --warn-ink: #f2b441;
+  --crit-ink: #ef746e;
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.28), 0 1px 2px rgba(0, 0, 0, 0.16);
+  --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.34), 0 2px 6px rgba(0, 0, 0, 0.2);
+  --shadow-float: 0 10px 30px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.24);
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1f1f1d;
+    --side-bg: #181816;
+    --surface: #262624;
+    --surface-2: #2e2e2b;
+    --surface-hover: #353531;
+    --ink: #f2f1ec;
+    --ink-2: #c2c0b8;
+    --muted: #98968d;
+    --grid: #30302d;
+    --axis: #43433e;
+    --line: rgba(255, 255, 255, 0.085);
+    --line-strong: rgba(255, 255, 255, 0.16);
+    --accent: #52b788;
+    --accent-hover: #69c79b;
+    --accent-ink: #0f2419;
+    --accent-wash: rgba(82, 183, 136, 0.14);
+    --accent-border: rgba(82, 183, 136, 0.34);
+    --s1: #52b788;
+    --s2: #e68a47;
+    --f1: #95d5b2;
+    --f2: #74c69d;
+    --f3: #52b788;
+    --f4: #40916c;
+    --f5: #2d6a4f;
+    --f6: #245740;
+    --good-ink: #52b788;
+    --warn-ink: #f2b441;
+    --crit-ink: #ef746e;
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.2);
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.28), 0 1px 2px rgba(0, 0, 0, 0.16);
+    --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.34), 0 2px 6px rgba(0, 0, 0, 0.2);
+    --shadow-float: 0 10px 30px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.24);
+    color-scheme: dark;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+/* 细滚动条 */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 32%, transparent);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 5px;
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 2px;
+}

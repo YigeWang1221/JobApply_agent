@@ -14,9 +14,13 @@
 | `AtomicFiles.java`、`StorageLock.java`、`StorageWrites.java` | 同目录临时文件原子替换、`StorageLock.WRITES` 进程级可重入写锁、进程级写入监听通知 `StorageWrites.listen` |
 | `FrontmatterFile.java`、`MarkdownTable.java`、`BilingualSections.java`、`CsvWriter.java`、`IdSequence.java` | YAML frontmatter + 正文往返、Markdown 表格读写、中英双语小节解析、UTF-8 BOM CSV 导出、连续序号生成 |
 | `ProjectRepository.java`、`JobRepository.java`、`SessionRepository.java` | `project.md`、`job.md`、`session.md` 与 `transcript.jsonl` 读写 |
-| `JobLedger.java`、`EventLog.java`、`TrackerWriter.java`、`LedgerFile.java` | Job 写操作唯一入口（校验→状态机→`job.md`→`events.jsonl`→`session.md`→台账）、`tracker/*.md|csv` 与 `jobs-index.md` 生成、`base/ledger.md` 论断台账 |
-| `JobAnswers.java`、`JobMaterials.java`、`FillReportWriter.java`、`RunLog.java` | `job.md`「本次答案」追加与 `materials` 选件、`fill-report.md` 草稿/定稿、`run-log.jsonl` 过程日志 |
-| `JobThreadStore.java`、`SubRunStore.java`、`ImportRunStore.java` | Job 线程两段存储（`runs/<job-id>.json` 与 `followup/`）、`subruns/<subId>.json`、`base/import-runs/<id>.json` |
+| `JobLedger.java` | Job 写操作唯一入口（校验→状态机→`job.md`→`events.jsonl`→登记派生文件）；自身是核心状态变更（入池、跳转、准备推进、调研备注、记为已投递、反馈、投递失败 / 不投了、撤销），其余方法簇转发给同包的类 |
+| `LedgerCore.java`、`CheckCycles.java`、`PortalLedger.java`、`ResumeLedger.java`、`RoundLedger.java` | P-003 D 拆分：共用的仓库 / 校验 / 事件 / 写锁与出锁通知；查看周期（间隔与重排）；官网核查与状态建议核准 / 驳回；简历选择；轮次与复盘 |
+| `DerivedFiles.java` | P-003 D：`session.md` 的 tags / jobs、`tracker/*`、`jobs-index.md`、`exports/applications.csv`、复盘汇总在后台线程上去抖（300 ms）异步生成，读和渲染在 `StorageLock.WRITES` 外，只在写文件时进锁；`flush()`（`JobLedger.awaitDerivedFiles()`）等它写完 |
+| `EventLog.java`、`TrackerWriter.java`、`LedgerFile.java` | 事件 jsonl、`tracker/*.md|csv` 与 `jobs-index.md` 渲染（P-003 D 删了评分 / 资格 / 下一步 / 阻塞四列）、`base/ledger.md` 论断台账 |
+| `StorageMigration.java` | P-003 D：启动时一次性存储迁移（`ApplicationConfiguration.storageLayout` 里跑，选好数据位置以后）：`runs/*.json` 的 `plan` → `state.steps`、note 前缀 → `kind`、无状态工具结果补 `status`、无 `lastPage` 的已投递提示补 `showsSubmitted`；Session / 后续段 transcript 与 `subruns/*.json` 同样补 `kind` / `status`；只有 Markdown 的填写报告生成 `fill-report.json`。幂等，改前备份到 `storage/.migrations/p003-<时间>/` |
+| `JobAnswers.java`、`JobMaterials.java`、`FillReportWriter.java`、`RunLog.java` | `job.md`「本次答案」追加与 `materials` 选件、填写报告草稿/定稿（结构化 `fill-report.json` 供恢复与判断草稿，`fill-report.md` 只做渲染）、`run-log.jsonl` 过程日志 |
+| `JobThreadStore.java`、`SubRunStore.java`、`ImportRunStore.java` | Job 线程两段存储（两个 workspace，不合并：投递段 `runs/<job-id>.json`、后续段 `jobs/<id>/followup/`；旧格式已由迁移改好，不再兜底）、`subruns/<subId>.json`、`base/import-runs/<id>.json` |
 | `SessionCompactions.java` | P-002 上下文压缩断点 `sessions/<id>/compactions.jsonl`：只追加的 `Record(at, from, upTo, summary, reason, tokens, window)`，`append` / `read` / `latest`；`transcript.jsonl` 原文不动 |
 | `SessionPages.java`、`AttachmentStore.java`、`UploadArea.java`、`Trash.java` | 会话网页快照缓存、`attachments/` 附件存储、`uploads/<job-id>/` 原件 SHA-256 校验暂存、`.trash/` 软删除与 `RESTORE.md`（含 `moveSkill`，P-002） |
 | `FactsFile.java`、`ConflictsFile.java`、`EvidenceCardFile.java`、`ProjectCardFile.java`、`ProfileSummaryFile.java`、`GlossaryFile.java` | `base/` 事实条目（强制 C 级占位符）、冲突记录、证据卡、项目卡、画像摘要与中英术语表 |
@@ -29,7 +33,8 @@
 ## 核心对外接口 / 入口
 
 - `StorageLayout`：`baseDir()`、`projectFile(String)`、`jobFile(String, String)`、`sessionFile(String, String)`、`modesDir()`、`playbookSkills()`、`uploadsDir(String)`、`trashDir()` 等全量路径访问器。
-- `JobLedger`：`addLead(...)`、`transition(...)`、`advancePrep(...)`、`annotate(...)`，统一串行处理 Job 状态变更、事件追加与台账重算，并通过 `Listener` 通知上层。
+- `JobLedger`：`addLead(...)`、`transition(...)`、`advancePrep(...)`、`annotate(LeadNotes)`、`chooseResume(ResumeChoice)` 等，统一串行处理 Job 状态变更与事件追加，出锁后通过 `Listener` 通知上层；台账与 `session.md` 标签由 `DerivedFiles` 异步生成（`awaitDerivedFiles()` 等它写完）。
+- `StorageMigration.run()`：启动时一次性迁移旧格式（幂等、先备份），返回改过的文件。
 - `PlaybookSeeder.seed()`：启动或初始化 Agent 时同步内置 `playbook/skills/`。
 - `StorageInitializer.initialize()`：幂等建立 `storage/` 骨架目录与基础文件。
 - `UsageLog.append(Entry)` / `read(YearMonth from)`、`UsageStats.report(log, Range, clock)`：用量落盘与聚合（P-002），`GET /api/usage` 直接返回 `UsageStats.Report`。

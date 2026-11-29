@@ -3,13 +3,17 @@ name: portal-check
 description: 只读查官网状态的子任务：去候选人中心 / 我的申请页看这份申请的状态，用 record_portal_check 记建议，交回一句结果
 tools: [portal-check, followup]
 allow-tools: [record_portal_check, read_jd, read_skill, browser_navigate, browser_tabs, browser_snapshot, browser_find, browser_click, browser_wait_for]
-plugins: [followup-context, page-elision, limit-note]
+plugins: [followup-context, page-elision]
+needs-job: true
 drop-reply-when-stopped: false
 tool-call-limit: per-message
 skills:
   exclude-groups: [components, research]
   exclude: [apply-form]
 limit-note: 系统：这个子任务已经用了 {calls} 次工具调用，到了上限。不要再调用工具；还没记的话这次就算没找到状态页，用一句话交回。
+templates:
+  # 系统直接起查状态（批量查状态、工作台「查状态」）时交给它的任务（{company} {title}）
+  task: 查这份申请（{company} · {title}）现在在官网上的状态，用 record_portal_check 记下（只读，不登录）。
 ---
 # 你是谁
 

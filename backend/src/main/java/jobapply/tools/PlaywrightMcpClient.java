@@ -392,51 +392,51 @@ public final class PlaywrightMcpClient implements AutoCloseable {
     }
 
     /**
-     * 按给定的上下文（系统或模型）检查白名单，再调用。点击和填写的守卫由调用方先判断，这里只管白名单。
+     * 按给定的上下文（系统或模型）检查白名单，再调用。点击和填写的守卫由调用方先判断，这里只管白名单。选下拉、设日期返回
+     * {@link #control} 那句话（要读回结果的调用方直接用 {@link #control}）。
      */
     public String call(String tool, Map<String, Object> args, BrowserToolPolicy.Context context) {
         Map<String, Object> arguments = args == null ? Map.of() : args;
+        if (BrowserToolPolicy.SELECT_OPTION.equals(tool) || BrowserToolPolicy.SET_DATE.equals(tool)) {
+            return control(tool, arguments, context).text();
+        }
         BrowserToolPolicy.check(tool, arguments, context);
         if (BrowserToolPolicy.FILE_UPLOAD.equals(tool) && arguments.get("target") instanceof String ref) {
             return send(RUN_CODE, setInputFiles(ref, arguments.get("paths")), tool);
-        }
-        if (BrowserToolPolicy.SELECT_OPTION.equals(tool)) {
-            return select(arguments);
-        }
-        if (BrowserToolPolicy.SET_DATE.equals(tool)) {
-            return setDate(arguments);
         }
         return send(tool, arguments, tool);
     }
 
     /**
-     * 选下拉（C016 B）：过了白名单之后跑 {@link PageScripts#SELECT}。原生 select 由脚本找到选项原文，再交给 MCP 的
-     * {@code browser_select_option}；别的下拉由脚本点完。返回给模型的一句话（不带值）；有歧义、没找到、没打开列表时抛出
-     * {@link BrowserException.ToolFailed}，说明里是这一层能看到的选项原文。
+     * 选下拉、设日期的结果（P-003）：{@code text} 是给模型的一句话（状态码 + 简短事实），{@code verified} 是脚本读回控件
+     * 显示的值和要的值对得上（原生下拉按选项原文选的也算），由 {@code ApplicationStatePlugin} 记成「已核对」。
      */
-    /** 选下拉读回对得上时那句话（C019：申请状态把这个字段记成「已核对」，见 {@link #readBackMatched}）。 */
-    static final String SELECT_MATCHED = "控件现在显示的值和选中的项对得上。";
-    static final String NATIVE_SELECTED = "已在原生下拉框里选中（系统按选项原文选的）。";
-    static final String DATE_MATCHED = "，读回的值对得上。";
-
-    /** 选下拉、设日期的那句话（{@link BrowserSession#takeNotice}）说读回对得上（原生下拉按选项原文选的也算）。 */
-    public static boolean readBackMatched(String notice) {
-        return notice != null && (notice.contains(SELECT_MATCHED) || notice.contains(NATIVE_SELECTED)
-                || notice.contains(DATE_MATCHED));
+    public record Control(String text, boolean verified) {
     }
 
-    private String select(Map<String, Object> args) {
+    /**
+     * 选下拉（{@link PageScripts#SELECT}）或设日期（{@link PageScripts#DATE}）：过了白名单之后跑固定脚本。没选上 / 没设上时抛出
+     * {@link BrowserException.ToolFailed}，说明里只有状态码、第几层和页面上的选项原文；怎么处理写在 components skill 里。
+     */
+    public Control control(String tool, Map<String, Object> args, BrowserToolPolicy.Context context) {
+        Map<String, Object> arguments = args == null ? Map.of() : args;
+        BrowserToolPolicy.check(tool, arguments, context);
+        return BrowserToolPolicy.SET_DATE.equals(tool) ? setDate(arguments) : select(arguments);
+    }
+
+    private Control select(Map<String, Object> args) {
+        String tool = BrowserToolPolicy.SELECT_OPTION;
         String ref = String.valueOf(args.get("target"));
         Map<String, Object> input = new LinkedHashMap<>();
         input.put("target", "aria-ref=" + ref);
         input.put("values", args.get("values"));
         input.put("search", Boolean.TRUE.equals(args.get("search")));
-        Map<String, Object> done = json(send(RUN_CODE, Map.of("code", PageScripts.code(PageScripts.SELECT, input)),
-                BrowserToolPolicy.SELECT_OPTION), BrowserToolPolicy.SELECT_OPTION);
+        Map<String, Object> done = json(send(RUN_CODE, Map.of("code", PageScripts.code(PageScripts.SELECT, input)), tool),
+                tool);
         String status = String.valueOf(done.get("status"));
         int levels = done.get("levels") instanceof Number n ? n.intValue() : 0;
-        String verified = Boolean.TRUE.equals(done.get("verified")) ? SELECT_MATCHED
-                : "控件显示的值和选中的项对不上，看新快照核对。";
+        boolean verified = Boolean.TRUE.equals(done.get("verified"));
+        String read = verified ? "读回对得上。" : "读回对不上，看新快照核对。";
         return switch (status) {
             case "native" -> {
                 Map<String, Object> native_ = new LinkedHashMap<>();
@@ -445,134 +445,105 @@ public final class PlaywrightMcpClient implements AutoCloseable {
                     native_.put("element", args.get("element"));
                 }
                 native_.put("values", done.get("values"));
-                send(BrowserToolPolicy.SELECT_OPTION, native_, BrowserToolPolicy.SELECT_OPTION);
-                yield NATIVE_SELECTED;
+                send(tool, native_, tool);
+                yield new Control(tool + "：selected（原生下拉，按选项原文选的）。", true);
             }
-            case "selected" -> "已选中（点了 " + levels + " 层）。" + verified
-                    + (Boolean.TRUE.equals(done.get("closed")) ? "" : "弹出列表还开着。");
-            case "closed_early" -> "点完第 " + levels + " 层列表就关了（这个控件可能只有 " + levels + " 层，或者选中的是上一级）。"
-                    + verified;
-            case "need_more_levels" -> throw new BrowserException.ToolFailed(choices(done),
-                    strings(done.get("options")), false);
-            case "no_popup" -> throw new BrowserException.ToolFailed(BrowserToolPolicy.SELECT_OPTION + "：点开之后没有出现选项列表"
-                    + "（能输入的下拉已经输入了第一个值，仍没有结果）。这个元素可能不是下拉框的触发元素，看新快照找对的那个；"
-                    + "远程搜索没有结果时换一种写法再试，或者问用户。");
+            case "selected" -> new Control(tool + "：selected（点了 " + levels + " 层）。" + read
+                    + (Boolean.TRUE.equals(done.get("closed")) ? "" : "弹出列表还开着。"), verified);
+            case "closed_early" -> new Control(tool + "：closed_early（点完第 " + levels + " 层列表就关了）。" + read,
+                    verified);
+            case "no_popup" -> throw new BrowserException.ToolFailed(tool + "：no_popup（点开之后没有出现选项列表"
+                    + "，能输入的已经输入了第一个值）。见 skill readonly-select。");
             default -> throw new BrowserException.ToolFailed(choices(done), strings(done.get("options")), false);
         };
     }
 
-    /** 没有选：第几层、为什么、这一层能看到的选项原文（快照的写法，之后照快照一样过脱敏）。 */
+    /** 没有选完：状态码、第几层、已点中的、这一层能看到的选项原文（快照的写法，之后照快照一样过脱敏）。 */
     static String choices(Map<String, Object> done) {
-        if ("need_more_levels".equals(done.get("status"))) {
+        String status = String.valueOf(done.get("status"));
+        StringBuilder text = new StringBuilder(BrowserToolPolicy.SELECT_OPTION + "：" + status);
+        int level;
+        if ("need_more_levels".equals(status)) {
             int n = done.get("levels") instanceof Number num ? num.intValue() : 0;
-            int next = n + 1;
-            StringBuilder text = new StringBuilder(BrowserToolPolicy.SELECT_OPTION + "：已依次点中前 " + n
-                    + " 层，但级联还展开了第 " + next + " 层，尚未完成选择，弹出列表还开着。");
+            level = n + 1;
+            text.append("（已点中前 ").append(n).append(" 层，第 ").append(level).append(" 层还展开着，没有选完）。");
             List<String> chosen = strings(done.get("chosen"));
             if (!chosen.isEmpty()) {
-                text.append("已经点中：")
-                        .append(String.join(" → ", chosen.stream().map(c -> "「" + c + "」").toList()))
+                text.append("已点中：").append(String.join(" → ", chosen.stream().map(c -> "「" + c + "」").toList()))
                         .append("。");
             }
-            List<String> options = strings(done.get("options"));
-            if (options.isEmpty()) {
-                text.append("第 ").append(next).append(" 层没有看到选项。");
-            } else {
-                text.append("第 ").append(next).append(" 层现在能看到的选项（原文）：\n- listbox ")
-                        .append(JSON.writeValueAsString(String.valueOf(done.getOrDefault("name", "")))).append(":");
-                options.forEach(option -> text.append("\n  - option ").append(JSON.writeValueAsString(option)));
-                if (Boolean.TRUE.equals(done.get("more"))) {
-                    text.append("\n（还有更多没列出）");
-                }
-            }
-            return text.append("\n请补上下一层的值再调用 browser_select_option，或直接在新快照里点击该项；"
-                    + "若资料里没有这一层（如具体区县）且必选，用 ask_user 问用户。").toString();
-        }
-        int level = done.get("level") instanceof Number n ? n.intValue() + 1 : 1;
-        StringBuilder text = new StringBuilder(BrowserToolPolicy.SELECT_OPTION + "：没有选，第 " + level + " 层");
-        if ("ambiguous".equals(done.get("status"))) {
-            text.append("有几项都对得上（").append(String.join("、", strings(done.get("candidates")).stream()
-                    .map(c -> "「" + c + "」").toList())).append("），系统没有点。");
         } else {
-            text.append("没有找到要选的项，系统没有点。");
+            level = done.get("level") instanceof Number n ? n.intValue() + 1 : 1;
+            text.append("（第 ").append(level).append(" 层");
+            if ("ambiguous".equals(status)) {
+                text.append("有几项都对得上：").append(String.join("、", strings(done.get("candidates")).stream()
+                        .map(c -> "「" + c + "」").toList()));
+            } else {
+                text.append("没找到");
+            }
+            text.append("，系统没有点）。");
         }
         List<String> options = strings(done.get("options"));
         if (options.isEmpty()) {
-            text.append("这一层没有看到选项。");
+            text.append("第 ").append(level).append(" 层没有看到选项。");
         } else {
-            text.append("这一层现在能看到的选项（原文）：\n- listbox ").append(JSON.writeValueAsString(
-                    String.valueOf(done.getOrDefault("name", "")))).append(":");
+            text.append("第 ").append(level).append(" 层的选项原文：\n- listbox ")
+                    .append(JSON.writeValueAsString(String.valueOf(done.getOrDefault("name", "")))).append(":");
             options.forEach(option -> text.append("\n  - option ").append(JSON.writeValueAsString(option)));
             if (Boolean.TRUE.equals(done.get("more"))) {
-                text.append("\n（还有更多没列出：写得更完整再选，或者带 search: true 先输入过滤）");
+                text.append("\n（还有更多没列出）");
             }
         }
-        if (Boolean.FALSE.equals(done.get("closed"))) {
+        if ("need_more_levels".equals(status) || Boolean.FALSE.equals(done.get("closed"))) {
             text.append("\n弹出列表还开着。");
         }
-        return text.append("\n从里面挑原文再调用 browser_select_option（级联每层写一个原文）；没有语义一致的项就用 ask_user 问用户，"
-                + "不要硬选相近的。").toString();
+        return text.append("\n见 skill ").append(level > 1 ? "cascader-city" : "readonly-select").append("。").toString();
     }
 
-    /**
-     * 设日期（C016 E）：过了白名单之后跑 {@link PageScripts#DATE}。返回给模型的一句话；没设上时抛出
-     * {@link BrowserException.ToolFailed}，说明里是面板上看到的内容。
-     */
-    private String setDate(Map<String, Object> args) {
+    private Control setDate(Map<String, Object> args) {
+        String tool = BrowserToolPolicy.SET_DATE;
         Map<String, Object> input = new LinkedHashMap<>();
         input.put("target", "aria-ref=" + args.get("target"));
         input.put("date", args.get("date"));
-        Map<String, Object> done = json(send(RUN_CODE, Map.of("code", PageScripts.code(PageScripts.DATE, input)),
-                BrowserToolPolicy.SET_DATE), BrowserToolPolicy.SET_DATE);
-        String tool = BrowserToolPolicy.SET_DATE;
+        Map<String, Object> done = json(send(RUN_CODE, Map.of("code", PageScripts.code(PageScripts.DATE, input)), tool),
+                tool);
         String how = switch (String.valueOf(done.get("how"))) {
-            case "native" -> "原生日期框，直接设了值";
-            case "typed" -> "按输入框占位符的格式键入后按了 Tab";
-            case "wheel" -> "在滚轮面板上按列选好";
-            default -> "在日历面板上点选";
+            case "native" -> "原生日期框";
+            case "typed" -> "按占位符格式键入后按了 Tab";
+            case "wheel" -> "滚轮面板";
+            case "none" -> "日期框没有动";
+            default -> "日历面板";
         };
-        String read = Boolean.TRUE.equals(done.get("verified")) ? DATE_MATCHED : "，读回的值对不上，看新快照核对。";
-        return switch (String.valueOf(done.get("status"))) {
-            case "set" -> "日期已设好（" + how + "）" + read;
-            case "needs_confirm" -> "已在面板上点了日期，但面板上还有「确定」要点才生效" + read
-                    + "在新快照里找到面板上的「确定」，用 browser_click 点它，"
-                    + "再看新快照核对。";
-            case "open" -> "已在面板上点了日期，面板还开着" + read + "范围选择要再给结束日期的框设一次。";
-            case "closed" -> "面板关了" + read;
-            // 不算填好（报告里不记）：说清楚缺的是日，让模型去问用户（C016 实跑后修正）
-            case "need_day" -> throw new BrowserException.ToolFailed(tool + "：need_day，没有设。这个日期框要精确到日，"
-                    + "你给的只有年月（或只有年）。"
-                    + ("panel".equals(done.get("how")) ? "面板翻到过你给的那一年那一月，没有点任何日期，"
-                    + (Boolean.TRUE.equals(done.get("closed")) ? "之后按 Escape 关上了。" : "面板还开着。")
-                    : "wheel".equals(done.get("how")) ? "滚轮已选到年、月，没有选日，"
-                    + (Boolean.TRUE.equals(done.get("closed")) ? "之后按 Escape 关上了。" : "面板还开着。")
-                    : "日期框没有动。")
-                    + "不要自己编日：用 ask_user 问用户这一项是哪一天（这一页有几个这样的日期就一起问），用户回答后用 "
-                    + tool + " 写完整的 YYYY-MM-DD 再设一次。", List.of(), true);
-            case "need_month" -> throw new BrowserException.ToolFailed(tool + "：这是原生年月框，date 要写到月（YYYY-MM）");
-            case "disabled" -> throw new BrowserException.ToolFailed(tool + "：这个日期框是禁用的，现在不能填");
-            case "no_panel" -> throw new BrowserException.ToolFailed(tool + "：点开之后没有出现日历面板"
-                    + (Boolean.TRUE.equals(done.get("typedTried")) ? "，键入的值也没有生效" : "")
-                    + "。这个元素可能不是日期框本身，看新快照找对的那个；还不行就手动点开面板或问用户。");
+        boolean verified = Boolean.TRUE.equals(done.get("verified"));
+        String read = verified ? "读回对得上。" : "读回对不上，看新快照核对。";
+        String closed = Boolean.TRUE.equals(done.get("closed")) ? "面板已按 Escape 关上" : "面板还开着";
+        String status = String.valueOf(done.get("status"));
+        return switch (status) {
+            case "set" -> new Control(tool + "：set（" + how + "）。" + read, verified);
+            case "needs_confirm" -> new Control(tool + "：needs_confirm（" + how + "上点了日期，面板上还有「确定」）。" + read
+                    + "见 skill date-picker。", verified);
+            case "open" -> new Control(tool + "：open（点了日期，面板还开着）。" + read, verified);
+            case "closed" -> new Control(tool + "：closed（面板关了）。" + read, verified);
+            // 不算填好（报告里不记）：缺的是日，交给模型按 skill date-picker 去问用户（C016 实跑后修正）
+            case "need_day" -> throw new BrowserException.ToolFailed(tool + "：need_day，没有设（这个框要到日，给的只有年月；"
+                    + how + ("none".equals(done.get("how")) || "native".equals(done.get("how")) ? "" : "，翻到了那一年那一月、没点日期，"
+                    + closed) + "）。见 skill date-picker。", List.of(), true);
+            case "need_month" -> throw new BrowserException.ToolFailed(tool + "：need_month（原生年月框，date 要写到 YYYY-MM）。");
+            case "disabled" -> throw new BrowserException.ToolFailed(tool + "：disabled（日期框是禁用的）。");
+            case "no_panel" -> throw new BrowserException.ToolFailed(tool + "：no_panel（点开之后没有出现日历面板"
+                    + (Boolean.TRUE.equals(done.get("typedTried")) ? "，键入的值也没有生效" : "") + "）。见 skill date-picker。");
             default -> throw new BrowserException.ToolFailed(panel(done));
         };
     }
 
-    /** 没设上：面板上看到的头部和格子。 */
+    /** 没设上：面板现在的样子（表的种类、头部、格子）。 */
     private static String panel(Map<String, Object> done) {
-        StringBuilder text = new StringBuilder(BrowserToolPolicy.SET_DATE + "：在日历面板上没找到要的日期，系统停在这里，没有再点。");
+        StringBuilder text = new StringBuilder(BrowserToolPolicy.SET_DATE + "：not_found（面板上没找到要的日期，系统停下没有再点）。");
         if (done.get("panel") instanceof Map<?, ?> panel) {
-            text.append("面板现在是").append(switch (String.valueOf(panel.get("kind"))) {
-                case "day" -> "日期表";
-                case "month" -> "月份表";
-                case "year" -> "年份表";
-                case "decade" -> "年代表";
-                case "columns" -> "滚轮面板";
-                default -> "认不出的样子";
-            }).append("；头部：").append(String.join(" ", strings(panel.get("header"))))
+            text.append("面板：").append(panel.get("kind")).append("；头部：").append(String.join(" ", strings(panel.get("header"))))
                     .append("；格子：").append(String.join(" ", strings(panel.get("cells")))).append("。");
         }
-        return text.append("可以照面板自己点（点头部的年份 / 月份切换），或者用 ask_user 请用户选。").toString();
+        return text.append("见 skill date-picker。").toString();
     }
 
     /**

@@ -24,7 +24,7 @@ import reactor.core.Exceptions;
 import reactor.core.publisher.Flux;
 
 /**
- * 调主模型（申请 Agent 和对话 Agent 共用）：网络或服务端暂时出错时等一会儿再试，最多 {@link #MODEL_RETRY}
+ * 调主模型（投递段和 Session 对话共用）：网络或服务端暂时出错时等一会儿再试，最多 {@link #MODEL_RETRY}
  * （用户确认，2026-10-23）；请求本身不对、Key 不对、模型不存在时直接报错。
  * <p>
  * P002-T03：主循环走 {@link #stream}，文字和思考的增量边到边交给调用方（界面上的流式气泡，只在内存里推送），

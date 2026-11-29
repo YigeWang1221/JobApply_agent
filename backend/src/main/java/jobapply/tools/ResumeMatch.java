@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import jobapply.domain.Job;
+import jobapply.domain.ResumeChoice;
 import jobapply.domain.Timestamps;
 import jobapply.memory.AssetAnalyzer;
 import jobapply.persistence.AssetRegistry;
@@ -41,7 +42,6 @@ public final class ResumeMatch {
                          String message) {
     }
 
-    static final String FIELD = "resume_choice";
     /** read_resume 最多给模型这么多字。 */
     static final int MAX_CHARS = 12_000;
 
@@ -94,15 +94,17 @@ public final class ResumeMatch {
      * {@link IllegalArgumentException}，原因写清楚（「原件 … 已删除」）。
      */
     public String readChosen(StorageLayout layout, Job job) {
-        if (!(job.extra().get(FIELD) instanceof Map<?, ?> choice)) {
+        ResumeChoice choice = job.resumeChoice();
+        if (choice == null) {
             throw new IllegalArgumentException("这份申请没有记下用哪份简历，带 key 读一份原件");
         }
-        String file = choice.get("file") instanceof String f ? f : "";
-        if (choice.get("attachment") instanceof String) {
+        String file = choice.file() == null ? "" : choice.file();
+        if (choice.attachment() != null) {
             return chosenAttachment(layout, job).map(s -> fileText(s.path(), "对话里发来的 " + s.name()))
                     .orElseThrow(() -> new IllegalArgumentException("选定的简历是对话里发来的 " + file + "，文件已经不在了"));
         }
-        if (choice.get("asset") instanceof String key) {
+        if (choice.asset() != null) {
+            String key = choice.asset();
             if (assets.find(key).isEmpty()) {
                 throw new IllegalArgumentException("原件 " + key + "（" + file + "）已删除");
             }
@@ -112,8 +114,8 @@ public final class ResumeMatch {
     }
 
     /**
-     * 一份文件的文字（C 级的值已去掉，太长时截断并说明）。对话 Agent 的 read_resume 和申请 Agent 的 read_resume
-     * 共用（C006-fix-real-run 第 8 条：申请 Agent 填项目、实习、描述时要读简历原文）。
+     * 一份文件的文字（C 级的值已去掉，太长时截断并说明）。Session 对话的 read_resume 和投递段的 read_resume
+     * 共用（C006-fix-real-run 第 8 条：投递段填项目、实习、描述时要读简历原文）。
      */
     static String fileText(Path file, String name) {
         String text;
@@ -146,14 +148,9 @@ public final class ResumeMatch {
         String skipWords = text(args.get("skip_ranking"));
         if (skipWords != null && attachment == null && assetKey == null) {
             Optional<AssetRegistry.Asset> latest = latestResume(job.project());
-            Map<String, Object> choice = new LinkedHashMap<>();
-            choice.put("skipped", skipWords);
-            latest.ifPresent(a -> {
-                choice.put("asset", a.key());
-                choice.put("file", a.fileName());
-            });
-            choice.put("at", Timestamps.now(clock));
-            choice.put("session", sessionId);
+            ResumeChoice choice = new ResumeChoice(latest.map(AssetRegistry.Asset::key).orElse(null), null,
+                    latest.map(AssetRegistry.Asset::fileName).orElse(null), null, null, null, skipWords,
+                    Timestamps.now(clock), sessionId);
             String reason = "用户说不用排简历：" + skipWords
                     + latest.map(a -> "，默认选 " + a.key() + "（" + a.fileName() + "）").orElse("");
             ledger.chooseResume(job.project(), job.id(), sessionId, choice, reason);
@@ -166,17 +163,12 @@ public final class ResumeMatch {
                 : Optional.of(attachment(workspaceFiles, attachment));
         Optional<AssetRegistry.Asset> original = sent.isPresent() ? Optional.empty()
                 : Optional.of(asset(job.project(), assetKey));
-        List<Map<String, Object>> ranking = parseRanking(job.project(), args.get("ranking"));
+        List<ResumeChoice.Rank> ranking = parseRanking(job.project(), args.get("ranking"));
         List<String> suggestions = parseSuggestions(args.get("suggestions"));
-        Map<String, Object> choice = new LinkedHashMap<>();
-        String label = putChoice(choice, original, sent, "workspace");
-        choice.put("ranking", ranking);
-        choice.put("suggestions", suggestions);
-        if (skipWords != null) {
-            choice.put("skipped", skipWords);
-        }
-        choice.put("at", Timestamps.now(clock));
-        choice.put("session", sessionId);
+        Pick pick = pick(original, sent, "workspace");
+        ResumeChoice choice = new ResumeChoice(pick.asset(), pick.attachment(), pick.file(), pick.source(), ranking,
+                suggestions, skipWords, Timestamps.now(clock), sessionId);
+        String label = pick.label();
         ledger.chooseResume(job.project(), job.id(), sessionId, choice,
                 "简历排名：选 " + label + "，比较了 " + ranking.size() + " 份");
         String msg = job.id() + "：记下了，选定 " + label
@@ -188,51 +180,46 @@ public final class ResumeMatch {
     /** 对话里发来的文件只用于这次申请（C004-A-fix 决定 6）。 */
     private static final String SENT_NOTE = "用户在对话里发来的文件只用于这次申请，不进资料库。";
 
-    /** 把选定的原件或附件写进 {@code choice}，返回给人看的名字。 */
-    private static String putChoice(Map<String, Object> choice, Optional<AssetRegistry.Asset> original,
-                                    Optional<AttachmentStore.Stored> sent, String source) {
-        if (sent.isPresent()) {
-            choice.put("attachment", sent.get().id());
-            choice.put("file", sent.get().name());
-            choice.put("source", source);
-            return "对话里发来的 " + sent.get().name() + "（#" + sent.get().id() + "）";
-        }
-        AssetRegistry.Asset a = original.orElseThrow();
-        choice.put("asset", a.key());
-        choice.put("file", a.fileName());
-        return a.key() + "（" + a.fileName() + "）";
+    /** 选定的原件或附件，和给人看的名字。 */
+    private record Pick(String asset, String attachment, String file, String source, String label) {
     }
 
-    private List<Map<String, Object>> parseRanking(String project, Object raw) {
+    private static Pick pick(Optional<AssetRegistry.Asset> original, Optional<AttachmentStore.Stored> sent,
+                             String source) {
+        if (sent.isPresent()) {
+            return new Pick(null, sent.get().id(), sent.get().name(), source,
+                    "对话里发来的 " + sent.get().name() + "（#" + sent.get().id() + "）");
+        }
+        AssetRegistry.Asset a = original.orElseThrow();
+        return new Pick(a.key(), null, a.fileName(), null, a.key() + "（" + a.fileName() + "）");
+    }
+
+    private List<ResumeChoice.Rank> parseRanking(String project, Object raw) {
         List<?> items = raw instanceof List<?> list ? list : List.of();
-        List<Map<String, Object>> ranking = new ArrayList<>();
+        List<ResumeChoice.Rank> ranking = new ArrayList<>();
         for (Object item : items) {
             if (!(item instanceof Map<?, ?> entry)) {
                 throw new IllegalArgumentException("ranking 的每一项要写 key、rank、reason、gap");
             }
-            Map<String, Object> row = rankRow(project, entry, ranking.size() + 1);
-            ranking.add(row);
+            ranking.add(rankRow(project, entry, ranking.size() + 1));
         }
-        ranking.sort(Comparator.comparingInt(row -> (Integer) row.get("rank")));
+        ranking.sort(Comparator.comparingInt(ResumeChoice.Rank::rank));
         return ranking;
     }
 
     /** 排名里的一项：原件键，或对话里发来的附件（{@code #编号}，只记文件名）。 */
-    private Map<String, Object> rankRow(String project, Map<?, ?> entry, int fallbackRank) {
+    private ResumeChoice.Rank rankRow(String project, Map<?, ?> entry, int fallbackRank) {
         String key = text(entry.get("key"));
-        Map<String, Object> row = new LinkedHashMap<>();
+        String file;
         if (key != null && key.startsWith("#")) {
-            row.put("key", key);
-            row.put("file", orEmpty(text(entry.get("file"))));
+            file = orEmpty(text(entry.get("file")));
         } else {
             AssetRegistry.Asset asset = asset(project, key);
-            row.put("key", asset.key());
-            row.put("file", asset.fileName());
+            key = asset.key();
+            file = asset.fileName();
         }
-        row.put("rank", entry.get("rank") instanceof Number n ? n.intValue() : fallbackRank);
-        row.put("reason", orEmpty(text(entry.get("reason"))));
-        row.put("gap", orEmpty(text(entry.get("gap"))));
-        return row;
+        return new ResumeChoice.Rank(key, file, entry.get("rank") instanceof Number n ? n.intValue() : fallbackRank,
+                orEmpty(text(entry.get("reason"))), orEmpty(text(entry.get("gap"))));
     }
 
     private static List<String> parseSuggestions(Object raw) {
@@ -265,27 +252,18 @@ public final class ResumeMatch {
         if (items.isEmpty() && attachment == null) {
             throw new IllegalArgumentException("ranking 要列出比较过的每一份简历（key、rank、reason、gap）");
         }
-        List<Map<String, Object>> ranking = new ArrayList<>();
-        for (Object item : items) {
-            if (!(item instanceof Map<?, ?> entry)) {
-                throw new IllegalArgumentException("ranking 的每一项要写 key、rank、reason、gap");
-            }
-            ranking.add(rankRow(job.project(), entry, ranking.size() + 1));
-        }
-        ranking.sort(Comparator.comparingInt(row -> (Integer) row.get("rank")));
+        List<ResumeChoice.Rank> ranking = parseRanking(job.project(), items);
         List<String> suggestions = parseSuggestions(args.get("suggestions"));
-        Map<String, Object> choice = new LinkedHashMap<>();
-        String label = putChoice(choice, original, sent, "session");
-        choice.put("ranking", ranking);
-        choice.put("suggestions", suggestions);
-        choice.put("at", Timestamps.now(clock));
-        choice.put("session", sessionId);
+        Pick pick = pick(original, sent, "session");
+        ResumeChoice choice = new ResumeChoice(pick.asset(), pick.attachment(), pick.file(), pick.source(), ranking,
+                suggestions, null, Timestamps.now(clock), sessionId);
+        String label = pick.label();
         ledger.chooseResume(job.project(), job.id(), sessionId, choice,
                 "简历排名：选 " + label + "，比较了 " + ranking.size() + " 份");
         return job.id() + "：记下了，拟用 " + label + "，比较了 " + ranking.size()
                 + " 份、建议 " + suggestions.size() + " 条。"
                 + (sent.isEmpty() ? "" : SENT_NOTE)
-                + "申请开始时这份会放进上传区（文件 1），申请 Agent 直接上传。";
+                + "申请开始时这份会放进上传区（文件 1），工作台填表时直接上传。";
     }
 
     private static AttachmentStore.Stored attachment(AttachmentStore files, String id) {
@@ -298,10 +276,13 @@ public final class ResumeMatch {
      * 没选附件、或文件已经不在时为空。
      */
     public static Optional<AttachmentStore.Stored> chosenAttachment(StorageLayout layout, Job job) {
-        if (!(job.extra().get(FIELD) instanceof Map<?, ?> choice) || !(choice.get("attachment") instanceof String id)) {
+        ResumeChoice choice = job.resumeChoice();
+        if (choice == null || choice.attachment() == null) {
             return Optional.empty();
         }
-        if (choice.get("session") instanceof String session && !"workspace".equals(choice.get("source"))) {
+        String id = choice.attachment();
+        if (choice.session() != null && !"workspace".equals(choice.source())) {
+            String session = choice.session();
             try {
                 Optional<AttachmentStore.Stored> found =
                         new AttachmentStore(layout.sessionAttachmentsDir(job.project(), session)).find(id);
@@ -317,23 +298,22 @@ public final class ResumeMatch {
 
     /** 用户明确说不用排：照做，记下用户的原话。 */
     void skip(Job job, String sessionId, String words) {
-        Map<String, Object> choice = new LinkedHashMap<>();
-        choice.put("skipped", words);
-        choice.put("at", Timestamps.now(clock));
-        choice.put("session", sessionId);
+        ResumeChoice choice = new ResumeChoice(null, null, null, null, null, null, words, Timestamps.now(clock),
+                sessionId);
         ledger.chooseResume(job.project(), job.id(), sessionId, choice, "用户说不用排简历：" + words);
     }
 
     /** 这个 Job 有没有本次的排名（见类说明）：选定的原件还在本 Project 里，之后本 Project 没有上传新简历。 */
     boolean current(Job job) {
-        if (!(job.extra().get(FIELD) instanceof Map<?, ?> choice) || !(choice.get("at") instanceof String at)) {
+        ResumeChoice choice = job.resumeChoice();
+        if (choice == null || choice.at() == null) {
             return false;
         }
-        OffsetDateTime chosen = time(at);
+        OffsetDateTime chosen = time(choice.at());
         if (chosen == null) {
             return false;
         }
-        if (choice.get("asset") instanceof String key && assets.findVisible(job.project(), key).isEmpty()) {
+        if (choice.asset() != null && assets.findVisible(job.project(), choice.asset()).isEmpty()) {
             return false;
         }
         return resumes(job.project()).stream().map(a -> time(a.uploadedAt()))

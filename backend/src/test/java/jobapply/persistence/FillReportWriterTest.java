@@ -189,8 +189,9 @@ class FillReportWriterTest {
     void aFileInAnotherFormatIsNotSilentlyReadAsEmpty() {
         storage.write(storage.layout.fillReport(PROJECT, jobId), "随手写的笔记\n");
 
+        // 恢复只读结构化 JSON（P-003 D）：只有 Markdown 时报错，不当成没有报告
         assertThatThrownBy(() -> writer.load(PROJECT, jobId)).isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("标题行");
+                .hasMessageContaining("JSON");
     }
 
     @Test

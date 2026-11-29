@@ -499,7 +499,6 @@ export interface JobView {
   // 查官网状态（C026）：最近一次查到的、等用户核准的建议、最近核准的官网阶段名、是否在排队 / 在查
   portalCheck?: PortalCheck | null;
   proposal?: StatusProposal | null;
-  portalStage?: string | null;
   checking?: "queued" | "running" | null;
 }
 
@@ -533,6 +532,26 @@ export type StatusChecks = {
   skipped: { jobId: string; reason: string }[];
   // 整批查完后给用户在 Chrome 里开的页（C026-fix：要登录、没找到状态页的门户，一个网站一页）
   opened: string[];
+  // 要你处理的门户（P-003 C）：要登录、没找到状态页、出错；跨批留着，查到了或者结束了才去掉
+  attention: StatusCheckAttention[];
+};
+
+export type StatusCheckAttention = {
+  jobId: string;
+  project: string;
+  company: string;
+  title: string;
+  result: "needs_login" | "not_found" | "failed";
+  url: string | null;
+  reason: string | null;
+};
+
+// 推送里的 statusChecks 事件（P-003 C）：发生了什么、哪一份、结果，和此刻的完整进度
+export type StatusCheckUpdate = {
+  kind: "started" | "checked" | "stopped" | "opened" | "finished";
+  jobId: string | null;
+  result: string | null;
+  checks: StatusChecks;
 };
 
 export type ProposalResult = { done: string[]; failed: { jobId: string; reason: string }[] };
@@ -552,7 +571,6 @@ export interface RoundView {
   interviewerRole: string | null;
   // pending / passed / failed / cancelled / unknown
   result: string;
-  resultSource: string | null;
   // 写过复盘：正文用 api.roundReview 读
   review: boolean;
   questionCount: number;
@@ -640,19 +658,8 @@ export interface ProjectSummary {
   counts: ProjectCounts;
 }
 
-// 一次工具调用：名字、一句说明（取自参数）、结果的第一行
+// 一次工具调用的状态（后端每一步都给）
 export type StepStatus = "running" | "done" | "failed" | "rejected";
-
-// 现在后端只给 name / summary / 结果首行；args、完整结果、状态和时间由 C006-agent 补，有了就显示
-export interface ToolStep {
-  name: string;
-  summary: string;
-  result: string | null;
-  args?: Record<string, unknown> | null;
-  status?: StepStatus | null;
-  startedAt?: string | null;
-  endedAt?: string | null;
-}
 
 // C006-agent 的过程步骤（按时间排列）。thinking 只在模型供应商真的给了思考内容时出现
 export interface ProcessStep {
@@ -670,7 +677,7 @@ export interface ProcessStep {
 export type ChatMessage =
   | { role: "user"; text: string; at: string | null; attachments?: SentAttachment[] | null }
   | {
-    role: "assistant"; text: string | null; tools: ToolStep[]; steps?: ProcessStep[] | null; at: string | null;
+    role: "assistant"; text: string | null; steps: ProcessStep[]; at: string | null;
     // C006-fix-final-reply：report 申请线程回报（界面不显示，2026-11-07）；status 一次运行的结束说明；模型的消息没有
     // P-002：compaction 上下文压缩断点，text 是摘要；放在断点处，上面的原文照常显示
     kind?: "report" | "status" | "compaction" | null;
@@ -680,7 +687,6 @@ export type ChatMessage =
 export interface SubRunView {
   id: string;
   mode: string;
-  depth: number;
   parentRunId: string | null;
   project: string;
   session: string | null;
@@ -1014,6 +1020,8 @@ export const api = {
   statusChecks: () => request<StatusChecks>("GET", "/api/status-checks"),
   startStatusChecks: (jobIds: string[]) => request<StatusChecks>("POST", "/api/status-checks", { jobIds }),
   // 带 jobIds 只停这些（Dashboard 停选中 Project 的，C006-fix 全局 Dashboard）；不带停整批
+  // 把你的 Chrome 切到这份要处理的门户页（没开着就新开一页）
+  showStatusCheck: (jobId: string) => request<{ url: string }>("POST", `/api/status-checks/${enc(jobId)}/show`),
   stopStatusChecks: (jobIds?: string[]) =>
     request<StatusChecks>("POST", "/api/status-checks/stop", jobIds ? { jobIds } : undefined),
   approveProposals: (jobIds: string[]) => request<ProposalResult>("POST", "/api/status-proposals/approve", { jobIds }),

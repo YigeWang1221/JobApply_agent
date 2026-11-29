@@ -6,6 +6,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.regex.Pattern;
 import jobapply.harness.runtime.ToolRegistry;
@@ -26,6 +27,9 @@ import jobapply.persistence.StorageLayout;
  * 不缓存：每次运行开始时读，改了 storage 里的文件下一次运行就生效。文件写错（frontmatter 读不出、工具集不认识、
  * {@code subagents:} 里的 Mode 哪里都没有）时抛出，错误里写清是哪个文件哪一项，不退回内置的；插件名和
  * {@code allow-tools:} 在 {@link BaseAgent} 装配时检查。
+ * <p>
+ * 后加的段（P-003：{@code needs-job:}、{@code templates:} 里的每一段）用户在 storage 里的旧文件可能没有：没写时用内置
+ * 同名 Mode 里的那一项，不因为用户的文件缺段就跑不起来。
  */
 public final class Modes {
 
@@ -39,6 +43,7 @@ public final class Modes {
     public static final String RESUME_MATCH = "resume-match";
     public static final String INTERVIEW_PREP = "interview-prep";
 
+    private static final String BUILT_IN = "内置 modes/";
     private static final Pattern NAME = Pattern.compile("[a-z0-9][a-z0-9-]*");
 
     private Modes() {
@@ -54,16 +59,6 @@ public final class Modes {
         return parse(layout, name, text, source(layout, name));
     }
 
-    /**
-     * 一个 Job 线程该用哪个 Mode（给 Slice 4 的统一 Job 线程：{@code job.md} 的 phase 是唯一权威源）：
-     * 还在投递段（没有阶段或 prep）→ {@link #APPLY}；投递之后 → {@link #FOLLOWUP}。
-     *
-     * @param applySegment 这个 Job 是否还在投递段
-     */
-    public static Mode forJob(StorageLayout layout, boolean applySegment) {
-        return get(layout, applySegment ? APPLY : FOLLOWUP);
-    }
-
     private static Path stored(StorageLayout layout, String name) {
         if (name == null || !NAME.matcher(name).matches()) {
             throw new IllegalArgumentException("Mode 名字只能是小写字母、数字和 -：" + name);
@@ -73,7 +68,7 @@ public final class Modes {
 
     private static String source(StorageLayout layout, String name) {
         Path file = stored(layout, name);
-        return Files.isRegularFile(file) ? file.toString() : "内置 modes/" + name + ".md";
+        return Files.isRegularFile(file) ? file.toString() : BUILT_IN + name + ".md";
     }
 
     /** 文件内容；storage 和内置的都没有时为 null。 */
@@ -112,9 +107,40 @@ public final class Modes {
                 throw new IllegalArgumentException(path + " 的 subagents 里的 Mode 找不到：" + sub);
             }
         }
+        Map<String, Object> builtIn = path.startsWith(BUILT_IN) ? Map.of() : builtInFrontmatter(name);
+        Object needsJob = fm.containsKey("needs-job") ? fm.get("needs-job") : builtIn.get("needs-job");
+        Map<String, String> templates = new LinkedHashMap<>(templates(builtIn.get("templates")));
+        templates.putAll(templates(fm.get("templates")));
         return new Mode(String.valueOf(fm.getOrDefault("name", name)), (String) fm.get("description"),
                 doc.body().strip(), Mode.strings(fm.get("tools")), Mode.strings(fm.get("allow-tools")),
-                Mode.strings(fm.get("plugins")), Mode.strings(fm.get("subagents")), Boolean.TRUE.equals(fm.get("drop-reply-when-stopped")), limit,
-                String.valueOf(fm.getOrDefault("limit-note", "")), Mode.SkillScope.of(fm.get("skills")), path);
+                Mode.strings(fm.get("plugins")), Mode.strings(fm.get("subagents")),
+                Boolean.TRUE.equals(fm.get("drop-reply-when-stopped")), limit,
+                String.valueOf(fm.getOrDefault("limit-note", "")), Mode.SkillScope.of(fm.get("skills")),
+                Boolean.TRUE.equals(needsJob), templates, path);
+    }
+
+    /** 内置同名 Mode 的 frontmatter（storage 里的文件缺后加的段时用）；没有内置的或读不出时为空。 */
+    private static Map<String, Object> builtInFrontmatter(String name) {
+        try (InputStream in = Modes.class.getClassLoader().getResourceAsStream("modes/" + name + ".md")) {
+            if (in == null) {
+                return Map.of();
+            }
+            return FrontmatterFile.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8), BUILT_IN + name)
+                    .frontmatter();
+        } catch (IOException | RuntimeException e) {
+            return Map.of();
+        }
+    }
+
+    private static Map<String, String> templates(Object value) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (value instanceof Map<?, ?> map) {
+            map.forEach((key, text) -> {
+                if (text != null) {
+                    out.put(String.valueOf(key), String.valueOf(text));
+                }
+            });
+        }
+        return out;
     }
 }

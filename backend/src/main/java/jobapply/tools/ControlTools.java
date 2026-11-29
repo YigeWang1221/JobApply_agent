@@ -41,7 +41,7 @@ import org.springframework.ai.tool.definition.ToolDefinition;
  *   <li>{@link #CHOOSE_RESUME}：在工作台记下用户确认使用的简历（写入 {@code job.md} 的 {@code resume_choice}，并立即设为上传区文件 1）</li>
  *   <li>{@link #FINISH}：能填的都填了，停在最终提交前</li>
  *   <li>{@link #READ_JD}：读这个岗位存下的 JD 快照、公司记忆和写作偏好，写 Cover Letter、开放问题或匹配简历时用（C014 / C021）</li>
- *   <li>{@link #REMEMBER}：把值得留下的直接写进本地 memory（C014，对话 Agent 也有）</li>
+ *   <li>{@link #REMEMBER}：把值得留下的直接写进本地 memory（C014，Session 对话也有）</li>
  * </ul>
  */
 public final class ControlTools {
@@ -519,7 +519,7 @@ public final class ControlTools {
         String jd = jobs.jdSnapshot(run.project(), run.job());
         out.append(jd.isEmpty() ? "（没有存 JD 快照：看岗位页面，或者用 browser_navigate 打开岗位链接读）" : jd);
         if (jobs.exists(run.project(), run.job())) {
-            String note = jobs.load(run.project(), run.job()).extraString("lead_note");
+            String note = jobs.load(run.project(), run.job()).leadNotes().note();
             if (note != null && !note.isBlank()) {
                 out.append("\n\n# 候选备注\n\n").append(note.strip());
             }

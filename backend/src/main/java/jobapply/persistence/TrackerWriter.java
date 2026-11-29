@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -18,12 +19,16 @@ import jobapply.domain.JobStatus;
 import jobapply.domain.LeadStatus;
 import jobapply.domain.Phase;
 import jobapply.domain.HiringRound;
+import jobapply.domain.PortalState;
+import jobapply.domain.Rounds;
 
 /**
  * 从 {@code job.md} 与 {@code events.jsonl} 生成台账：每个 Project 的 {@code tracker/leads}、
  * {@code tracker/applications}、{@code tracker/rounds}（md + csv），以及全局的 {@code jobs-index.md}、
  * {@code exports/applications.csv} 和复盘（{@link ReviewWriter}）。栏目见 plan/master/tracking.md「台账表格」。
- * 「进度」由轮次画圆点；「同步」和轮次的 unknown（用户未同步）在这里按今天算（C014-A）。
+ * 「进度」由轮次画圆点；「同步」和轮次的 unknown（用户未同步）在这里按今天算（C014-A）。评分、资格、下一步、阻塞
+ * 四列已删（P-003 D：用户不手工编辑 job.md；这些手工键仍原样留在 job.md 里）。Job 写入后由 {@link DerivedFiles}
+ * 在写锁外去抖异步重新生成。
  */
 public final class TrackerWriter {
 
@@ -57,6 +62,24 @@ public final class TrackerWriter {
 
     /** 重新生成本 Project 的六个台账文件，返回写过的路径。 */
     public List<Path> writeProject(String projectId) {
+        return write(renderProject(projectId));
+    }
+
+    /** 重新生成全局的 jobs-index.md 与 exports/applications.csv（候选与申请都在内）和复盘汇总。 */
+    public List<Path> writeGlobal() {
+        List<Path> written = new ArrayList<>(write(renderGlobal()));
+        written.addAll(writeReviews());
+        return written;
+    }
+
+    /** 写出 {@link #renderProject} / {@link #renderGlobal} 的结果。 */
+    static List<Path> write(Map<Path, String> files) {
+        files.forEach(AtomicFiles::write);
+        return List.copyOf(files.keySet());
+    }
+
+    /** 本 Project 六个台账文件的内容（只读，不写；{@link DerivedFiles} 在写锁外算好，再进锁写）。 */
+    Map<Path, String> renderProject(String projectId) {
         List<Job> all = jobs.list(projectId);
         Map<String, String> lastActivity = lastActivity(projectId, all);
         List<Job> applications = all.stream().filter(TrackerWriter::isApplication).toList();
@@ -78,19 +101,20 @@ public final class TrackerWriter {
         Path leadsCsv = dir.resolve("leads.csv");
         Path applicationsMd = dir.resolve("applications.md");
         Path applicationsCsv = dir.resolve("applications.csv");
-        AtomicFiles.write(leadsMd, leadsMarkdown(projectId, leads));
-        AtomicFiles.write(leadsCsv, csv(LEAD_COLUMNS, leads, lastActivity));
-        AtomicFiles.write(applicationsMd, applicationsMarkdown(projectId, sortedApplications, numbers, lastActivity));
-        AtomicFiles.write(applicationsCsv, csv(APPLICATION_COLUMNS, sortedApplications, lastActivity));
         Path roundsMd = dir.resolve("rounds.md");
         Path roundsCsv = dir.resolve("rounds.csv");
-        AtomicFiles.write(roundsMd, roundsMarkdown(projectId, applications));
-        AtomicFiles.write(roundsCsv, roundsCsv(applications));
-        return List.of(leadsMd, leadsCsv, applicationsMd, applicationsCsv, roundsMd, roundsCsv);
+        Map<Path, String> files = new LinkedHashMap<>();
+        files.put(leadsMd, leadsMarkdown(projectId, leads));
+        files.put(leadsCsv, csv(LEAD_COLUMNS, leads, lastActivity));
+        files.put(applicationsMd, applicationsMarkdown(projectId, sortedApplications, numbers, lastActivity));
+        files.put(applicationsCsv, csv(APPLICATION_COLUMNS, sortedApplications, lastActivity));
+        files.put(roundsMd, roundsMarkdown(projectId, applications));
+        files.put(roundsCsv, roundsCsv(applications));
+        return files;
     }
 
-    /** 重新生成全局的 jobs-index.md 与 exports/applications.csv（候选与申请都在内）。 */
-    public List<Path> writeGlobal() {
+    /** 全局 jobs-index.md 与 exports/applications.csv 的内容（只读，不写）。复盘汇总另由 {@link #writeReviews} 写。 */
+    Map<Path, String> renderGlobal() {
         List<Job> all = new ArrayList<>();
         Map<String, String> lastActivity = new HashMap<>();
         for (String projectId : layout.projectIds()) {
@@ -99,16 +123,25 @@ public final class TrackerWriter {
             lastActivity.putAll(lastActivity(projectId, projectJobs));
         }
         all.sort(Comparator.comparing(Job::project).thenComparing(Job::id));
-        AtomicFiles.write(layout.jobsIndex(), jobsIndexMarkdown(all));
-        AtomicFiles.write(layout.exportsApplicationsCsv(), csv(APPLICATION_COLUMNS, all, lastActivity));
-        List<Path> written = new ArrayList<>(List.of(layout.jobsIndex(), layout.exportsApplicationsCsv()));
-        written.addAll(reviews.write(all));
-        return written;
+        Map<Path, String> files = new LinkedHashMap<>();
+        files.put(layout.jobsIndex(), jobsIndexMarkdown(all));
+        files.put(layout.exportsApplicationsCsv(), csv(APPLICATION_COLUMNS, all, lastActivity));
+        return files;
+    }
+
+    /** 跨 Project 的题库与按公司汇总（{@link ReviewWriter}）。 */
+    List<Path> writeReviews() {
+        List<Job> all = new ArrayList<>();
+        for (String projectId : layout.projectIds()) {
+            all.addAll(jobs.list(projectId));
+        }
+        all.sort(Comparator.comparing(Job::project).thenComparing(Job::id));
+        return reviews.write(all);
     }
 
     private String leadsMarkdown(String projectId, List<Job> leads) {
         StringBuilder out = new StringBuilder(GENERATED).append("\n# 候选池 · ").append(projectId).append("\n\n");
-        table(out, List.of("公司", "岗位", "城市", "类型", "状态", "评分", "资格", "发现于", "链接", "不投原因"));
+        table(out, List.of("公司", "岗位", "城市", "类型", "状态", "发现于", "链接", "不投原因"));
         for (Job job : leads) {
             row(out, List.of(
                     cell(job.posting().company()),
@@ -116,8 +149,6 @@ public final class TrackerWriter {
                     cell(String.join("、", job.posting().city())),
                     cell(job.posting().type()),
                     cell(job.status().leadStatus().value()),
-                    cell(job.extraString("score")),
-                    cell(job.extraString("eligibility")),
                     sessionLink(job.discoveredIn(), "../sessions/"),
                     officialLink(job.posting().url()),
                     cell(job.status().skipReason())));
@@ -129,7 +160,7 @@ public final class TrackerWriter {
             Map<String, String> lastActivity) {
         StringBuilder out = new StringBuilder(GENERATED).append("\n# 申请总表 · ").append(projectId).append("\n\n");
         table(out, List.of("#", "公司", "岗位", "类型", "城市", "投递日", "阶段", "进度", "下一件事", "最近动态", "最近核验",
-                "下次查看", "官网状态", "同步", "下一步", "结束原因"));
+                "下次查看", "官网状态", "同步", "结束原因"));
         for (Job job : applications) {
             row(out, List.of(
                     String.valueOf(numbers.get(job.id())),
@@ -142,12 +173,11 @@ public final class TrackerWriter {
                     cell(progress(job)),
                     cell(nextEvent(job)),
                     cell(shortDate(lastActivity.get(job.id()))),
-                    cell(shortDate(job.extraString("last_checked_at"))),
-                    cell(shortDate(job.extraString("next_check_at"))),
+                    cell(shortDate(job.schedule().lastCheckedAt())),
+                    cell(shortDate(job.schedule().nextCheckAt())),
                     cell(portal(job)),
                     cell(sync(job, lastActivity.get(job.id()))),
-                    cell(job.extraString("next_action")),
-                    cell(job.status().phase() == Phase.CLOSED ? job.extraString("outcome_reason") : null)));
+                    cell(job.status().phase() == Phase.CLOSED ? job.closure().outcomeReason() : null)));
         }
         return out.toString();
     }
@@ -219,13 +249,14 @@ public final class TrackerWriter {
      * 最近一次要登录 / 没找到时写明。
      */
     private static String portal(Job job) {
-        String check = nested(job, "portal_check", "result");
-        String stage = job.extraString("portal_stage");
+        PortalState portal = job.portal();
+        String check = portal.check() == null ? null : portal.check().result();
+        String stage = portal.stage();
         if (stage == null && "found".equals(check)) {
-            stage = nested(job, "portal_check", "stage");
+            stage = portal.check().stage();
         }
         StringBuilder text = new StringBuilder(stage == null ? "" : stage);
-        if (job.extra().get("status_proposal") instanceof Map<?, ?>) {
+        if (portal.proposal() != null) {
             text.append("（待核准）");
         } else if ("needs_login".equals(check)) {
             text.append(text.isEmpty() ? "要登录" : "（要登录）");
@@ -298,9 +329,7 @@ public final class TrackerWriter {
             new Column("history_url", row -> row.job().posting().historyUrl()),
             new Column("discovered_in", row -> row.job().discoveredIn()),
             new Column("lead_status", row -> row.job().status().leadStatus().value()),
-            new Column("skip_reason", row -> row.job().status().skipReason()),
-            new Column("score", row -> row.job().extraString("score")),
-            new Column("eligibility", row -> row.job().extraString("eligibility")));
+            new Column("skip_reason", row -> row.job().status().skipReason()));
 
     private static final List<Column> LEAD_COLUMNS = POSTING_COLUMNS;
 
@@ -308,25 +337,24 @@ public final class TrackerWriter {
             new Column("phase", row -> enumValue(row.job().status().phase())),
             new Column("prep_state", row -> enumValue(row.job().status().prepState())),
             new Column("outcome", row -> enumValue(row.job().status().outcome())),
-            new Column("outcome_reason", row -> row.job().extraString("outcome_reason")),
-            new Column("closed_at", row -> row.job().extraString("closed_at")),
+            new Column("outcome_reason", row -> row.job().closure().outcomeReason()),
+            new Column("closed_at", row -> row.job().closure().closedAt()),
             new Column("evidence.submitted.kind", row -> evidence(row, Evidence::kind)),
             new Column("evidence.submitted.text", row -> evidence(row, Evidence::text)),
             new Column("evidence.submitted.official_time", row -> evidence(row, Evidence::officialTime)),
             new Column("evidence.submitted.local_time", row -> evidence(row, Evidence::localTime)),
             new Column("evidence.submitted.verified_at", row -> evidence(row, Evidence::verifiedAt)),
             new Column("progress", Row::progress),
-            new Column("next_event.what", row -> nested(row.job(), "next_event", "what")),
-            new Column("next_event.at", row -> nested(row.job(), "next_event", "at")),
+            new Column("next_event.what", row -> nextEventPart(row.job(), Rounds.NextEvent::what)),
+            new Column("next_event.at", row -> nextEventPart(row.job(), Rounds.NextEvent::at)),
             new Column("last_activity", Row::lastActivity),
-            new Column("applied_at", row -> row.job().extraString("applied_at")),
-            new Column("last_checked_at", row -> row.job().extraString("last_checked_at")),
-            new Column("next_check_at", row -> row.job().extraString("next_check_at")),
-            new Column("portal_check", row -> nested(row.job(), "portal_check", "result")),
-            new Column("portal_stage", row -> row.job().extraString("portal_stage")),
+            new Column("applied_at", row -> row.job().schedule().appliedAt()),
+            new Column("last_checked_at", row -> row.job().schedule().lastCheckedAt()),
+            new Column("next_check_at", row -> row.job().schedule().nextCheckAt()),
+            new Column("portal_check", row -> row.job().portal().check() == null ? null
+                    : row.job().portal().check().result()),
+            new Column("portal_stage", row -> row.job().portal().stage()),
             new Column("sync", Row::sync),
-            new Column("next_action", row -> row.job().extraString("next_action")),
-            new Column("blocker", row -> row.job().extraString("blocker")),
             new Column("materials.resume.asset", row -> nested(row.job(), "materials", "resume", "asset")),
             new Column("materials.resume.upload_name", row -> nested(row.job(), "materials", "resume", "upload_name")),
             new Column("materials.resume.sha256", row -> nested(row.job(), "materials", "resume", "sha256"))));
@@ -365,17 +393,21 @@ public final class TrackerWriter {
         if (evidence.officialTime() != null) {
             return evidence.officialTime();
         }
-        String appliedAt = job.extraString("applied_at");
+        String appliedAt = job.schedule().appliedAt();
         return appliedAt != null ? appliedAt : evidence.localTime();
     }
 
     private static String nextEvent(Job job) {
-        String what = nested(job, "next_event", "what");
-        String at = nested(job, "next_event", "at");
-        if (what == null && at == null) {
+        Rounds.NextEvent next = job.rounds().next();
+        if (next == null) {
             return null;
         }
-        return (at == null ? "" : shortDate(at) + " ") + (what == null ? "" : what);
+        return (next.at() == null ? "" : shortDate(next.at()) + " ") + (next.what() == null ? "" : next.what());
+    }
+
+    private static String nextEventPart(Job job, Function<Rounds.NextEvent, String> part) {
+        Rounds.NextEvent next = job.rounds().next();
+        return next == null ? null : part.apply(next);
     }
 
     private static String nested(Job job, String... path) {

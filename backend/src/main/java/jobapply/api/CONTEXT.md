@@ -10,7 +10,7 @@
 | --- | --- |
 | `LocalRequestGuard.java` | `OncePerRequestFilter` 请求守卫：校验 `Origin` 白名单并限制写请求须为 JSON（上传除外） |
 | `ApiErrors.java` | `@RestControllerAdvice` 全局异常处理，统一映射为 `{"error": "<原因>"}` 与对应 HTTP 状态码 |
-| `Views.java` | 只读视图组装器，构建 `JobView`、`PortalCheckView`、`ProposalView`、`RoundView` 及折叠对话消息流（P-002：Session 消息在压缩断点处插一条 `kind: "compaction"`，`text` 为摘要） |
+| `Views.java` | 只读视图组装器，构建 `JobView`（核心键经 `Job` 的强类型访问读取，查官网直接出 `PortalState.Check` / `PortalState.Proposal`）、`RoundView` 及折叠对话消息流：Agent 消息只出 `steps`（P-003 D 删了旧 `tools` 双轨），回报 / 结束说明按 `AgentRun.Turn.kind` 显示（不解码中文前缀）；P-002：Session 消息在压缩断点处插一条 `kind: "compaction"`，`text` 为摘要 |
 | `ProjectController.java` | `/api/projects`、`/api/jobs`：Project 列表/创建/更新/软删除、全局 Job 列表、新建 Session（201） |
 | `SessionController.java` | `/api/sessions/{id}`：读写对话、发消息（202 后台跑）、附件上传/读取、重生成与停止 |
 | `ApplicationController.java` | `/api/jobs/{jobId}`：投递段启动/状态/回复（202）、附件、停止、填写报告与工作区清理 |
@@ -18,7 +18,7 @@
 | `JobController.java` | `/api/jobs/{id}`：Job 详情、候选池 `PATCH /lead`、手动标记已投/未投、结果记录、重开与轮次复盘读取 |
 | `EventController.java` | `GET /api/events` SSE 实时事件流（支持 `session`/`job` 过滤、`Last-Event-ID` 补发与 25 秒心跳） |
 | `SubRunController.java` | `/api/sessions/{id}/subruns`、`/api/jobs/{id}/subruns`、`/api/projects/{project}/subruns/{subId}` 子运行查询 |
-| `StatusCheckController.java` | `/api/status-checks`、`/api/status-proposals/{approve,reject}` 批量查状态与官网状态建议核准/驳回 |
+| `StatusCheckController.java` | `/api/status-checks`（读进度 / 开始 / `stop`）、`POST /api/status-checks/{jobId}/show`（把用户的 Chrome 切到要处理的门户页，浏览器出错 503）、`/api/status-proposals/{approve,reject}` 官网状态建议核准/驳回；进度变化经 `/api/events` 的 `statusChecks` 事件推送（P-003 C） |
 | `LeadGroupController.java` | `POST /api/lead-groups` 候选池公司名与地点归并（失败仍返回 200 并附 `error`） |
 | `BrowserController.java`、`BrowserTabsController.java` | `/api/browser` 连接状态与重连、`/api/browser/tabs` 标签页列表及工作台转交标签页 |
 | `AssetController.java`、`SourceController.java`、`ImportRunController.java` | `/api/assets` 原件上传/备注/删除、`/api/sources` 来源登记与目录浏览、`/api/import-runs` 估算/整理/决策 |

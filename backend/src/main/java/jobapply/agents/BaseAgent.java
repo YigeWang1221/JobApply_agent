@@ -2,18 +2,19 @@ package jobapply.agents;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import jobapply.config.ChatGptResponsesChatModel;
+import jobapply.config.OpenCodeSession;
 import jobapply.domain.AgentRun;
 import jobapply.domain.SubRun;
 import jobapply.config.ModelPresets;
 import jobapply.harness.context.StateView;
 import jobapply.harness.plugins.CompactionPlugin;
 import jobapply.harness.plugins.ApplicationStatePlugin;
-import jobapply.harness.plugins.ConversationEndingPlugin;
+import jobapply.harness.plugins.EndingPlugin;
 import jobapply.harness.plugins.FollowupContextPlugin;
 import jobapply.harness.plugins.JobPagePlugin;
-import jobapply.harness.plugins.LimitNotePlugin;
 import jobapply.harness.plugins.LoopReminderPlugin;
 import jobapply.harness.plugins.OldResultsPlugin;
 import jobapply.harness.plugins.PageElisionPlugin;
@@ -27,7 +28,6 @@ import jobapply.harness.runtime.LoopEnd;
 import jobapply.harness.runtime.RunControl;
 import jobapply.harness.runtime.ToolBox;
 import jobapply.harness.runtime.ToolRegistry;
-import jobapply.persistence.PlaybookSeeder;
 import jobapply.persistence.UsageLog;
 import jobapply.persistence.SessionCompactions;
 import jobapply.tools.AgentServices;
@@ -46,9 +46,13 @@ import org.springframework.ai.chat.model.ChatModel;
  * {@code plugins:} 组合成 {@link PluginChain}——然后跑唯一的循环 {@link AgentLoopEngine}。Session、投递段、后续段（含
  * 查状态）都从这里进；换 Mode 就换场景。
  * <p>
- * 统一 Job 线程（Slice 4）按 {@code job.md} 的阶段选 Mode（{@link Modes#forJob}）后调 {@link #run}；Subagent（Slice 5，
- * {@link SubagentExecutor}）用自己的 {@link RunContext}（独立的标签页使用者 {@code sub:<id>}）和自己的 Mode 再调一次
- * {@link #run}，就是一个子循环。Mode 写了 {@code subagents:} 时这次运行有 {@code delegate}。
+ * 调用方（Job 线程、Session、查状态）不直接建它，经 {@link AgentLauncher} 取：每次运行取当前的主模型。统一 Job 线程按
+ * {@code job.md} 的阶段调 {@link #apply} 或 {@link #followup}；Subagent（{@link SubagentExecutor}）用自己的
+ * {@link RunContext}（独立的标签页使用者 {@code sub:<id>}）和自己的 Mode 再调一次 {@link #run}，就是一个子循环。
+ * Mode 写了 {@code subagents:} 时这次运行有 {@code delegate}。
+ * <p>
+ * 每次运行都自动接上收尾插件 {@link EndingPlugin} 和用量插件 {@link UsagePlugin}，不用写进 Mode。发往 OpenCode 的模型请求
+ * 带这次运行的对话 id（{@code jobapply-<mode>-<运行 id>}，{@link OpenCodeSession}）。
  */
 public final class BaseAgent {
 
@@ -78,16 +82,13 @@ public final class BaseAgent {
      */
     public LoopEnd run(Mode mode, RunContext ctx, List<AgentRun.Turn> history, RunControl control,
                        Consumer<AgentRun.Turn> appended) {
-        new PlaybookSeeder(services.layout(), services.clock()).seed();
-        if (services.browser() != null) {
-            // 用户发了消息：浏览器断着的话再留一次重连，真要用浏览器时才连（C006-fix-browser 第 1 节）
-            services.browser().retryOnNextUse();
-        }
         if (!ctx.has(SubagentExecutor.Frame.class)) {
             // 树根：Session 是第 0 层；Job 线程（投递段、后续段）由 Session 开始，算第 1 层
             ctx.put(SubagentExecutor.Frame.class, ctx.job() == null
-                    ? new SubagentExecutor.Frame(ctx.session(), 0) : new SubagentExecutor.Frame(ctx.job(), 1));
+                    ? new SubagentExecutor.Frame(ctx.session(), 0, false)
+                    : new SubagentExecutor.Frame(ctx.job(), 1, false));
         }
+        SubagentExecutor.Frame frame = ctx.slot(SubagentExecutor.Frame.class);
         if (!mode.subagents().isEmpty()) {
             ctx.put(Subagents.class, new SubagentExecutor(this, services).bind(mode, ctx, control));
         }
@@ -103,7 +104,8 @@ public final class BaseAgent {
         AgentLoopEngine engine = new AgentLoopEngine(model, mode.system(), mode.dropReplyWhenStopped(), tools,
                 plugins, control, services.clock(), history, appended);
         ctx.put(Loop.class, engine);
-        return engine.run();
+        // 发往 OpenCode 的模型请求带这次运行的对话 id（C025-fix）：同一个 Job / Session / 子运行每次都是同一个值
+        return OpenCodeSession.call("jobapply-" + mode.name() + "-" + frame.runId(), engine::run);
     }
 
     /**
@@ -151,48 +153,59 @@ public final class BaseAgent {
                 jobId, parentRunId, depth, task, control);
     }
 
-    /** Mode 里写的插件，按顺序建；没有这个插件时抛出（Mode 写错了）。 */
+    /**
+     * Mode 里写的插件，按顺序建；没有这个插件时抛出（Mode 写错了）。最后自动接上收尾（{@link EndingPlugin}）和用量
+     * （{@link UsagePlugin}）。
+     */
     private PluginChain plugins(Mode mode, RunContext ctx) {
         List<Plugin> plugins = new ArrayList<>();
         for (String name : mode.plugins()) {
-            plugins.add(switch (name) {
-                case "application-state" -> ctx.put(ApplicationStatePlugin.class, new ApplicationStatePlugin(
-                        ctx.slot(Workbench.class), services.layout(), services.clock(), mode.skills(),
-                        mode.limitNote()));
-                case "job-page" -> new JobPagePlugin(ctx.slot(Workbench.class), BrowserFillTools.of(ctx));
-                case "page-elision" -> new PageElisionPlugin();
-                case "loop-reminder" -> new LoopReminderPlugin(services.limits(),
-                        ctx.has(Workbench.class) ? ctx.slot(Workbench.class)::log : null);
-                case "conversation-ending" -> new ConversationEndingPlugin(mode.limitNote());
-                case "limit-note" -> new LimitNotePlugin(mode.limitNote());
-                case "old-results" -> new OldResultsPlugin(ResearchTools.OLD_PAGE);
-                case "research-context" -> new ResearchContextPlugin(services.layout(), services.clock(),
-                        ctx.project(), ctx.session(), ControlTools.catalog(ctx), mode.skills());
-                case "followup-context" -> new FollowupContextPlugin(services.layout(), services.clock(),
-                        ctx.project(), ctx.job(), ControlTools.catalog(ctx), mode.skills());
-                case "compaction" -> {
-                    // 断点的下标是原始对话（transcript.jsonl 或 run.conversation()）的下标
-                    if (ctx.job() == null && ctx.session() != null) {
-                        yield new CompactionPlugin(model, provider(model), contextWindow,
-                                new SessionCompactions(services.layout(), ctx.project(), ctx.session()),
-                                services.clock(), null);
-                    }
-                    if (ctx.job() != null && ctx.has(Workbench.class)) {
-                        Workbench bench = ctx.slot(Workbench.class);
-                        yield new CompactionPlugin(model, provider(model), contextWindow,
-                                SessionCompactions.forJob(services.layout(), ctx.project(), ctx.job()),
-                                services.clock(), () -> StateView.render(null, bench.state()));
-                    }
-                    throw new IllegalArgumentException(mode.source() + " 的 compaction 插件只用于 Session 或申请工作台");
+            switch (name) {
+                case "application-state" -> plugins.add(ctx.put(ApplicationStatePlugin.class,
+                        new ApplicationStatePlugin(ctx.slot(Workbench.class), services.layout(), services.clock(),
+                                mode.skills())));
+                case "job-page" -> plugins.add(new JobPagePlugin(ctx.slot(Workbench.class), BrowserFillTools.of(ctx)));
+                case "page-elision" -> plugins.add(new PageElisionPlugin());
+                case "loop-reminder" -> plugins.add(new LoopReminderPlugin(services.limits(),
+                        ctx.has(Workbench.class) ? ctx.slot(Workbench.class)::log : null));
+                case "old-results" -> plugins.add(new OldResultsPlugin(ResearchTools.OLD_PAGE));
+                case "research-context" -> plugins.add(new ResearchContextPlugin(services.layout(), services.clock(),
+                        ctx.project(), ctx.session(), ControlTools.catalog(ctx), mode.skills()));
+                case "followup-context" -> plugins.add(new FollowupContextPlugin(services.layout(), services.clock(),
+                        ctx.project(), ctx.job(), ControlTools.catalog(ctx), mode.skills()));
+                case "compaction" -> plugins.add(compaction(mode, ctx));
+                // P-003 之前的收尾插件名（用户 storage 里的旧 Mode 可能还写着）：收尾现在每次运行都自动接上，这里跳过
+                case "conversation-ending", "limit-note", "ending" -> {
                 }
                 default -> throw new IllegalArgumentException(mode.source() + " 的 plugins 里没有这个插件：" + name);
-            });
+            }
         }
-        // 用量（P-002）：每次运行都记，不用写进 Mode
+        // 收尾（P-003 合一）：申请 Mode 写进自己的申请状态；子运行交回父运行；其余的给用户一条回复
+        EndingPlugin.Style style = mode.plugins().contains("application-state") ? EndingPlugin.Style.STATE
+                : ctx.slot(SubagentExecutor.Frame.class).subagent() ? EndingPlugin.Style.HAND_BACK
+                : EndingPlugin.Style.REPLY;
+        plugins.add(new EndingPlugin(mode.limitNote(), style));
+        // 用量（P-002）：每次运行都记，不用写进 Mode；申请工作台另外按它计数、记过程日志
         plugins.add(new UsagePlugin(new UsageLog(services.layout(), services.clock()), provider(model),
                 model.getDefaultOptions() == null ? null : model.getDefaultOptions().getModel(), mode.name(),
-                ctx.session(), ctx.job()));
+                ctx.session(), ctx.job(), ctx.has(Workbench.class) ? ctx.slot(Workbench.class)::modelCalled : null));
         return new PluginChain(plugins);
+    }
+
+    /**
+     * 上下文压缩：断点的下标是原始对话的下标，Session 的存在 Session 下（{@code transcript.jsonl}），投递段的存在这个
+     * 岗位下（{@code run.conversation()}，摘要时一并交上申请状态）。摘要提示词是 Mode 的 {@code templates.compaction}。
+     */
+    private CompactionPlugin compaction(Mode mode, RunContext ctx) {
+        Workbench bench = ctx.has(Workbench.class) ? ctx.slot(Workbench.class) : null;
+        boolean session = ctx.job() == null && ctx.session() != null;
+        if (!session && (ctx.job() == null || bench == null)) {
+            throw new IllegalArgumentException(mode.source() + " 的 compaction 插件只用于 Session 或申请工作台");
+        }
+        SessionCompactions store = session ? new SessionCompactions(services.layout(), ctx.project(), ctx.session())
+                : SessionCompactions.forJob(services.layout(), ctx.project(), ctx.job());
+        return new CompactionPlugin(model, provider(model), contextWindow, store, services.clock(),
+                mode.template(Mode.COMPACTION, Map.of()), bench == null ? null : () -> StateView.render(null, bench.state()));
     }
 
     /** 主模型的接口格式（用量按它换算缓存字段）。 */

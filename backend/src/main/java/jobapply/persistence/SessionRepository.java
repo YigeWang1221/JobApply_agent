@@ -31,8 +31,7 @@ public final class SessionRepository {
     static final String REVIEW = "review";
     private static final String HANDOFF_HEADING = "## 交接摘要";
     private static final Set<JobEvent.Type> APPLY_EVENTS = EnumSet.of(
-            JobEvent.Type.CONVERTED, JobEvent.Type.PREP_STATE_CHANGED, JobEvent.Type.PHASE_CHANGED, JobEvent.Type.CLOSED,
-            JobEvent.Type.LOGIN_OVERRIDE);
+            JobEvent.Type.CONVERTED, JobEvent.Type.PREP_STATE_CHANGED, JobEvent.Type.PHASE_CHANGED, JobEvent.Type.CLOSED);
 
     private final StorageLayout layout;
     private final Clock clock;
@@ -218,6 +217,9 @@ public final class SessionRepository {
         if (turn.thinking() != null) {
             line.put("thinking", turn.thinking());
         }
+        if (turn.kind() != null) {
+            line.put("kind", turn.kind());
+        }
         if (!turn.attachments().isEmpty()) {
             line.put("attachments", turn.attachments().stream().map(attachment -> {
                 Map<String, Object> item = new LinkedHashMap<>();
@@ -234,7 +236,7 @@ public final class SessionRepository {
     public record TimedTurn(String at, AgentRun.Turn turn) {
     }
 
-    /** 读回全部对话。只有 {@code role} 和 {@code text} 的旧行照样读成一条。 */
+    /** 读回全部对话。只有 {@code role} 和 {@code text} 的行照样读成一条。 */
     public List<TimedTurn> readTurns(String projectId, String sessionId) {
         return turns(readTranscript(projectId, sessionId));
     }
@@ -262,7 +264,7 @@ public final class SessionRepository {
             String role = string(line.get("role"));
             turns.add(new TimedTurn(string(line.get("at")),
                     new AgentRun.Turn(role == null ? AgentRun.Turn.USER : role, string(line.get("text")), calls,
-                            results, string(line.get("thinking")), attachments)));
+                            results, string(line.get("thinking")), attachments, string(line.get("kind")))));
         }
         return turns;
     }
@@ -281,10 +283,14 @@ public final class SessionRepository {
     }
 
     /**
-     * 按本 Project 所有 Job 的事件重新推导 tags 与 jobs，写回 session.md，不提交。返回写过的文件。
+     * 按本 Project 所有 Job 的事件重新推导 tags 与 jobs，写回 session.md（P-003 D：由 {@link DerivedFiles} 在写锁外
+     * 去抖异步调用）。读事件在锁外，只有最后读改写 frontmatter 时拿 {@link StorageLock#WRITES}。Session 已经不在（删掉了）
+     * 时什么都不做。返回 tags / jobs 有没有变。
      */
-    Path refreshDerived(String projectId, String sessionId) {
-        Path file = requireFile(projectId, sessionId);
+    boolean refreshDerived(String projectId, String sessionId) {
+        if (!Files.exists(layout.sessionFile(projectId, sessionId))) {
+            return false;
+        }
         Set<String> tags = new LinkedHashSet<>();
         Set<String> jobIds = new LinkedHashSet<>();
         for (Job job : jobs.list(projectId)) {
@@ -310,12 +316,23 @@ public final class SessionRepository {
                 orderedTags.add(tag);
             }
         }
-        FrontmatterFile.Document document = FrontmatterFile.read(file);
-        SessionRecord current = load(projectId, sessionId);
-        SessionRecord next = new SessionRecord(current.id(), current.project(), current.title(), current.createdAt(),
-                orderedTags, new ArrayList<>(jobIds), current.handoff(), current.lastStatus(), current.lastError());
-        FrontmatterFile.write(file, new FrontmatterFile.Document(toFrontmatter(next, document.frontmatter()), document.body()));
-        return file;
+        synchronized (StorageLock.WRITES) {
+            Path file = layout.sessionFile(projectId, sessionId);
+            if (!Files.exists(file)) {
+                return false;
+            }
+            SessionRecord current = load(projectId, sessionId);
+            if (current.tags().equals(orderedTags) && current.jobs().equals(new ArrayList<>(jobIds))) {
+                return false;
+            }
+            FrontmatterFile.Document document = FrontmatterFile.read(file);
+            SessionRecord next = new SessionRecord(current.id(), current.project(), current.title(),
+                    current.createdAt(), orderedTags, new ArrayList<>(jobIds), current.handoff(), current.lastStatus(),
+                    current.lastError());
+            FrontmatterFile.write(file,
+                    new FrontmatterFile.Document(toFrontmatter(next, document.frontmatter()), document.body()));
+            return true;
+        }
     }
 
     private List<String> allSessionIds() {

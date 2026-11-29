@@ -169,7 +169,8 @@ class JobLedgerTest {
             assertThat(after.frontmatter()).containsEntry("my_note", "手工加的备注").containsEntry("score", 8.1)
                     .containsEntry("lead_status", "shortlisted");
             assertThat(after.body()).endsWith("手写的正文\n");
-            assertThat(storage.read(storage.layout.trackerDir(PROJECT).resolve("leads.md"))).contains("| 8.1 |");
+            // 评分等四列已从台账删掉（P-003 D），手工键只留在 job.md 里
+            assertThat(storage.read(storage.layout.trackerDir(PROJECT).resolve("leads.md"))).doesNotContain("8.1");
         }
 
         @Test
