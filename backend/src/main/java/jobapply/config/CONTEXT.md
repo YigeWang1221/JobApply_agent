@@ -21,7 +21,7 @@
 ## 核心对外接口 / 入口
 
 - `ModelFactory.create(Endpoint, Duration)` / `withTools(Endpoint, List<ToolCallback>)`：显式传入 `baseUrl`、`apiKey`、`headers`、`thinking` 与 `chatGptTokens` 构建独立 `ChatModel`。
-- `ModelRegistry`：`main()`、`auxiliaryOrMain()`、`forUsage(String)`、`reload()`，按 `models.yaml` 延迟构建模型并在设置保存后热替换。
+- `ModelRegistry`：`main()`、`auxiliaryOrMain()`、`forUsage(String)`、`reload()`，按 `models.yaml` 延迟构建模型并在设置保存后热替换；`contextWindow(String usage)`（P-002）返回 `assignments.<用途>.context_window` 覆盖值，没写时按模型名取 `ModelPresets.contextWindow`（认不出为 `DEFAULT_CONTEXT_WINDOW = 128_000`）。设置页保存用途分配不带该字段时，同一提供方 + 模型沿用 yaml 里的覆盖值（`ModelSettingsService.keepWindow`）。
 - `ChatGptAuth`：实现 `ChatGptAccessTokens`，提供浏览器授权启动、状态轮询、登出与自动刷新令牌。
 - `StorageLocation.resolve(ConfigurableEnvironment, StorageProperties)`：启动时确定 `storage/` 根目录与 `needsChoice` 状态。
 

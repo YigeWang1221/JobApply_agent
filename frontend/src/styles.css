@@ -2285,6 +2285,53 @@ pre.report {
   color: var(--ink-2);
 }
 
+/* 上下文压缩断点（P-002）：一条可折叠的分隔条，上面的原文照常显示，点开看摘要 */
+.compaction {
+  margin: 4px 0;
+}
+
+.compaction-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.compaction-bar:hover {
+  color: var(--ink-2);
+}
+
+.compaction-rule {
+  flex: 1;
+  border-top: 1px dashed var(--line-strong);
+}
+
+.compaction-chevron {
+  display: inline-flex;
+  transition: transform 0.15s;
+}
+
+.compaction-chevron.open {
+  transform: rotate(90deg);
+}
+
+.compaction-body {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
 .sources {
   display: flex;
   flex-wrap: wrap;

@@ -4,6 +4,7 @@ import jobapply.memory.ExperienceIndex;
 import java.nio.file.Path;
 import java.time.Clock;
 import jobapply.persistence.EnvFile;
+import jobapply.persistence.ModelSettingsFile;
 import jobapply.persistence.PersonalEnv;
 import jobapply.persistence.StorageLayout;
 import jobapply.tools.BrowserSession;
@@ -84,7 +85,8 @@ public class ApplicationConfiguration {
     @Bean(destroyMethod = "close")
     SessionRunner sessionRunner(StorageLayout layout, Clock clock, BrowserSession browser, ModelRegistry models,
                                 WebSearch search, WebFetch fetch, JobThreadService applications) {
-        return new SessionRunner(layout, clock, browser, models::main, search, fetch, applications);
+        return new SessionRunner(layout, clock, browser, models::main,
+                () -> models.contextWindow(ModelSettingsFile.MAIN), search, fetch, applications);
     }
 
     /** 查状态（C026）：单个和批量，每一份都是一个 portal-check Subagent（C030），不进工作台对话。 */

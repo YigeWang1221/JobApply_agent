@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.function.Consumer;
 import jobapply.domain.AgentRun;
 import jobapply.domain.SubRun;
+import jobapply.config.ModelPresets;
+import jobapply.harness.plugins.CompactionPlugin;
 import jobapply.harness.plugins.ApplicationStatePlugin;
 import jobapply.harness.plugins.ConversationEndingPlugin;
 import jobapply.harness.plugins.FollowupContextPlugin;
@@ -23,6 +25,7 @@ import jobapply.harness.runtime.RunControl;
 import jobapply.harness.runtime.ToolBox;
 import jobapply.harness.runtime.ToolRegistry;
 import jobapply.persistence.PlaybookSeeder;
+import jobapply.persistence.SessionCompactions;
 import jobapply.tools.AgentServices;
 import jobapply.tools.BrowserFillTools;
 import jobapply.tools.ControlTools;
@@ -46,10 +49,19 @@ public final class BaseAgent {
 
     private final ChatModel model;
     private final AgentServices services;
+    private final int contextWindow;
 
+    /** 上下文窗口按模型名取默认值（{@link ModelPresets#contextWindow}）。 */
     public BaseAgent(ChatModel model, AgentServices services) {
+        this(model, services, ModelPresets.contextWindow(
+                model == null || model.getOptions() == null ? null : model.getOptions().getModel()));
+    }
+
+    /** @param contextWindow 主模型的上下文窗口（token），{@code compaction} 插件按它算 80%（P-002） */
+    public BaseAgent(ChatModel model, AgentServices services, int contextWindow) {
         this.model = model;
         this.services = services;
+        this.contextWindow = contextWindow;
     }
 
     /**
@@ -151,6 +163,14 @@ public final class BaseAgent {
                         ctx.project(), ctx.session(), ControlTools.catalog(ctx), mode.skills());
                 case "followup-context" -> new FollowupContextPlugin(services.layout(), services.clock(),
                         ctx.project(), ctx.job(), ControlTools.catalog(ctx), mode.skills());
+                case "compaction" -> {
+                    // 断点的下标是 transcript.jsonl 的下标：只用于把全部对话交给循环的 Session
+                    if (ctx.job() != null || ctx.session() == null) {
+                        throw new IllegalArgumentException(mode.source() + " 的 compaction 插件只用于 Session");
+                    }
+                    yield new CompactionPlugin(model, contextWindow, new SessionCompactions(services.layout(),
+                            ctx.project(), ctx.session()), services.clock());
+                }
                 default -> throw new IllegalArgumentException(mode.source() + " 的 plugins 里没有这个插件：" + name);
             });
         }

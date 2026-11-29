@@ -9,6 +9,7 @@ import java.util.Locale;
 import jobapply.domain.AgentRun;
 import jobapply.domain.SessionRecord;
 import jobapply.persistence.JobRepository;
+import jobapply.persistence.SessionCompactions;
 import jobapply.persistence.SessionRepository;
 import jobapply.persistence.StorageLayout;
 import jobapply.workflow.JobThreadService;
@@ -146,7 +147,8 @@ public class SessionController {
                 .map(job -> Views.job(jobs.load(project, job), applications, today)).toList();
         return new SessionView(Views.session(session, runner), status.status(), status.error(),
                 Views.timed(sessions.readTurns(project, sessionId), runner.events().sessionInFlight(sessionId),
-                        "/api/sessions/" + sessionId + "/attachments"), touched,
+                        "/api/sessions/" + sessionId + "/attachments",
+                        new SessionCompactions(layout, project, sessionId).read()), touched,
                 Views.activity(runner.events().sessionActivity(sessionId)),
                 runner.inserted(sessionId).stream().map(SessionController::insertedText).toList());
     }

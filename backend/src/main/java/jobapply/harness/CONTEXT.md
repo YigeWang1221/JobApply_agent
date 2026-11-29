@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `harness/` | 1 | `package-info.java`（模块入口包说明） |
 | `runtime/` | 10 | `AgentLoopEngine`（唯一循环）、`Loop`、`LoopEnd`、`LoopEvent`、`LoopObserver`、`ModelCaller`、`RunControl`、`ToolBox`、`ToolRegistry` |
-| `plugins/` | 14 | `Plugin`、`PluginChain`、`ContextView`、`ApplicationStatePlugin`、`JobPagePlugin`、`PageElisionPlugin`、`LoopDetector`、`LoopReminderPlugin`、`ConversationEndingPlugin`、`LimitNotePlugin`、`OldResultsPlugin`、`ResearchContextPlugin`、`FollowupContextPlugin` |
+| `plugins/` | 15 | `Plugin`、`PluginChain`、`ContextView`、`ApplicationStatePlugin`、`JobPagePlugin`、`PageElisionPlugin`、`LoopDetector`、`LoopReminderPlugin`、`ConversationEndingPlugin`、`LimitNotePlugin`、`OldResultsPlugin`、`ResearchContextPlugin`、`FollowupContextPlugin`、`CompactionPlugin`（P-002 Session 上下文压缩） |
 | `policies/` | 10 | `BrowserToolPolicy`、`SubmitGuard`、`SubmitWords`、`FieldClassGuard`、`FieldIntent`、`GuardDecision`、`SnapshotRedactor`、`WebUrlPolicy`、`ToolNotAllowedException` |
 | `context/` | 6 | `Conversation`、`FillContext`、`PopupView`、`SkillCatalog`、`StateView` |
 
@@ -18,7 +18,7 @@
 
 - `AgentLoopEngine.run()`：按停止检查 → `inbox` 插话 → 工具上限 → `ContextView` 组装 → `ModelCaller.call` → 顺序工具执行（`toolBefore` / `ToolBox.run` / `toolAfter`）推进直至返回 `LoopEnd`（`Answered` / `Stopped` / `Ended` / `Summarized`）。
 - `ToolRegistry.toolsFor(toolsets, allow, ctx)` / `ToolRegistry.toolsets()`：按 Mode 工具集（`browser-fill`、`apply-control`、`workbench-fill`、`research`、`followup`、`portal-check`、`workbench-followup`、`experience`、`reflect`、`delegate`）与 `allowTools` 装配 `ToolBox`。
-- `Plugin` / `PluginChain`：生命周期钩子 `prompt`、`tools`、`context`、`response`、`toolBefore`、`toolAfter`、`on(LoopEvent, Loop)`；事件含 `Started`、`PageShown`、`Heard`、`RoundDone`、`LimitReached`、`Finished`。
+- `Plugin` / `PluginChain`：生命周期钩子 `prompt`、`tools`、`context`、`overflow(RuntimeException)`（P-002：服务商报上下文超长时插件答应缩小上下文就重试一次）、`response`、`toolBefore`、`toolAfter`、`on(LoopEvent, Loop)`；事件含 `Started`、`PageShown`、`Heard`、`RoundDone`、`LimitReached`、`Finished`。
 - 策略入口：`BrowserToolPolicy.check`、`SubmitGuard.click` / `readOnly` / `pageWarning`、`FieldClassGuard.check` / `withoutClassC`、`SnapshotRedactor.redact` / `withoutValues`、`WebUrlPolicy.check`、`FieldIntent.from` / `strip`。
 - 上下文入口：`Conversation.messages`、`FillContext.context` / `sendable`、`StateView.render`、`PopupView.of`、`SkillCatalog.scan` / `load` / `autoInclude`。
 
@@ -29,6 +29,7 @@
 - **C 级隐私零明文进模型**：`FieldClassGuard` 拦截 C 级字段交给用户（仅已登记且 `personal.env` 有值的 `{KEY}` 占位符放行）；`SnapshotRedactor.withoutValues` 将真实值还原为 `{KEY}`，`redact` 遮罩 C 级节点为 `[已省略]`；`FillContext.sendable` 仅放行 `FORMS_AND_RESUME` 且非 `DISCREPANCY` 论断及合法占位符。
 - **快照省略与打转提醒**：`Conversation` 对无结果调用补 `INTERRUPTED`，仅保留最新整页（或 `PopupView` 弹出层及基准整页 `LatestPage#base`），仅最近 `IMAGE_TURNS = 3` 条用户消息附带图片；`LoopDetector` / `LoopReminderPlugin` 仅追加提醒，不强制中断。
 - **申请状态自动记账与起页时机**：`ApplicationStatePlugin` 在 `toolAfter` 消费 `FillEvent` 自动更新 `ApplicationState` 与报告草稿，并在 `Response` 钩子记录用量与 `RunLog`；`JobPagePlugin` 在 `LoopEvent.Started` 且未延迟（`!browser.deferred()`）时校验/打开岗位页并注入页面警告。
+- **Session 上下文压缩（P-002）**：`CompactionPlugin` 用上一次回复的 `promptTokens` + 新对话估算（中日韩字 1 token、其余 4 字符 1 token），达到窗口 `TRIGGER = 0.8` 时从后往前留约 `KEEP = 0.2` 窗口的原文（至少 2 条、不从工具结果中间切开；超长兜底只留 2 条），之前的连同旧摘要交给主模型写结构化摘要，断点追加到 `compactions.jsonl`；发给模型的是 `NOTE` 锚点（`ANCHOR` + 摘要）+ 断点之后的原文，最新页面下标随之平移。必须排在 Mode `plugins:` 最后；断点 `from` 是 `transcript.jsonl` 下标，所以只用于 Session（`BaseAgent` 对 Job 运行拒绝装配）。写不出摘要时只记日志、这次不压缩。
 - **Skill 渐进加载与预算**：`SkillCatalog.scan` 仅解析 `SKILL.md` frontmatter（损坏文件隔离到 `unavailable()` 不拖垮目录）；正文在 `load(name)` 时按 `BODY_BUDGET = 8_000` 字符截断加载。
 
 ## 验证命令

@@ -352,9 +352,10 @@ public final class ModelSettingsService {
     public synchronized Map<String, Assignment> assign(Assignment main, Assignment auxiliary, Assignment crossCheck) {
         Settings settings = file.read();
         Map<String, Assignment> next = new LinkedHashMap<>();
-        put(settings, next, ModelSettingsFile.MAIN, main);
-        put(settings, next, ModelSettingsFile.AUXILIARY, auxiliary);
-        put(settings, next, ModelSettingsFile.CROSS_CHECK, crossCheck);
+        put(settings, next, ModelSettingsFile.MAIN, keepWindow(settings, ModelSettingsFile.MAIN, main));
+        put(settings, next, ModelSettingsFile.AUXILIARY, keepWindow(settings, ModelSettingsFile.AUXILIARY, auxiliary));
+        put(settings, next, ModelSettingsFile.CROSS_CHECK,
+                keepWindow(settings, ModelSettingsFile.CROSS_CHECK, crossCheck));
         boolean mainChanged = main != null && settings.assignment(ModelSettingsFile.MAIN)
                 .map(old -> !old.provider().equals(main.provider()) || !old.model().equals(main.model()))
                 .orElse(true);
@@ -370,6 +371,21 @@ public final class ModelSettingsService {
         file.write(settings.withAssignments(next), "用途分配");
         registry.reload();
         return next;
+    }
+
+    /**
+     * 设置页不带 {@code contextWindow} 时，同一个提供方和模型沿用 {@code models.yaml} 里手写的覆盖值（P-002），
+     * 保存用途分配不会把它冲掉；换了模型就回到默认值。
+     */
+    private static Assignment keepWindow(Settings settings, String usage, Assignment assignment) {
+        if (assignment == null || assignment.contextWindow() != null) {
+            return assignment;
+        }
+        Integer window = settings.assignment(usage)
+                .filter(old -> old.provider().equals(assignment.provider()) && old.model().equals(assignment.model()))
+                .map(Assignment::contextWindow).orElse(null);
+        return window == null ? assignment : new Assignment(assignment.provider(), assignment.model(),
+                assignment.showThinking(), assignment.thinking(), window);
     }
 
     private static void put(Settings settings, Map<String, Assignment> next, String usage, Assignment assignment) {

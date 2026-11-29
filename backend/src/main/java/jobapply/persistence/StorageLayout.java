@@ -370,6 +370,11 @@ public record StorageLayout(Path root) {
         return sessionDir(projectId, sessionId).resolve("transcript.jsonl");
     }
 
+    /** 上下文压缩断点（P-002）：一行一次压缩，{@code transcript.jsonl} 原文不动。 */
+    public Path sessionCompactions(String projectId, String sessionId) {
+        return sessionDir(projectId, sessionId).resolve("compactions.jsonl");
+    }
+
     /** Subagent 的运行记录（C030 Slice 5）：一次子运行一个 {@code <subId>.json}，不进父运行的对话。 */
     public Path subrun(String projectId, String subRunId) {
         return subrunsDir(projectId).resolve(subRunId + ".json");

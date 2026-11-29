@@ -33,6 +33,7 @@ JobApply 前端 React 19 + TypeScript 单页应用源码（共 58 个文件）�
 - **主题 Tokens 同步**：`styles.css` 通过 `:root[data-theme="dark"]` 与 `@media (prefers-color-scheme: dark)` 驱动全套颜色变量；`theme.ts` 变更模式时同时写 `data-theme` 并调 `shell.setTheme` 同步原生窗口外观。
 - **SSE 作用域隔离**：`useLiveUpdates` 在 Session 页只认不带 `job` 的 `activity`，忽略它派生的申请线程进度；收到 `caught_up` 或 `reset`（后端重启）时清空临时 `activity` 并触发整页重读。
 - **写请求防护头**：`api.ts` 中非 `GET` 的 JSON 请求必须带 `Content-Type: application/json`（无请求体时发 `{}`），仅 `uploadFile` 使用 `FormData`。
+- **上下文压缩分隔条（P-002）**：Session 消息里 `kind: "compaction"` 的消息由 `chat/process.ts` 的 `toTurns` 变成带 `compaction` 的独立 Turn，`MessageList` 渲染为可折叠的「已自动压缩早期上下文」分隔条（点开看摘要）；断点之上的原文照常显示、可往上翻。
 - **三领域状态分离**：`status.tsx` 主标签永远显示申请生命周期（`phase` / `prepState` / `outcome`），`RunChip` 仅在运行中/等待/失败/中断时挂载；`SubmitConfirm` 仅在用户于 Chrome 手动提交后确认记为 `applied`。
 
 ## 验证命令

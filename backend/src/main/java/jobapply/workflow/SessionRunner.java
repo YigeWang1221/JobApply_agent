@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import jobapply.config.OpenCodeSession;
 import jobapply.domain.AgentRun;
@@ -73,6 +74,7 @@ public final class SessionRunner implements AutoCloseable {
     private final Clock clock;
     private final BrowserSession browser;
     private final Supplier<ChatModel> mainModel;
+    private final IntSupplier contextWindow;
     private final WebSearch search;
     private final WebFetch fetch;
     private final JobThreadService applications;
@@ -97,6 +99,16 @@ public final class SessionRunner implements AutoCloseable {
     /** 事件日志和 {@code applications} 共用；申请线程的回报写进发起它的 Session（{@link #report}）。 */
     public SessionRunner(StorageLayout layout, Clock clock, BrowserSession browser, Supplier<ChatModel> mainModel,
                          WebSearch search, WebFetch fetch, JobThreadService applications) {
+        this(layout, clock, browser, mainModel, null, search, fetch, applications);
+    }
+
+    /**
+     * @param contextWindow 主模型的上下文窗口（P-002 上下文压缩，{@code models.yaml} 可覆盖）；为 null 时按模型名取默认值
+     */
+    public SessionRunner(StorageLayout layout, Clock clock, BrowserSession browser, Supplier<ChatModel> mainModel,
+                         IntSupplier contextWindow, WebSearch search, WebFetch fetch,
+                         JobThreadService applications) {
+        this.contextWindow = contextWindow;
         this.layout = layout;
         this.clock = clock;
         this.browser = browser;
@@ -395,8 +407,11 @@ public final class SessionRunner implements AutoCloseable {
             try {
                 List<AgentRun.Turn> history = sessions.readTurns(projectId, sessionId).stream()
                         .map(SessionRepository.TimedTurn::turn).toList();
-                BaseAgent agent = new BaseAgent(mainModel.get(), new AgentServices(layout, clock, browser, fetch,
-                        search, null, events::changed, applicationTools(), null, null, events::subrun));
+                AgentServices services = new AgentServices(layout, clock, browser, fetch, search, null,
+                        events::changed, applicationTools(), null, null, events::subrun);
+                ChatModel model = mainModel.get();
+                BaseAgent agent = contextWindow == null ? new BaseAgent(model, services)
+                        : new BaseAgent(model, services, contextWindow.getAsInt());
                 // 发往 OpenCode 的模型请求带这个 Session 的 id（C025-fix）
                 OpenCodeSession.run("jobapply-session-" + sessionId, () -> agent.session(projectId, sessionId, history,
                         new RunControl(() -> stopRequested(sessionId), () -> inbox.take(sessionId),

@@ -131,6 +131,9 @@ function TurnView({ turn, jobs, live, last, onRegenerate }: {
   last: boolean;
   onRegenerate?: () => void;
 }) {
+  if (turn.compaction) {
+    return <CompactionDivider summary={turn.compaction.summary} />;
+  }
   const sources = sourcesOf(turn);
   const lastSteps = turn.blocks.reduce((at, block, i) => block.kind === "steps" ? i : at, -1);
   return (
@@ -190,6 +193,27 @@ function TurnView({ turn, jobs, live, last, onRegenerate }: {
         </div>
       )}
     </>
+  );
+}
+
+// 上下文压缩断点（P-002）：上面是完整的原文，照常往上翻；点开看 Agent 从这里起带着的摘要
+function CompactionDivider({ summary }: { summary: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="compaction">
+      <button className="compaction-bar" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="compaction-rule" />
+        <span className="compaction-label">已自动压缩早期上下文</span>
+        <span className={`compaction-chevron${open ? " open" : ""}`}><Icon name="chevron" size={12} /></span>
+        <span className="compaction-rule" />
+      </button>
+      {open && (
+        <div className="compaction-body">
+          <div className="muted small">上面的对话原文都还在；从这里起 Agent 只带着这份摘要和之后的消息继续。</div>
+          <Markdown text={summary} />
+        </div>
+      )}
+    </div>
   );
 }
 

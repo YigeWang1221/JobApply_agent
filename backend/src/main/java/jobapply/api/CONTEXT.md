@@ -10,7 +10,7 @@
 | --- | --- |
 | `LocalRequestGuard.java` | `OncePerRequestFilter` 请求守卫：校验 `Origin` 白名单并限制写请求须为 JSON（上传除外） |
 | `ApiErrors.java` | `@RestControllerAdvice` 全局异常处理，统一映射为 `{"error": "<原因>"}` 与对应 HTTP 状态码 |
-| `Views.java` | 只读视图组装器，构建 `JobView`、`PortalCheckView`、`ProposalView`、`RoundView` 及折叠对话消息流 |
+| `Views.java` | 只读视图组装器，构建 `JobView`、`PortalCheckView`、`ProposalView`、`RoundView` 及折叠对话消息流（P-002：Session 消息在压缩断点处插一条 `kind: "compaction"`，`text` 为摘要） |
 | `ProjectController.java` | `/api/projects`、`/api/jobs`：Project 列表/创建/更新/软删除、全局 Job 列表、新建 Session（201） |
 | `SessionController.java` | `/api/sessions/{id}`：读写对话、发消息（202 后台跑）、附件上传/读取、重生成与停止 |
 | `ApplicationController.java` | `/api/jobs/{jobId}`：投递段启动/状态/回复（202）、附件、停止、填写报告与工作区清理 |

@@ -672,7 +672,8 @@ export type ChatMessage =
   | {
     role: "assistant"; text: string | null; tools: ToolStep[]; steps?: ProcessStep[] | null; at: string | null;
     // C006-fix-final-reply：report 申请线程回报（界面不显示，2026-11-07）；status 一次运行的结束说明；模型的消息没有
-    kind?: "report" | "status" | null;
+    // P-002：compaction 上下文压缩断点，text 是摘要；放在断点处，上面的原文照常显示
+    kind?: "report" | "status" | "compaction" | null;
   };
 
 // 一次 Subagent 运行（C030）：父运行用 delegate 交出去的一件事，或者查状态。messages 只有读单个时才带
