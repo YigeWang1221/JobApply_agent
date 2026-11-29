@@ -96,7 +96,6 @@ storage/                              # 整个目录被主仓库 .gitignore 忽�
 ├── uploads/                          # MCP 允许读取的上传暂存区（等字节副本）
 ├── model/RAG/                        # C022：本地 ONNX 嵌入模型（multilingual-e5-small），第一次用时下载
 ├── cache/                            # 可以随时删除：rag/（经验检索的向量索引，可重建）、lead-groups.json（候选池公司名 / 地点归并映射，可删除重建）、web/（抽取结果）、playwright-mcp/（MCP 输出目录，每次连接和关闭时清空）
-├── index.sqlite                      # （Phase 3 未来扩展）可重建的查询索引（FTS5 全文检索），删掉也能从文件重建
 └── exports/                          # 全局台账的 csv（各 Project 的 csv 在各自 tracker/ 下）
 ```
 
@@ -352,7 +351,6 @@ blocker: <阻塞原因>
 | 个人事实、Project 覆盖、偏好、Playbook、公司记忆、Job 记录、Session 摘要、轮次复盘、经验总结 | **Markdown + YAML frontmatter**（方式 2） | 这些是需要你确认、阅读、偶尔手改的内容；在 Obsidian 和编辑器里直接可读；AI 直接可读 |
 | 事件日志、对话原文、统一 Job Thread（`thread.jsonl`）、Subagent 记录（`subruns/*.json`） | **JSON / JSONL**（方式 3） | 只追加或结构化落盘，可追溯、可直接恢复重放 |
 | 跨工作台经验检索 | **本地 ONNX 向量索引**（`cache/rag/`） | 仅对轮次、复盘、填写报告建索引；不联网、删掉可重建 |
-| 可重建查询索引（`storage/index.sqlite`，含 FTS5） | **SQLite 索引（Phase 3 未来扩展）** | 当前按文件直读 + `cache/rag/` 即可满足；后续数据量大时再作为可重建加速层 |
 | 生成视图（台账、题库、`dashboard.md`） | Markdown + CSV | 给你、AI 和 Excel 看的，每次重新生成 |
 
 规则：
@@ -372,7 +370,6 @@ blocker: <阻塞原因>
 - **冻结快照**：Session 开始时把有效资料冻结成快照放进上下文；中途确认的新事实从下一轮生效。
 - **事实与流程分开**：事实写进 Memory，流程写进 Playbook skill；写陈述句，不写命令句。
 - **修补优先**：复盘出来的站点经验，优先修补已有的站点 skill，不新建，减少规则膨胀。
-- **历史检索（Phase 3 未来扩展）**：未来可通过 `index.sqlite` FTS5 支持更快的全量历史搜索。
 
 ## 经验检索（用户确认，2026-10-28，C022）
 

@@ -30,7 +30,7 @@ JobApply 在用户告知已提交后，在原工作台开启独立的后续对�
 
 ## 模型驱动的工具循环
 
-招聘网站的页面结构、控件和交接时机各不相同。JobApply 将下一步操作交给模型根据页面与工具结果决定，由 Java Harness 负责消息组装、工具执行、状态保存和任务调度。Spring AI 提供模型与工具协议，项目自己的 `AgentLoop` 控制每轮调用。
+招聘网站的页面结构、控件和交接时机各不相同。JobApply 将下一步操作交给模型根据页面与工具结果决定，由 Java Harness 负责消息组装、工具执行、状态保存和任务调度。Spring AI 提供模型与工具协议，项目自己的 `AgentLoopEngine` 与 `BaseAgent` 控制每轮调用。
 
 ```mermaid
 flowchart LR
@@ -43,11 +43,11 @@ flowchart LR
     tools --> handoff["ask_user / finish：保存并交回用户"]
 ```
 
-`AgentLoop` 每轮调用模型，依次执行返回的工具调用，再把结果送入下一轮。调研、申请和后续共用这个循环，分别由 `SessionLoop`、`HarnessLoop`、`FollowupLoop` 提供提示词、上下文和工具集。浏览器错误也作为工具结果返回，供模型调整操作。
+`AgentLoopEngine` 每轮调用模型，依次执行返回的工具调用，再把结果送入下一轮。调研、申请、后续及子任务共用这个循环，通过 `PluginChain` 和外置 `Mode`（`session`、`apply`、`followup` 以及 `web-research`、`reflect`、`portal-check`、`resume-match`、`interview-prep`）注入提示词、上下文、工具集与生命周期钩子，并由 `SubagentExecutor` 隔离深度受限的单向子任务。浏览器错误也作为工具结果返回，供模型调整操作。
 
 模型通过 `ask_user` 请求缺失信息，通过 `finish` 结束本次填写并生成报告。Harness 保存对话和工具结果，在用户回复后接着运行。用户在运行期间补充的要求先进入 `Inbox`，由循环在下一次模型调用前加入对话。
 
-实现：[AgentLoop](backend/src/main/java/jobapply/harness/runtime/AgentLoop.java)、[SessionLoop](backend/src/main/java/jobapply/harness/runtime/SessionLoop.java)、[HarnessLoop](backend/src/main/java/jobapply/harness/runtime/HarnessLoop.java)、[FollowupLoop](backend/src/main/java/jobapply/harness/runtime/FollowupLoop.java)。
+实现：[AgentLoopEngine](backend/src/main/java/jobapply/harness/runtime/AgentLoopEngine.java)、[PluginChain](backend/src/main/java/jobapply/harness/plugins/PluginChain.java)、[BaseAgent](backend/src/main/java/jobapply/agents/BaseAgent.java)、[Modes](backend/src/main/java/jobapply/agents/Modes.java)、[SubagentExecutor](backend/src/main/java/jobapply/agents/SubagentExecutor.java)。
 
 ### 申请状态连接计划、填写结果与报告
 
@@ -97,7 +97,7 @@ JobApply 将站点操作经验、公司记忆和通用教训分别保存。申�
 flowchart TB
     ui["React 工作区"] <-->|REST / SSE| api["Spring Boot"]
     api --> runners["调研、申请、后续任务"]
-    runners --> loop["共用 AgentLoop"]
+    runners --> loop["统一 BaseAgent / AgentLoopEngine"]
     loop <--> model["Spring AI · 模型协议"]
     loop --> tools["资料、Skills、岗位与复盘工具"]
     loop --> browser["Playwright MCP · 独立任务会话"]
@@ -112,7 +112,7 @@ flowchart TB
 
 JobApply 通过 CDP 连接用户正在使用的 Chrome，为各任务分配 MCP 会话和标签页。申请 Worker 池分别管理总并发数与同站点并发数，站点名额已满时可以推进其他站点的任务。保活会话维持共享浏览器连接，连续申请沿用同一份登录状态。
 
-实现：[ApplicationRunner](backend/src/main/java/jobapply/workflow/ApplicationRunner.java)、[BrowserSession](backend/src/main/java/jobapply/tools/BrowserSession.java)、[OwnerBrowser](backend/src/main/java/jobapply/tools/OwnerBrowser.java)。
+实现：[JobThreadService](backend/src/main/java/jobapply/workflow/JobThreadService.java)、[BrowserSession](backend/src/main/java/jobapply/tools/BrowserSession.java)、[OwnerBrowser](backend/src/main/java/jobapply/tools/OwnerBrowser.java)。
 
 ### 本地文件保存对话，事件流更新界面
 
@@ -135,25 +135,25 @@ JobApply 在浏览器操作层守住两条硬底线：一是通过 [SubmitGuard]
 
 **OpenMAIC：用户交接与事件续接。** JobApply 参考 OpenMAIC 课堂导演的 `cue_user` 机制，通过 `ask_user` 结束本次运行、请求补充信息，并在收到回复后续接对话。JobApply 还借鉴了 OpenMAIC 将运行与 SSE 读者分离、按序号补发事件的设计，采用本地文件保存状态、内存缓冲保存实时事件。
 
-出处：[导演循环](https://github.com/THU-MAIC/OpenMAIC/blob/dff201b49857918885cc5ebadb4a8af254b6ae9d/lib/chat/pi/director-loop.ts)；落地：[HarnessLoop](backend/src/main/java/jobapply/harness/runtime/HarnessLoop.java)、[RuntimeEvents](backend/src/main/java/jobapply/workflow/RuntimeEvents.java)。
+出处：[导演循环](https://github.com/THU-MAIC/OpenMAIC/blob/dff201b49857918885cc5ebadb4a8af254b6ae9d/lib/chat/pi/director-loop.ts)；落地：[AgentLoopEngine](backend/src/main/java/jobapply/harness/runtime/AgentLoopEngine.java)、[RuntimeEvents](backend/src/main/java/jobapply/workflow/RuntimeEvents.java)。
 
-**Deep Agents：共用循环与按需加载。** JobApply 参考 Deep Agents 通过 `create_agent` 组装不同 Agent 的方式，用同一个 `AgentLoop` 驱动不同任务，通过任务各自的 Loop 提供上下文和工具处理。JobApply 也借鉴了它的 Skills 按需加载、工具中断结果补齐和子任务回报机制。
+**Deep Agents：共用循环与按需加载。** JobApply 参考 Deep Agents 通过 `create_agent` 组装不同 Agent 的方式，用统一的 `BaseAgent` 与 `AgentLoopEngine` 配合 `PluginChain` 和外置 `Mode` 驱动不同任务。JobApply 也借鉴了它的 Skills 按需加载、工具中断结果补齐和子任务回报机制。
 
-出处：[Agent 组装](https://github.com/langchain-ai/deepagents/blob/3e7d5faa9d275beb3d54f11266aac3c60e3d50b9/libs/deepagents/deepagents/graph.py)、[工具结果补齐](https://github.com/langchain-ai/deepagents/blob/3e7d5faa9d275beb3d54f11266aac3c60e3d50b9/libs/deepagents/deepagents/middleware/patch_tool_calls.py)；落地：[AgentLoop](backend/src/main/java/jobapply/harness/runtime/AgentLoop.java)、[Conversation](backend/src/main/java/jobapply/harness/context/Conversation.java)、[ApplicationRunner](backend/src/main/java/jobapply/workflow/ApplicationRunner.java)。
+出处：[Agent 组装](https://github.com/langchain-ai/deepagents/blob/3e7d5faa9d275beb3d54f11266aac3c60e3d50b9/libs/deepagents/deepagents/graph.py)、[工具结果补齐](https://github.com/langchain-ai/deepagents/blob/3e7d5faa9d275beb3d54f11266aac3c60e3d50b9/libs/deepagents/deepagents/middleware/patch_tool_calls.py)；落地：[AgentLoopEngine](backend/src/main/java/jobapply/harness/runtime/AgentLoopEngine.java)、[Conversation](backend/src/main/java/jobapply/harness/context/Conversation.java)、[JobThreadService](backend/src/main/java/jobapply/workflow/JobThreadService.java)。
 
-**Hermes：记忆更新与运行时插话。** JobApply 参考 Hermes 的分节提示词组织 `ApplyAgent`，采用轻量循环驱动工具执行，并通过 `MemoryWriter` 实现 add / replace / remove 记忆更新和 Skill 段落替换。JobApply 还参考 Hermes 的 `_pending_steer` 与 OpenMAIC 的 `agent.steer`，通过收件箱在下一次模型调用前注入用户消息。
+**Hermes：记忆更新与运行时插话。** JobApply 参考 Hermes 的分节提示词组织外置 `Mode`（如 `apply.md`），采用轻量循环驱动工具执行，并通过 `MemoryWriter` 实现 add / replace / remove 记忆更新和 Skill 段落替换。JobApply 还参考 Hermes 的 `_pending_steer` 与 OpenMAIC 的 `agent.steer`，通过收件箱在下一次模型调用前注入用户消息。
 
-出处：[主循环与 steer](https://github.com/NousResearch/hermes-agent/blob/e5dad4ac57ad11d39fe18b1ac895c0e0ae5b6494/run_agent.py)、[Memory 工具](https://github.com/NousResearch/hermes-agent/blob/e5dad4ac57ad11d39fe18b1ac895c0e0ae5b6494/tools/memory_tool.py)；落地：[ApplyAgent](backend/src/main/java/jobapply/agents/ApplyAgent.java)、[Inbox](backend/src/main/java/jobapply/domain/Inbox.java)、[MemoryWriter](backend/src/main/java/jobapply/memory/MemoryWriter.java)。
+出处：[主循环与 steer](https://github.com/NousResearch/hermes-agent/blob/e5dad4ac57ad11d39fe18b1ac895c0e0ae5b6494/run_agent.py)、[Memory 工具](https://github.com/NousResearch/hermes-agent/blob/e5dad4ac57ad11d39fe18b1ac895c0e0ae5b6494/tools/memory_tool.py)；落地：[apply.md](backend/src/main/resources/modes/apply.md)、[Inbox](backend/src/main/java/jobapply/domain/Inbox.java)、[MemoryWriter](backend/src/main/java/jobapply/memory/MemoryWriter.java)。
 
 **[SillyTavern（酒馆）](https://github.com/SillyTavern/SillyTavern)：分层资料的设计启发。** 项目作者从对酒馆的研究中获得“上层概要、下层资料、引用按需展开”的思路，将它用于 JobApply 的资料组织：画像提供概要，事实与证据保留细节，来源记录指向原件。这是资料组织方式的借鉴，具体落地见 [ProfileResolver](backend/src/main/java/jobapply/memory/ProfileResolver.java) 与 [SourceInventory](backend/src/main/java/jobapply/memory/SourceInventory.java)。
 
-## 当前演进方向（C030 计划中）
+## 架构演进（v1.0.0 已落地）
 
-当前代码仍由 `SessionLoop`、`HarnessLoop`、`FollowupLoop` 分别组织各自的上下文与工具分发。下一步架构收束方案已整理在 [C030 统一 Base Agent 运行时与安全排毒](docs/dev-plans/archive/C030-unified-base-agent-and-detox.md)（索引见 [dev-tree.md](dev-tree.md)），目前处于 **Slice 0 清理阶段、Slice 1–6 待确认后实施**（尚未上线）：
+`v1.0.0` 已落地 C030 统一 Base Agent 运行时重构与 C031 Claude / Notion 风格界面美化（详见 [agent_runtime.md](docs/system-design/agent_runtime.md)、[C030 归档记录](docs/dev-plans/archive/C030-unified-base-agent-and-detox.md) 与 [dev-tree.md](dev-tree.md)）：
 
-- 计划将三套循环收拢为单一 Base Agent 运行时，配合插件拦截链、外置 Mode 与统一工具注册表；
-- 计划统一 Job 跨阶段运行线程，并引入深度受限的单向 Subagent 机制以隔离调研、投递复盘与官网状态巡检等任务；
-- 计划同步精简状态模型与侧栏信息架构，同时保持既有 `storage/` 数据向后兼容以及硬提交守卫、`{KEY}` 脱敏两条底线不变。
+- 将原有的多套循环收敛为单一 `AgentLoopEngine` + `BaseAgent` + `PluginChain` + `ToolRegistry`，并支持 `storage/modes/` 外置 `Mode` 覆盖与热加载；
+- 统一 `JobThreadService` / `JobThreadStore` 管理 Job 跨阶段运行线程，并引入深度受限的单向 `SubagentExecutor` 隔离调研、投递复盘与官网状态巡检等任务；
+- 同步精简状态模型与侧栏信息架构，同时保持既有 `storage/` 数据向后兼容以及硬提交守卫、`{KEY}` 脱敏两条底线不变。
 
 ## 本地运行
 

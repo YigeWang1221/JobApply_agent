@@ -51,14 +51,13 @@ Spring AI ChatModel          Playwright MCP / Web Search / Local Memory & Ledger
 | 应用框架 | Spring Boot 4.1.1 | 已确认 |
 | 模型 / 消息 / 工具 | Spring AI 2.0.1（`spring-ai-openai`、`spring-ai-anthropic`，运行时动态创建） | 已确认 |
 | 浏览器自动化 | `@playwright/mcp`（0.0.83，远程调试模式连接本机 Chrome） | 已确认 |
-| 存储与检索 | Markdown + YAML frontmatter + JSONL + 本地 ONNX RAG（`cache/rag/`）；SQLite FTS5 为 Phase 3 未来扩展 | 已确认 |
+| 存储与检索 | Markdown + YAML frontmatter + JSONL + 本地 ONNX RAG（`cache/rag/`） | 已确认 |
 | 前端与推送 | React + Vite + TypeScript + SSE（`/api/events`） | 已确认 |
 | Agent 运行时 | 自研单 Base Agent + Plugin / Skill / Mode + Depth=2/3 Subagent 树（不用图引擎） | 已确认（2026-10-23 确立循环，2026-11-25 对齐 C030） |
 
 ## 暂不纳入 / 后续演进
 
 - 岗位数据来源的平台覆盖扩展（按实际投递站点持续补充）
-- Phase 3 未来扩展：SQLite + FTS5 全文查询索引
 - 部署只做本机自用的 macOS App（用户确认，2026-10-27，见 [C017](../dev-plans/archive/C017-macos-app.md)），不做分发、签名公证、自动更新
 
 ## 不做

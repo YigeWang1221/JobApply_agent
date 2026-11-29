@@ -27,8 +27,8 @@
 - 不削弱硬提交守卫（`SubmitGuard` / `SubmitWords` 硬边界与回车/空格提交拦截）与 C 级 `{KEY}` 占位符 / `SnapshotRedactor` / `FieldClassGuard` 底线；
 - 不主动新增安全校验或防御性负向测试；
 - 以下能力列为后续演进，**不在 C030 Phase 1 内强塞**：
-  - **Phase 2**：用量面板（Token/成本分项展示）、上下文自动压缩（compact）、外部 Skill 导入 UI 与脚本执行、模型流式输出（`delta`）、按 Mode 的模型分层路由；
-  - **Phase 3**：SQLite FTS5 替代本地 ONNX 嵌入 RAG、薄层 Node Playwright Bridge 精简浏览器调用层。
+  - **后续计划（已于 2026-11-28 合并建为 [`P-002`](../P-002-RuntimeUxPhase2.md)）**：Settings 用量与缓存命中率面板（不计价）、模型流式输出（`delta`）、Session 上下文自动压缩（80% 触发）、外部 Skill 导入与脚本隔离执行（两步走）。
+  - **备注**：原草案中的「按 Mode 模型路由」与「Phase 3 SQLite FTS5 替换 ONNX RAG」已由用户确认取消，不再列入计划。
 
 ---
 
