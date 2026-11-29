@@ -74,12 +74,12 @@ ContextDoc: [harness](backend/src/main/java/jobapply/harness/CONTEXT.md) | [conf
   Verify: mvn -B test（ApplicationState*/CompactionPluginTest/SkillLibraryTest/UsagePluginTest/UsageStatsTest/SkillScriptRunnerTest/RuntimeEventsTest）与 npm run build 全部通过。
 
 ## P-003 借 Mode / Plugin / Skill 架构清理补丁式代码
-Design: [architecture](docs/system-design/architecture.md) | [agent_runtime](docs/system-design/agent_runtime.md) | [memory](docs/system-design/memory.md) | [ui](docs/system-design/ui.md) | [P-003-PluginSkillRefactor](docs/dev-plans/P-003-PluginSkillRefactor.md)
+Design: [architecture](docs/system-design/architecture.md) | [agent_runtime](docs/system-design/agent_runtime.md) | [memory](docs/system-design/memory.md) | [ui](docs/system-design/ui.md) | [P-003-PluginSkillRefactor](docs/dev-plans/P-003-PluginSkillRefactor.md) | Handoff: [P-003-handoff](docs/dev-plans/P-003-handoff.md)
 ContextDoc: [harness](backend/src/main/java/jobapply/harness/CONTEXT.md) | [workflow](backend/src/main/java/jobapply/workflow/CONTEXT.md) | [tools](backend/src/main/java/jobapply/tools/CONTEXT.md) | [persistence](backend/src/main/java/jobapply/persistence/CONTEXT.md) | [api](backend/src/main/java/jobapply/api/CONTEXT.md) | [frontend](frontend/src/CONTEXT.md)
 
 ### 1. Agent 装配与插件收口（A，先做）
 
-- [ ] **统一 AgentLauncher 与 Mode 承接业务文本** <!-- id: P003-T01 -->
+- [x] **统一 AgentLauncher 与 Mode 承接业务文本** <!-- id: P003-T01 -->
   Context: 用 AgentLauncher 替换 JobThreadService/SessionRunner/OpenCodeSession 的手写装配；NEEDS_JOB 改 Mode frontmatter needs-job，删 Modes.forJob；开场白、portal-check 任务文本、CompactionPlugin 摘要提示词移进 Mode；deferred() 改用 run 上 resumeFirst 结构化标志。
   Code: docs/dev-plans/P-003-PluginSkillRefactor.md, backend/src/main/java/jobapply/harness/CONTEXT.md, backend/src/main/java/jobapply/workflow/CONTEXT.md
   Verify: mvn -B clean verify 通过；各入口只经 AgentLauncher 装配，Java 中不再有业务开场白/摘要提示词文本。
@@ -103,7 +103,7 @@ ContextDoc: [harness](backend/src/main/java/jobapply/harness/CONTEXT.md) | [work
 
 ### 3. 运行态与调度收敛 + 批量查状态闭环（C，依赖 A）
 
-- [ ] **JobThreadService 单份运行态对象与 bug 修复** <!-- id: P003-T05 -->
+- [x] **JobThreadService 单份运行态对象与 bug 修复** <!-- id: P003-T05 -->
   Context: 7 个并发容器收成单份运行态对象，三份收尾清理合一；修 discard() 未清 running 与 workFollowup 入口漏检 discarded；SessionRunner、StatusCheckBatch 走同一 launcher。
   Code: docs/dev-plans/P-003-PluginSkillRefactor.md, backend/src/main/java/jobapply/workflow/CONTEXT.md
   Verify: mvn -B clean verify 通过；丢弃运行中岗位后不再残留 running，丢弃后 followup 不再启动。

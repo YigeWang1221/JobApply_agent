@@ -3,7 +3,7 @@
 - 对应设计：[architecture.md](../system-design/architecture.md)、[agent_runtime.md](../system-design/agent_runtime.md)、[memory.md](../system-design/memory.md)、[ui.md](../system-design/ui.md)
 - 来源：[P-002-RuntimeUxPhase2.md](P-002-RuntimeUxPhase2.md)「后续大块治理待办」第 1–5 项 + 本轮调研
 - 涉及模块：[harness](../../backend/src/main/java/jobapply/harness/CONTEXT.md)、[workflow](../../backend/src/main/java/jobapply/workflow/CONTEXT.md)、[tools](../../backend/src/main/java/jobapply/tools/CONTEXT.md)、[persistence](../../backend/src/main/java/jobapply/persistence/CONTEXT.md)、[api](../../backend/src/main/java/jobapply/api/CONTEXT.md)、[frontend](../../frontend/src/CONTEXT.md)
-- 状态：计划已写，待施工（行号基于 HEAD `4654ab9`，施工时以实际代码为准）
+- 状态：已施工合并进 `P003`，待用户真实试用（见 [P-003-handoff.md](P-003-handoff.md)）
 
 ---
 
