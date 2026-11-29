@@ -1,6 +1,7 @@
 package jobapply.config;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -48,10 +49,34 @@ public final class ModelPresets {
                     "不需要 Key，数据不出本机；LM Studio 的默认地址是 http://localhost:1234/v1"),
             new Preset(CUSTOM, "自定义", null, null, true, "公司内网网关、自建代理等；两种接口格式任选"));
 
+    /** 认不出的模型按这个上下文窗口算（P-002 上下文压缩；宁小勿大，小了只是早一点压缩）。 */
+    public static final int DEFAULT_CONTEXT_WINDOW = 128_000;
+
     private ModelPresets() {
     }
 
     public static Optional<Preset> find(String id) {
         return ALL.stream().filter(preset -> preset.id().equals(id)).findFirst();
+    }
+
+    /**
+     * 模型的默认上下文窗口（token），按模型名的系列粗略取保守值；用户可以在 {@code models.yaml} 的
+     * {@code assignments.<用途>.context_window} 覆盖（{@code ModelRegistry#contextWindow}）。
+     */
+    public static int contextWindow(String model) {
+        String name = model == null ? "" : model.toLowerCase(Locale.ROOT);
+        if (name.contains("claude")) {
+            return 200_000;
+        }
+        if (name.contains("gemini") || name.contains("gpt-4.1")) {
+            return 1_000_000;
+        }
+        if (name.contains("gpt-5")) {
+            return 400_000;
+        }
+        if (name.startsWith("o1") || name.startsWith("o3") || name.startsWith("o4")) {
+            return 200_000;
+        }
+        return DEFAULT_CONTEXT_WINDOW;
     }
 }

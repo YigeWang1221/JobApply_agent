@@ -118,7 +118,7 @@
   - `tools`（按当前 Mode 暴露允许的工具集）
   - `context`（构建与裁剪发送给模型的消息视图）
   - `response`（处理模型输出与状态更新）
-  - `compaction`（上下文压缩钩子）
+  - `compaction`（上下文压缩钩子）：P-002 落地为 `CompactionPlugin`（挂在 `context`，排在 Mode `plugins:` 最后）+ `overflow(error)` 钩子——估算达到窗口 80% 时写摘要锚点、只发「锚点 + 最近原文」；服务商报上下文超长时 `AgentLoopEngine` 让插件强制压缩后重试一次。窗口取 `models.yaml` 的 `assignments.main.context_window`，没写时按模型名取默认值（`ModelPresets.contextWindow`）。断点存 `sessions/<id>/compactions.jsonl`，`transcript.jsonl` 原文不改
   - `toolBefore` / `toolAfter`（工具执行前后的策略拦截、占位符替换、日志与遮值）
   - `on`（监听生命周期与摩擦事件）
 - **6 个 Capability Plugins**：

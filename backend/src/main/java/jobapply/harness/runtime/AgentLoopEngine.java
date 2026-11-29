@@ -154,15 +154,31 @@ public final class AgentLoopEngine implements Loop {
         return finish(new LoopEnd.Summarized(text, ModelCaller.thinking(response)));
     }
 
-    /** 调主模型（{@link ModelCaller}：暂时出错时等一会儿再试）。 */
+    /**
+     * 调主模型（{@link ModelCaller}：暂时出错时等一会儿再试）。服务商报上下文超长、插件（{@code CompactionPlugin}）
+     * 答应缩小上下文时，重新拼消息再调一次（P-002）。
+     */
     private ChatResponse call() {
         control.observer().thinking();
-        ContextView view = new ContextView(system, turns);
-        plugins.context(view);
-        ChatResponse response = ModelCaller.call(model,
-                new Prompt(view.messages(), ModelFactory.withTools(model, callbacks)), control.stop());
+        ChatResponse response;
+        try {
+            response = send();
+        } catch (RuntimeException e) {
+            if (!plugins.overflow(e)) {
+                throw e;
+            }
+            response = send();
+        }
         plugins.response(response);
         return response;
+    }
+
+    /** 拼消息（插件的 {@code context}）并调一次模型。 */
+    private ChatResponse send() {
+        ContextView view = new ContextView(system, turns);
+        plugins.context(view);
+        return ModelCaller.call(model, new Prompt(view.messages(), ModelFactory.withTools(model, callbacks)),
+                control.stop());
     }
 
     private LoopEnd finish(LoopEnd end) {
