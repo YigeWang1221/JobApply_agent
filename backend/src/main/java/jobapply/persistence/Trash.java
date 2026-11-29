@@ -115,6 +115,27 @@ public final class Trash {
         }
     }
 
+    /**
+     * 挪走一个 skill 的目录（P-002 Skill 管理）：{@code playbook/skills/.../<name>/} 挪进 {@code <时间>-skill-<name>/}，
+     * 照原来相对 storage 的路径摆放。预置 skill 删掉后，下次启动会被 {@link PlaybookSeeder} 补回来（说明里写明）。
+     */
+    public Path moveSkill(String name, Path directory) {
+        synchronized (StorageLock.WRITES) {
+            Path source = directory.toAbsolutePath().normalize();
+            if (!source.startsWith(layout.playbookSkills().toAbsolutePath().normalize()) || !Files.isDirectory(source)) {
+                throw new IllegalArgumentException("不是 skill 目录：" + directory);
+            }
+            Path entry = newEntry("skill", name);
+            move(source, entry);
+            String path = layout.relative(source);
+            AtomicFiles.write(entry.resolve("RESTORE.md"), "# 回收站 · skill " + name + "\n\n"
+                    + "skill 目录原来在 `" + path + "`，照原样摆在本目录里。\n\n"
+                    + "恢复：把本目录里的 `playbook/` 下的目录挪回 storage 下同样的位置，下次运行就能用了。"
+                    + "预置 skill 删掉后下次启动会自动补回。不要了就直接删掉本目录。\n");
+            return entry;
+        }
+    }
+
     private Path newEntry(String kind, String id) {
         String name = LocalDateTime.now(clock).format(STAMP) + "-" + kind + "-" + id;
         Path entry = layout.trashDir().resolve(name);

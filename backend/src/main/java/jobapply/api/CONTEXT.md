@@ -26,6 +26,7 @@
 | `ModelSettingsController.java`、`PersonalSettingsController.java` | `/api/settings/models`（提供方/Key/测试/用途/ChatGPT SIWC 登录）、`/api/settings/personal`（C 级敏感信息） |
 | `WorkerSettingsController.java`、`CheckSettingsController.java`、`ToolCallSettingsController.java` | 申请并发数、查状态间隔天数（全局与 Project 覆盖）、工具调用上限设置 |
 | `UsageController.java` | `GET /api/usage?range=all|30d|7d` 设置页「用量」聚合（总览 KPI、按日、按模型；只有 Token 与缓存命中率，不计价；range 不合法 400） |
+| `SkillController.java` | `/api/skills`（P-002）：列出 skill、`POST /import`（本机目录）与 `POST /import/zip`（multipart）导入、`PATCH /{name}` 启停、`DELETE /{name}` 软删进回收站 |
 | `AppStorageController.java`、`RagController.java`、`package-info.java` | `/api/app/storage` 数据目录检查与迁移配置、`/api/rag` 本地嵌入模型状态与下载触发、包说明 |
 
 ## 核心对外接口 / 入口
@@ -36,7 +37,7 @@
 
 ## 关键不变量与注意事项
 
-- **本地请求守卫（`LocalRequestGuard`）**：带 `Origin` 头时仅放行 `ApiProperties.allowedOrigins()`（无 `Origin` 如 `curl` 直接放行），否则返回 `403`；除 `GET/HEAD/OPTIONS` 外写请求必须为 `application/json`，仅 `POST /api/assets` 与 `/api/jobs/*/application|followup/attachments`、`/api/sessions/*/attachments` 允许 `multipart/form-data`，否则返回 `415`。
+- **本地请求守卫（`LocalRequestGuard`）**：带 `Origin` 头时仅放行 `ApiProperties.allowedOrigins()`（无 `Origin` 如 `curl` 直接放行），否则返回 `403`；除 `GET/HEAD/OPTIONS` 外写请求必须为 `application/json`，仅 `POST /api/assets` 与 `/api/jobs/*/application|followup/attachments`、`/api/sessions/*/attachments`、`/api/skills/import/zip` 允许 `multipart/form-data`，否则返回 `415`。
 - **绝不泄漏密钥与 C 级真值**：`ModelSettingsController` 仅返回 `keySet` 与末四位；`PersonalSettingsController` 仅返回键的「已设置/未设置」状态；`ApiErrors` 对未捕获或业务异常统一返回 `{"error": ...}` 且不泄露密钥。
 - **并发与生命周期冲突**：线程运行中或浏览器被占用时相关启动/切换请求返回 `409 Conflict`；`AppStorageController.save` 仅写入 `app.yaml` 并要求重启生效，不热切换也不搬迁旧数据。
 

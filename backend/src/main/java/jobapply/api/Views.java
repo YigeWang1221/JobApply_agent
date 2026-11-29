@@ -569,6 +569,7 @@ final class Views {
             case "read_resume" -> args.get("file") != null ? "文件 " + args.get("file") : string(args.get("key"));
             case "choose_resume" -> join(string(args.get("job")), string(args.get("asset")), string(args.get("attachment")));
             case "read_skill" -> string(args.get("name"));
+            case "run_skill_script" -> join(string(args.get("skill")), string(args.get("script")));
             case "ask_user" -> "交给用户";
             case "update_plan" -> "更新计划";
             case "update_state" -> args.get("stage") instanceof String stage && !stage.isBlank() ? "更新申请状态：" + stage.strip()

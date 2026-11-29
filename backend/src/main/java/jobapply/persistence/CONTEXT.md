@@ -10,14 +10,14 @@
 | --- | --- |
 | `StorageLayout.java` | `storage/` 所有路径的唯一来源，按 `Ids` 等规则校验 ID 后解析子路径 |
 | `StorageInitializer.java` | 幂等创建 `base/originals`、`projects`、`exports`、初始 `facts.md`/`conflicts.md` 及全局台账 |
-| `PlaybookSeeder.java` | 将 classpath `playbook/skills/` 的 `BUNDLED` 预置 skill 复制到 `playbook/skills/`（按 frontmatter `version` 增量更新） |
+| `PlaybookSeeder.java` | 将 classpath `playbook/skills/` 的 `BUNDLED` 预置 skill 复制到 `playbook/skills/`（按 frontmatter `version` 增量更新）；`isBundled(path)` 判断是否预置 |
 | `AtomicFiles.java`、`StorageLock.java`、`StorageWrites.java` | 同目录临时文件原子替换、`StorageLock.WRITES` 进程级可重入写锁、进程级写入监听通知 `StorageWrites.listen` |
 | `FrontmatterFile.java`、`MarkdownTable.java`、`BilingualSections.java`、`CsvWriter.java`、`IdSequence.java` | YAML frontmatter + 正文往返、Markdown 表格读写、中英双语小节解析、UTF-8 BOM CSV 导出、连续序号生成 |
 | `ProjectRepository.java`、`JobRepository.java`、`SessionRepository.java` | `project.md`、`job.md`、`session.md` 与 `transcript.jsonl` 读写 |
 | `JobLedger.java`、`EventLog.java`、`TrackerWriter.java`、`LedgerFile.java` | Job 写操作唯一入口（校验→状态机→`job.md`→`events.jsonl`→`session.md`→台账）、`tracker/*.md|csv` 与 `jobs-index.md` 生成、`base/ledger.md` 论断台账 |
 | `JobAnswers.java`、`JobMaterials.java`、`FillReportWriter.java`、`RunLog.java` | `job.md`「本次答案」追加与 `materials` 选件、`fill-report.md` 草稿/定稿、`run-log.jsonl` 过程日志 |
 | `JobThreadStore.java`、`SubRunStore.java`、`ImportRunStore.java` | Job 线程两段存储（`runs/<job-id>.json` 与 `followup/`）、`subruns/<subId>.json`、`base/import-runs/<id>.json` |
-| `SessionPages.java`、`AttachmentStore.java`、`UploadArea.java`、`Trash.java` | 会话网页快照缓存、`attachments/` 附件存储、`uploads/<job-id>/` 原件 SHA-256 校验暂存、`.trash/` 软删除与 `RESTORE.md` |
+| `SessionPages.java`、`AttachmentStore.java`、`UploadArea.java`、`Trash.java` | 会话网页快照缓存、`attachments/` 附件存储、`uploads/<job-id>/` 原件 SHA-256 校验暂存、`.trash/` 软删除与 `RESTORE.md`（含 `moveSkill`，P-002） |
 | `FactsFile.java`、`ConflictsFile.java`、`EvidenceCardFile.java`、`ProjectCardFile.java`、`ProfileSummaryFile.java`、`GlossaryFile.java` | `base/` 事实条目（强制 C 级占位符）、冲突记录、证据卡、项目卡、画像摘要与中英术语表 |
 | `AssetRegistry.java`、`SourceRegistry.java`、`SiteRegistry.java`、`SiteNotes.java`、`MemoryNotes.java`、`RoundReviews.java`、`ReviewWriter.java` | 原件/来源/站点登录登记、站点与公司/经验笔记（4000 字上限）、轮次复盘及跨 Project 题库与公司汇总 |
 | `EnvFile.java`、`PersonalEnv.java`、`ChatGptTokenStore.java` | 600 权限 `.env`、`personal.env`（C 级真值）与 `chatgpt-auth.json`/`chatgpt-client.json` |

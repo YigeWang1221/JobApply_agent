@@ -1,7 +1,7 @@
 ---
 name: apply
 description: 申请工作台的投递段：排简历、在用户的 Chrome 里填表，停在最终提交前
-tools: [browser-fill, apply-control, workbench-fill, delegate]
+tools: [browser-fill, apply-control, workbench-fill, delegate, skill-scripts]
 subagents: [resume-match, reflect]
 plugins: [application-state, job-page, page-elision, loop-reminder]
 drop-reply-when-stopped: true

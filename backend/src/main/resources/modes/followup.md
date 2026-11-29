@@ -1,7 +1,7 @@
 ---
 name: followup
 description: 申请工作台的后续段：投递之后的笔试、面试、复盘、记状态
-tools: [followup, workbench-followup, delegate]
+tools: [followup, workbench-followup, delegate, skill-scripts]
 subagents: [portal-check, interview-prep]
 plugins: [followup-context, page-elision, conversation-ending]
 drop-reply-when-stopped: false

@@ -164,6 +164,7 @@ const OTHER: Record<string, [IconName, string]> = {
   mark_submitted: ["lead", "记为已投递"],
   record_status: ["lead", "记下投递进展"],
   read_skill: ["skill", "读 skill"],
+  run_skill_script: ["skill", "运行 skill 脚本"],
   delegate: ["tool", "交给子任务"],
   ask_user: ["ask", "问你"],
   update_plan: ["tool", "更新计划"],
