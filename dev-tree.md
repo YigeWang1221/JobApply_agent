@@ -72,3 +72,69 @@ ContextDoc: [harness](backend/src/main/java/jobapply/harness/CONTEXT.md) | [conf
   Context: P-002-fix：投递工作台（apply）基于 Plan+现状+用户对话的上下文压缩（含三协议缓存 token 及 workFollowup/portalCheck 统一 contextWindow）、FillEvent 结构化 options/needDay 透传、SkillLibrary 符号链接与 Windows zip 边界、#/settings/usage 侧栏高亮与 .usage-page 冲突修复、用量热力图 P95 峰值单独着色、JobPage Files offered 同步；另已把全项目体检大块治理待办记入 P-002-RuntimeUxPhase2.md。
   Code: backend/src/main/java/jobapply/harness/plugins/CompactionPlugin.java, backend/src/main/java/jobapply/harness/plugins/ApplicationStatePlugin.java, backend/src/main/java/jobapply/tools/BrowserException.java, backend/src/main/java/jobapply/tools/FillEvent.java, backend/src/main/java/jobapply/workflow/JobThreadService.java, backend/src/main/java/jobapply/harness/context/SkillLibrary.java, frontend/src/App.tsx, frontend/src/pages/UsageSettings.tsx, frontend/src/pages/JobPage.tsx, frontend/src/styles.css
   Verify: mvn -B test（ApplicationState*/CompactionPluginTest/SkillLibraryTest/UsagePluginTest/UsageStatsTest/SkillScriptRunnerTest/RuntimeEventsTest）与 npm run build 全部通过。
+
+## P-003 借 Mode / Plugin / Skill 架构清理补丁式代码
+Design: [architecture](docs/system-design/architecture.md) | [agent_runtime](docs/system-design/agent_runtime.md) | [memory](docs/system-design/memory.md) | [ui](docs/system-design/ui.md) | [P-003-PluginSkillRefactor](docs/dev-plans/P-003-PluginSkillRefactor.md)
+ContextDoc: [harness](backend/src/main/java/jobapply/harness/CONTEXT.md) | [workflow](backend/src/main/java/jobapply/workflow/CONTEXT.md) | [tools](backend/src/main/java/jobapply/tools/CONTEXT.md) | [persistence](backend/src/main/java/jobapply/persistence/CONTEXT.md) | [api](backend/src/main/java/jobapply/api/CONTEXT.md) | [frontend](frontend/src/CONTEXT.md)
+
+### 1. Agent 装配与插件收口（A，先做）
+
+- [ ] **统一 AgentLauncher 与 Mode 承接业务文本** <!-- id: P003-T01 -->
+  Context: 用 AgentLauncher 替换 JobThreadService/SessionRunner/OpenCodeSession 的手写装配；NEEDS_JOB 改 Mode frontmatter needs-job，删 Modes.forJob；开场白、portal-check 任务文本、CompactionPlugin 摘要提示词移进 Mode；deferred() 改用 run 上 resumeFirst 结构化标志。
+  Code: docs/dev-plans/P-003-PluginSkillRefactor.md, backend/src/main/java/jobapply/harness/CONTEXT.md, backend/src/main/java/jobapply/workflow/CONTEXT.md
+  Verify: mvn -B clean verify 通过；各入口只经 AgentLauncher 装配，Java 中不再有业务开场白/摘要提示词文本。
+
+- [ ] **ending 插件合一与运行时杂项收口** <!-- id: P003-T02 -->
+  Context: LimitNotePlugin、ConversationEndingPlugin、ApplicationStatePlugin 结束逻辑与两份 STOPPED 常量合成一个 ending 插件；重复读用量并入 UsagePlugin；PlaybookSeeder.seed() 改为启动一次；「申请 Agent/对话 Agent」旧称清理。
+  Code: docs/dev-plans/P-003-PluginSkillRefactor.md, backend/src/main/java/jobapply/harness/CONTEXT.md
+  Verify: mvn -B clean verify 通过；真实投递与 Session 结束提示正常。
+
+### 2. 控件工具瘦身 + 按特征的 Skill（B）
+
+- [ ] **PageScripts 拆 JS 资源与结构化回读** <!-- id: P003-T03 -->
+  Context: PageScripts 内嵌 JS 拆成 resources/browser/*.js，月份解析合一、返回结构化 JSON；删 readBackMatched，verified 结构化交 ApplicationStatePlugin；PlaywrightMcpClient 中文业务提示移进 components skill；web_fetch 描述中 ATS API 地址移进 broad-search skill。
+  Code: docs/dev-plans/P-003-PluginSkillRefactor.md, backend/src/main/java/jobapply/tools/CONTEXT.md
+  Verify: mvn -B clean verify 通过；常见下拉/日期快捷工具真实页面仍可用。
+
+- [ ] **按页面特征补/改 Skill** <!-- id: P003-T04 -->
+  Context: 依真实运行数据补/改特征 skill（自绘下拉/combobox、滚轮日期、只读级联、可重复条目、上传简历后逐项回读、多步向导与确认框、登录验证码交接、投递额度、链接去重、SPA 加载等待），沉淀 lessons.md 填写偏好；站点 playbook 不再扩充。
+  Code: docs/dev-plans/P-003-PluginSkillRefactor.md, backend/src/main/java/jobapply/harness/CONTEXT.md
+  Verify: SkillCatalog 列出新 skill；storage/eval/cases K01–K26 题卡与真实投递复跑不劣于改前。
+
+### 3. 运行态与调度收敛 + 批量查状态闭环（C，依赖 A）
+
+- [ ] **JobThreadService 单份运行态对象与 bug 修复** <!-- id: P003-T05 -->
+  Context: 7 个并发容器收成单份运行态对象，三份收尾清理合一；修 discard() 未清 running 与 workFollowup 入口漏检 discarded；SessionRunner、StatusCheckBatch 走同一 launcher。
+  Code: docs/dev-plans/P-003-PluginSkillRefactor.md, backend/src/main/java/jobapply/workflow/CONTEXT.md
+  Verify: mvn -B clean verify 通过；丢弃运行中岗位后不再残留 running，丢弃后 followup 不再启动。
+
+- [ ] **statusChecks SSE 与需登录岗位闭环** <!-- id: P003-T06 -->
+  Context: RuntimeEvents 增 statusChecks 事件，CheckBar.tsx 去掉轮询与定时器；需登录/查不了的岗位保留 Tab 入口，登录后可重查；SubRuns.tsx 轮询改事件驱动（可选）。
+  Code: docs/dev-plans/P-003-PluginSkillRefactor.md, backend/src/main/java/jobapply/workflow/CONTEXT.md, frontend/src/CONTEXT.md
+  Verify: mvn -B clean verify 与 npm run build 通过；真实批量查状态无轮询请求，需登录岗位可点开登录后重查。
+
+### 4. 存储去双轨与 Job.extra 强类型（D）
+
+- [ ] **Views 单轨、Turn.kind 与一次性迁移** <!-- id: P003-T07 -->
+  Context: Views 只出 steps 删 tools 双轨（含前端回退与 ToolStep）；Turn 加 kind 替代中文前缀解码；一次性迁移旧 plan/NOTE 前缀/无状态结果后删兜底分支，确认无 LOGIN_OVERRIDE 后删 recordLoginOverride。
+  Code: docs/dev-plans/P-003-PluginSkillRefactor.md, backend/src/main/java/jobapply/api/CONTEXT.md, backend/src/main/java/jobapply/persistence/CONTEXT.md, frontend/src/CONTEXT.md
+  Verify: 迁移跑完后 mvn -B clean verify 与 npm run build 通过；存量岗位在界面正常显示。
+
+- [ ] **Job.extra 强类型、JobLedger 拆分与 Tracker 减负** <!-- id: P003-T08 -->
+  Context: Job.extra 核心键强类型化（手工键保留）；TrackerWriter 删 score/eligibility/next_action/blocker 四列；tracker/标签生成出锁去抖异步；JobLedger 按方法簇拆分；FillReportWriter 另存结构化 JSON；前端删未读字段；architecture.md 改成两个 workspace 实际存储。
+  Code: docs/dev-plans/P-003-PluginSkillRefactor.md, docs/system-design/architecture.md, backend/src/main/java/jobapply/persistence/CONTEXT.md
+  Verify: mvn -B clean verify 通过；job.md 无四列，tracker 与界面数据一致。
+
+### 5. 前端拆分（E）
+
+- [ ] **JobPage 子组件拆分与 styles.css 按域拆分** <!-- id: P003-T09 -->
+  Context: JobPage.tsx 13 个子组件搬到 pages/job/ 不改逻辑；styles.css 按域拆分，删死类、清侧栏 4 处 !important（保留 body.resizing）、合并重复选择器。
+  Code: docs/dev-plans/P-003-PluginSkillRefactor.md, frontend/src/CONTEXT.md
+  Verify: npm run build 通过；页面外观与交互不变。
+
+### 6. 总验收
+
+- [ ] **P-003 总门禁与真实投递跑通** <!-- id: P003-T10 -->
+  Context: A–E 完成后跑总门禁，并由用户在本机 Chrome 真实投递从打开页面走到提交前。
+  Code: docs/dev-plans/P-003-PluginSkillRefactor.md
+  Verify: backend JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home mvn -B clean verify 与 frontend npm run build 退出码 0；真实投递跑通。
