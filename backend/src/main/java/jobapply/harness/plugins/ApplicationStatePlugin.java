@@ -25,7 +25,6 @@ import jobapply.persistence.FillReportWriter;
 import jobapply.persistence.FrontmatterFile;
 import jobapply.persistence.JobThreadStore;
 import jobapply.persistence.MemoryNotes;
-import jobapply.tools.PlaywrightMcpClient;
 import jobapply.persistence.RunLog;
 import jobapply.persistence.SiteNotes;
 import jobapply.persistence.StorageLayout;
@@ -151,7 +150,7 @@ public final class ApplicationStatePlugin implements Plugin {
             switch (event) {
                 case FillEvent.Filled filled -> {
                     if (!filled.call().fields().isEmpty()) {
-                        recordFields(filled.call(), filled.before(), filled.after(), filled.notice());
+                        recordFields(filled.call(), filled.before(), filled.after(), filled.readBack());
                         draft = true;
                     }
                     if (!filled.call().fileNumbers().isEmpty()) {
@@ -189,14 +188,13 @@ public final class ApplicationStatePlugin implements Plugin {
      * 填写成功：每个字段记进申请状态（C019）——值、来源、控件、状态和报告那一行。新快照里输入框的文字和填的值一样、
      * 选下拉 / 设日期读回对得上时记成「已核对」，否则「已填」。
      */
-    private void recordFields(BrowserTools.Call call, PageSnapshot before, PageSnapshot after, String notice) {
+    private void recordFields(BrowserTools.Call call, PageSnapshot before, PageSnapshot after, boolean readBack) {
         List<String> values = BrowserFillTools.values(call);
         List<String> widgets = widgets(call);
         SnapshotIndex index = SnapshotIndex.of(before);
         // 页面原值只从遮掉 C 级值以后的快照里取
         SnapshotIndex shown = SnapshotIndex.of(SnapshotRedactor.redact(before));
         SnapshotIndex now = SnapshotIndex.of(after);
-        boolean readBack = PlaywrightMcpClient.readBackMatched(notice);
         for (int i = 0; i < call.fields().size(); i++) {
             FieldIntent field = call.fields().get(i);
             String value = i < values.size() ? values.get(i) : "";

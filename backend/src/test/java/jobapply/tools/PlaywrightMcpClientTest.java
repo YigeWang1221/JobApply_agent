@@ -276,15 +276,16 @@ class PlaywrightMcpClientTest {
                 "options", List.of("杭州", "宁波", "台州"),
                 "closed", false));
 
+        // P-003：只回状态码、已点中的层和下一层的选项原文，怎么处理写在 skill cascader-city 里
         assertThat(text)
-                .contains("已依次点中前 2 层")
+                .contains("need_more_levels")
+                .contains("已点中前 2 层")
                 .contains("第 3 层")
                 .contains("弹出列表还开着")
                 .contains("「中国」")
                 .contains("「浙江」")
                 .contains("台州")
-                .contains("请补上下一层的值再调用 browser_select_option")
-                .contains("ask_user");
+                .contains("skill cascader-city");
     }
 
     @Test

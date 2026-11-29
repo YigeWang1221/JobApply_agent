@@ -211,6 +211,17 @@ public final class BrowserSession implements AutoCloseable {
     }
 
     /**
+     * 上一次选下拉 / 设日期的脚本读回控件显示的值和要的值对得上（P-003 结构化结果，原生下拉按选项原文选的也算）；取一次就清掉。
+     */
+    public boolean takeReadBack(String owner) {
+        OwnerBrowser o = owner(owner);
+        synchronized (o) {
+            o.sync(serial);
+            return o.takeReadBack();
+        }
+    }
+
+    /**
      * 填写之前的只读检查（C016 A）：{@code fields} 是 ref → 字段类型（{@code browser_type} 写 textbox），返回键入 / 填写
      * 不会生效的那些 ref → 原因。检查本身出错、还没有标签页时返回空（照常发出，由 MCP 报错）；连接断开、卡住照常抛出。
      */

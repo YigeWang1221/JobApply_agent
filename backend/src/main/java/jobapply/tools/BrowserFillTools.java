@@ -257,6 +257,7 @@ public final class BrowserFillTools {
         bench.setLatest(after);
         boolean changedPage = !(after.url() + after.title()).equals(before.url() + before.title());
         String notice = browser.takeNotice(job());
+        boolean readBack = browser.takeReadBack(job());
         SubmitGuard.ClickIntent click = translated.click();
         bench.log(RunLog.Entry.toolCall(session(), bench.step(), tool, ref, Workbench.element(before, ref),
                 click == null ? null : click.purpose(), click == null ? null : click.evidence(),
@@ -281,7 +282,7 @@ public final class BrowserFillTools {
                 .observed(new ToolOutcome.BrowserAction(tool, ref, translated.args().toString(), translated.write(),
                         false, pageText(after), null, RunLog.Entry.loopDetected(session(), bench.step(), "repeat",
                         tool, ref, Workbench.element(before, ref), Workbench.page(after))));
-        return translated.write() ? out.filled(List.of(new FillEvent.Filled(translated, before, after, notice))) : out;
+        return translated.write() ? out.filled(List.of(new FillEvent.Filled(translated, before, after, readBack))) : out;
     }
 
     /** 这次 {@code browser_type} / {@code browser_fill_form} 里键入不会生效的字段 → 原因（C016 A）；查不了时为空。 */

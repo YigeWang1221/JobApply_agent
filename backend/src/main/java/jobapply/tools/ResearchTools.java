@@ -82,10 +82,9 @@ public final class ResearchTools {
                     "provider":{"type":"string","enum":["auto","duckduckgo","searxng","brave"]}},\
                     "required":["query"]}"""),
             Tool.definition(WEB_FETCH,
-                    "Read a page as text: a job description, a careers list, or a public ATS API such as "
-                            + "boards-api.greenhouse.io/v1/boards/<company>/jobs, api.lever.co/v0/postings/<company>, "
-                            + "api.ashbyhq.com/posting-api/job-board/<company>. Pages that render in the browser are read "
-                            + "in the user's Chrome automatically. Long pages are cut to the beginning and end.",
+                    "Read a page as text: a job description, a careers list, or a public ATS job-board API (see skill "
+                            + "broad-search). Pages that render in the browser are read in the user's Chrome automatically. "
+                            + "Long pages are cut to the beginning and end.",
                     """
                     {"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}"""),
             Tool.definition(BrowserToolPolicy.NAVIGATE,
