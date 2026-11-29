@@ -3,7 +3,7 @@
 - 对应设计：[agent_runtime.md](../system-design/agent_runtime.md)、[ui.md](../system-design/ui.md)、[memory.md](../system-design/memory.md)
 - 参考材料：[gap-context-compaction.md](../reference/gap-context-compaction.md)、[E-skill-scripts.md](../reference/agent-platform/E-skill-scripts.md)
 - 涉及模块：[harness/CONTEXT.md](../../backend/src/main/java/jobapply/harness/CONTEXT.md)、[config/CONTEXT.md](../../backend/src/main/java/jobapply/config/CONTEXT.md)、[workflow/CONTEXT.md](../../backend/src/main/java/jobapply/workflow/CONTEXT.md)、[tools/CONTEXT.md](../../backend/src/main/java/jobapply/tools/CONTEXT.md)、[persistence/CONTEXT.md](../../backend/src/main/java/jobapply/persistence/CONTEXT.md)、[api/CONTEXT.md](../../backend/src/main/java/jobapply/api/CONTEXT.md)、[frontend/src/CONTEXT.md](../../frontend/src/CONTEXT.md)
-- 状态：待施工
+- 状态：已施工合并进 `P002`（2026-11-28），T02/T04/T06 待用户界面验收；交接见 [P-002-handoff.md](P-002-handoff.md)
 
 ---
 
