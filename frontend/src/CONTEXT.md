@@ -21,10 +21,10 @@ JobApply 前端 React 19 + TypeScript 单页应用源码（共 58 个文件）�
 | `styles.css` | 暖纸/森林绿 CSS 变量设计体系（`:root`、`:root[data-theme="dark"]` 与系统深色适配） |
 | `chat/` (13 文件) | 对话核心：`eventStream.ts`（SSE 单通道复用）、`useLiveUpdates.ts`、`process.ts`（`toTurns` 轮次折叠）、`MessageList.tsx`、`ProcessBlock.tsx`、`SubRuns.tsx`、`Composer.tsx`、`Markdown.tsx`、`CopyButton.tsx`、`ChatSkeleton.tsx`、`icons.tsx`、`draft.ts`、`useAttachments.ts` |
 | `dashboard/` (16 文件) | Dashboard 看板：`Dashboard.tsx`（`Tab`/`TabBar`/`TabBody`）、`metrics.ts`、`CheckBar.tsx`、`Kpis.tsx`、`Approvals.tsx`、`RecentSessions.tsx`、`Funnel.tsx`、`Weekly.tsx`、`Upcoming.tsx`、`FollowUps.tsx`、`Reviews.tsx`、`Board.tsx`、`Failures.tsx`、`Timeline.tsx`、`LeadPool.tsx`、`AppsTable.tsx` |
-| `pages/` (15 文件) | 页面视图：`Global.tsx`（Project/Dashboard 合并页）、`SessionPage.tsx`、`JobPage.tsx`（申请工作台与后续段）、`Settings.tsx`、`StorageLocation.tsx`（含 `StorageGate`）、`ModelSettings.tsx`、`WorkerSettings.tsx`、`ToolCallSettings.tsx`、`CheckSettings.tsx`、`PersonalSettings.tsx`、`RagSettings.tsx`、`Assets.tsx`、`Sources.tsx`、`ImportReview.tsx`、`Profile.tsx` |
+| `pages/` (16 文件) | 页面视图：`Global.tsx`（Project/Dashboard 合并页）、`SessionPage.tsx`、`JobPage.tsx`（申请工作台与后续段）、`Settings.tsx`、`StorageLocation.tsx`（含 `StorageGate`）、`ModelSettings.tsx`、`WorkerSettings.tsx`、`ToolCallSettings.tsx`、`CheckSettings.tsx`、`UsageSettings.tsx`（P-002「用量」：概览 KPI + 日历热力图 / 模型堆叠柱 + 明细）、`PersonalSettings.tsx`、`RagSettings.tsx`、`Assets.tsx`、`Sources.tsx`、`ImportReview.tsx`、`Profile.tsx` |
 
 ## 核心对外接口 / 入口
-- **页面路由（`route.ts`）**：`#/global[/<project>]`、`#/session/<id>`、`#/job/<id>`、`#/settings/<models|profile>`（旧 `#/project/<id>` 兼容落入 `global`）。
+- **页面路由（`route.ts`）**：`#/global[/<project>]`、`#/session/<id>`、`#/job/<id>`、`#/settings/<models|profile|usage>`（旧 `#/project/<id>` 兼容落入 `global`）。
 - **数据与实时流**：REST 统一经 `api.ts` 调用 `/api/*`；SSE 经 `eventsUrl` + `subscribe` 连接 `/api/events`（全局、`?session=`、`?job=`），`useLiveUpdates` 将增量事件合并重读（250ms 去抖）并保留 30s 运行中保底轮询。
 - **原生外壳协议（`shell.ts`）**：调用 `pickFolder`、`restartBackend`、`reveal`、`startDrag`、`setTheme`，注册 `onBack` 响应 macOS 返回菜单与 `⌘[`。
 

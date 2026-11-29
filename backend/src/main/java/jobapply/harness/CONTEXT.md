@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `harness/` | 1 | `package-info.java`（模块入口包说明） |
 | `runtime/` | 10 | `AgentLoopEngine`（唯一循环）、`Loop`、`LoopEnd`、`LoopEvent`、`LoopObserver`、`ModelCaller`、`RunControl`、`ToolBox`、`ToolRegistry` |
-| `plugins/` | 14 | `Plugin`、`PluginChain`、`ContextView`、`ApplicationStatePlugin`、`JobPagePlugin`、`PageElisionPlugin`、`LoopDetector`、`LoopReminderPlugin`、`ConversationEndingPlugin`、`LimitNotePlugin`、`OldResultsPlugin`、`ResearchContextPlugin`、`FollowupContextPlugin` |
+| `plugins/` | 15 | `Plugin`、`PluginChain`、`ContextView`、`UsagePlugin`、`ApplicationStatePlugin`、`JobPagePlugin`、`PageElisionPlugin`、`LoopDetector`、`LoopReminderPlugin`、`ConversationEndingPlugin`、`LimitNotePlugin`、`OldResultsPlugin`、`ResearchContextPlugin`、`FollowupContextPlugin` |
 | `policies/` | 10 | `BrowserToolPolicy`、`SubmitGuard`、`SubmitWords`、`FieldClassGuard`、`FieldIntent`、`GuardDecision`、`SnapshotRedactor`、`WebUrlPolicy`、`ToolNotAllowedException` |
 | `context/` | 6 | `Conversation`、`FillContext`、`PopupView`、`SkillCatalog`、`StateView` |
 
@@ -29,6 +29,7 @@
 - **C 级隐私零明文进模型**：`FieldClassGuard` 拦截 C 级字段交给用户（仅已登记且 `personal.env` 有值的 `{KEY}` 占位符放行）；`SnapshotRedactor.withoutValues` 将真实值还原为 `{KEY}`，`redact` 遮罩 C 级节点为 `[已省略]`；`FillContext.sendable` 仅放行 `FORMS_AND_RESUME` 且非 `DISCREPANCY` 论断及合法占位符。
 - **快照省略与打转提醒**：`Conversation` 对无结果调用补 `INTERRUPTED`，仅保留最新整页（或 `PopupView` 弹出层及基准整页 `LatestPage#base`），仅最近 `IMAGE_TURNS = 3` 条用户消息附带图片；`LoopDetector` / `LoopReminderPlugin` 仅追加提醒，不强制中断。
 - **申请状态自动记账与起页时机**：`ApplicationStatePlugin` 在 `toolAfter` 消费 `FillEvent` 自动更新 `ApplicationState` 与报告草稿，并在 `Response` 钩子记录用量与 `RunLog`；`JobPagePlugin` 在 `LoopEvent.Started` 且未延迟（`!browser.deferred()`）时校验/打开岗位页并注入页面警告。
+- **用量插件（P-002）**：`UsagePlugin` 挂在 `response` 钩子，由 `BaseAgent` 自动接在每次运行的插件链最后（不写进 Mode `plugins:`），把三协议用量统一成「输入含缓存命中」后追加 `storage/usage/YYYY-MM.jsonl`：openai 取 `Usage.getCacheReadInputTokens()`（缺省读原始 `prompt_tokens_details.cached_tokens`）；anthropic 的 `input_tokens` 不含缓存，加回 `cache_read` 与 `cache_creation`；chatgpt（Responses）读原始用量 Map 的 `input_tokens_details.cached_tokens`。没报用量不记，写盘失败只记日志不打断运行。
 - **Skill 渐进加载与预算**：`SkillCatalog.scan` 仅解析 `SKILL.md` frontmatter（损坏文件隔离到 `unavailable()` 不拖垮目录）；正文在 `load(name)` 时按 `BODY_BUDGET = 8_000` 字符截断加载。
 
 ## 验证命令

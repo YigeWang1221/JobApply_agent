@@ -787,6 +787,51 @@ export interface PersonalKey {
   set: boolean;
 }
 
+// 设置页「用量」（P-002）：GET /api/usage?range=all|30d|7d。只有 Token 数和缓存命中率，不计价
+export type UsageRange = "all" | "30d" | "7d";
+
+export interface UsageTotals {
+  sessions: number;
+  messages: number; // 模型回复次数
+  input: number; // 含缓存命中
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  total: number;
+  cacheHitRate: number | null; // 0–1；没有输入时为 null
+  activeDays: number;
+  peakHour: number | null; // 0–23
+  topModel: string | null;
+}
+
+export interface UsageDay {
+  date: string; // YYYY-MM-DD（本机时区）
+  messages: number;
+  tokens: number;
+  models: Record<string, number>;
+}
+
+export interface UsageModel {
+  model: string;
+  provider: string | null;
+  messages: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  total: number;
+  cacheHitRate: number | null;
+  share: number; // 0–1
+}
+
+export interface UsageReport {
+  range: UsageRange;
+  from: string | null;
+  to: string;
+  totals: UsageTotals;
+  days: UsageDay[];
+  models: UsageModel[];
+}
+
 const MODELS = "/api/settings/models";
 const PERSONAL = "/api/settings/personal";
 const enc = encodeURIComponent;
@@ -840,6 +885,7 @@ export const api = {
   toolCallSettings: () => request<ToolCallSettings>("GET", "/api/settings/tool-calls"),
   saveToolCallSettings: (perRun: number, perMessage: number) =>
     request<ToolCallSettings>("PUT", "/api/settings/tool-calls", { perRun, perMessage }),
+  usage: (range: UsageRange) => request<UsageReport>("GET", `/api/usage?range=${range}`),
 
   personalKeys: () => request<{ keys: PersonalKey[] }>("GET", PERSONAL),
   savePersonal: (key: string, value: string, label?: string) =>
