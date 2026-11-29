@@ -75,6 +75,16 @@ public final class ModelRegistry {
         return Optional.of(model);
     }
 
+    /**
+     * 某个用途的模型的上下文窗口（token，P-002 上下文压缩）：{@code models.yaml} 写了 {@code context_window} 时用它，
+     * 否则按模型名取默认值（{@link ModelPresets#contextWindow}）；没有分配时为 {@link ModelPresets#DEFAULT_CONTEXT_WINDOW}。
+     */
+    public int contextWindow(String usage) {
+        return settings.read().assignment(usage)
+                .map(a -> a.contextWindow() != null ? a.contextWindow() : ModelPresets.contextWindow(a.model()))
+                .orElse(ModelPresets.DEFAULT_CONTEXT_WINDOW);
+    }
+
     /** 设置变了：丢掉已创建的模型，下一次取的时候重新创建。 */
     public synchronized void reload() {
         models.clear();

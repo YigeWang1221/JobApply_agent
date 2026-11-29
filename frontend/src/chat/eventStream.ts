@@ -3,9 +3,13 @@ import type { Activity, BrowserState, SubRunView } from "../api";
 // 应用级事件流（C006-fix 第 1 节）：GET /api/events（全局）、?session=、?job=。
 // 同一个地址只开一条 EventSource，订阅的人都退出了才关。浏览器自己会带 Last-Event-ID 重连；
 // 只有连接被判定为关死（例如后端没起来时代理回了 5xx）才由这里过几秒重新建一条，新连接收到 caught_up 时页面整页重读。
-// browser（浏览器连接状态变了）只在全局流里；subrun 是 Subagent 开始 / 结束（C030，payload 不带步骤）
-export const EVENT_NAMES = ["activity", "step", "message", "status", "changed", "browser", "subrun", "caught_up", "reset"] as const;
+// browser（浏览器连接状态变了）只在全局流里；subrun 是 Subagent 开始 / 结束（C030，payload 不带步骤）；
+// delta 是模型的流式增量（P002-T03）：只在内存里推、不带 id、重连不补发，整段回复落盘后照旧经 step / message / status 到达
+export const EVENT_NAMES = ["activity", "step", "message", "status", "changed", "browser", "subrun", "delta", "caught_up", "reset"] as const;
 export type EventName = (typeof EVENT_NAMES)[number];
+
+// delta 的种类：text 回复正文、thinking 思考、restart 出错重试（之前推过的增量作废）
+export type DeltaKind = "text" | "thinking" | "restart";
 
 export interface LiveEvent {
   type: EventName;
@@ -14,6 +18,8 @@ export interface LiveEvent {
   activity?: Activity | null;
   browser?: BrowserState | null;
   subrun?: SubRunView | null;
+  kind?: DeltaKind;
+  text?: string;
 }
 
 export type Connection = "open" | "connecting";

@@ -14,14 +14,14 @@
 | `ModelFactory.java`、`ModelRegistry.java`、`ModelPresets.java`、`ModelCatalogClient.java` | 多提供方 `ChatModel` 工厂（`openai`/`anthropic`/`chatgpt`）、按用途缓存与热替换 `reload()`、厂商预设表与模型目录拉取 |
 | `ModelSettingsService.java`、`PersonalSettingsService.java`、`ConnectionTester.java`、`SettingsException.java` | 模型与敏感信息设置编排、带测试工具的连通性验证、语义化设置异常（404/409/502） |
 | `ChatGptAuth.java`、`ChatGptAccessTokens.java`、`ChatGptIdToken.java` | ChatGPT SIWC OAuth 浏览器授权、本地回调、token 刷新与 `id_token` JWKS（RS256/ES256）校验 |
-| `ChatGptResponsesChatModel.java`、`ChatGptResponsesOptions.java`、`NonTransientAiException.java` | 基于 OpenAI Responses API（SSE `store:false, stream:true`）的 ChatGPT 套餐模型实现与不可重试错误 |
+| `ChatGptResponsesChatModel.java`、`ChatGptResponsesOptions.java`、`NonTransientAiException.java` | 基于 OpenAI Responses API（SSE `store:false, stream:true`）的 ChatGPT 套餐模型实现与不可重试错误；`call()` 收完再解析，`stream()` 边收边发正文 / 思考摘要分片（P002-T03） |
 | `GeminiThoughtSignatures.java`、`OpenCodeSession.java` | OkHttp 拦截器：为 Gemini 补全/缓存工具调用 `thought_signature`、为 OpenCode 注入 `x-opencode-session` |
 | `OpenBrowser.java`、`ShellWatch.java`、`package-info.java` | 桌面端就绪后打开浏览器、macOS Swift 外壳标准输入关闭时自动退出后端、包说明 |
 
 ## 核心对外接口 / 入口
 
 - `ModelFactory.create(Endpoint, Duration)` / `withTools(Endpoint, List<ToolCallback>)`：显式传入 `baseUrl`、`apiKey`、`headers`、`thinking` 与 `chatGptTokens` 构建独立 `ChatModel`。
-- `ModelRegistry`：`main()`、`auxiliaryOrMain()`、`forUsage(String)`、`reload()`，按 `models.yaml` 延迟构建模型并在设置保存后热替换。
+- `ModelRegistry`：`main()`、`auxiliaryOrMain()`、`forUsage(String)`、`reload()`，按 `models.yaml` 延迟构建模型并在设置保存后热替换；`contextWindow(String usage)`（P-002）返回 `assignments.<用途>.context_window` 覆盖值，没写时按模型名取 `ModelPresets.contextWindow`（认不出为 `DEFAULT_CONTEXT_WINDOW = 128_000`）。设置页保存用途分配不带该字段时，同一提供方 + 模型沿用 yaml 里的覆盖值（`ModelSettingsService.keepWindow`）。
 - `ChatGptAuth`：实现 `ChatGptAccessTokens`，提供浏览器授权启动、状态轮询、登出与自动刷新令牌。
 - `StorageLocation.resolve(ConfigurableEnvironment, StorageProperties)`：启动时确定 `storage/` 根目录与 `needsChoice` 状态。
 
@@ -30,6 +30,7 @@
 - **启动零副作用**：`ApplicationConfiguration`、`SettingsConfiguration`、`ImportConfiguration`、`RagConfiguration` 在应用启动时不连接 Chrome、不读写 `storage/`（未选数据目录时不建立默认文件夹）、不预创建 `ChatModel` 或下载 RAG 模型。
 - **禁止 SDK 隐式回退环境变量**：`ModelFactory.create` 必须显式传入 `baseUrl` 与 `apiKey`（本地模型传 `""` 而非 `null`），避免 Spring AI SDK 回退读取进程 `OPENAI_API_KEY`/`ANTHROPIC_BASE_URL`；`withTools` 必须显式设置 `model` 防止合并选项时被 SDK 默认模型名覆盖。
 - **ChatGPT SIWC 与 Responses 约束**：`ChatGptResponsesChatModel` 固定 `store:false`、`stream:true` 且忽略 `temperature`/`maxTokens`/`topP`；`system` 消息合入 `instructions`；通过内存 LRU 表按工具调用 ID 补回加密推理项（`reasoning.encrypted_content`）。
+- **主循环流式（P002-T03）**：`withTools(ChatModel, …)` 在调用线程上把 `x-opencode-session` 写进单次请求头（OpenAI `customHeaders`、Anthropic `httpHeaders`），因为异步流式请求的拦截器跑在 SDK 线程上拿不到 `ScopedValue`；`GeminiThoughtSignatures` 对 `text/event-stream` 响应边转交边复制，读到流尾时按 `choices[].delta.tool_calls` 记签名。
 - **思考强度与签名适配**：`ModelFactory.thinkingBody` 仅在 `openai` 格式下针对 `deepseek`（`thinking.type` + `reasoning_effort`）与 `gemini`（`reasoning_effort`）注入 `extraBody`，`chatgpt` 格式发 `reasoning.effort`；`GeminiThoughtSignatures` 仅拦截 `generativelanguage.googleapis.com` 并回填签名或占位符 `skip_thought_signature_validator`。
 
 ## 验证命令

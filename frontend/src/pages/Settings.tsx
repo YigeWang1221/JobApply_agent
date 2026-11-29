@@ -1,13 +1,15 @@
 import { useState } from "react";
-import { go } from "../route";
+import { go, type SettingsTab } from "../route";
 import { shell } from "../shell";
 import Assets from "./Assets";
 import CheckSettings from "./CheckSettings";
 import ModelSettings from "./ModelSettings";
 import PersonalSettings from "./PersonalSettings";
 import RagSettings from "./RagSettings";
+import SkillSettings from "./SkillSettings";
 import StorageLocationSettings from "./StorageLocation";
 import ToolCallSettings from "./ToolCallSettings";
+import UsageSettings from "./UsageSettings";
 import WorkerSettings from "./WorkerSettings";
 
 type Sub = "models" | "run" | "personal" | "data";
@@ -28,19 +30,20 @@ function storedSub(): Sub {
   }
 }
 
-// 「运行」子页：同时申请（C012）、工具调用上限（C018）。新的运行类设置卡片加在这里
+// 「运行」子页：同时申请（C012）、工具调用上限（C018）、Skill 管理（P-002）。新的运行类设置卡片加在这里
 function RunSettings() {
   return (
     <>
       <WorkerSettings />
       <ToolCallSettings />
       <CheckSettings />
+      <SkillSettings />
     </>
   );
 }
 
-// 设置：模型（C004-A，子页签见上）和资料（原件、来源、整理与确认、事实与画像）两个标签
-export default function Settings({ tab }: { tab: "models" | "profile" }) {
+// 设置：模型（C004-A，子页签见上）、资料（原件、来源、整理与确认、事实与画像）和用量（P-002）三个标签
+export default function Settings({ tab }: { tab: SettingsTab }) {
   const [sub, setSub] = useState<Sub>(storedSub);
 
   function choose(next: Sub) {
@@ -72,6 +75,10 @@ export default function Settings({ tab }: { tab: "models" | "profile" }) {
           onClick={() => go({ kind: "settings", tab: "profile" })}>
           资料
         </button>
+        <button role="tab" aria-selected={tab === "usage"} className={tab === "usage" ? "active" : ""}
+          onClick={() => go({ kind: "settings", tab: "usage" })}>
+          用量
+        </button>
       </nav>
       <div className="content">
         {tab === "models" ? (
@@ -89,7 +96,7 @@ export default function Settings({ tab }: { tab: "models" | "profile" }) {
             {sub === "personal" && <PersonalSettings />}
             {sub === "data" && <><RagSettings /><StorageLocationSettings /></>}
           </>
-        ) : <Assets />}
+        ) : tab === "usage" ? <UsageSettings /> : <Assets />}
       </div>
     </>
   );

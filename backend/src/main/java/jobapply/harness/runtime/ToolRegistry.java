@@ -13,6 +13,7 @@ import jobapply.tools.FollowupTools;
 import jobapply.tools.ReflectTools;
 import jobapply.tools.ResearchTools;
 import jobapply.tools.RunContext;
+import jobapply.tools.SkillScriptTools;
 import jobapply.tools.Tool;
 import jobapply.tools.WorkbenchTools;
 
@@ -43,6 +44,8 @@ public final class ToolRegistry {
         TOOLSETS.put("reflect", ReflectTools::create);
         // 交给子 Mode（C030 Slice 5）：Mode 的 subagents: 写能交给哪些
         TOOLSETS.put("delegate", DelegateTools::create);
+        // 执行已启用 skill 自带的 scripts/（P-002）：干净环境变量、超时、输出截断
+        TOOLSETS.put("skill-scripts", SkillScriptTools::create);
     }
 
     private ToolRegistry() {

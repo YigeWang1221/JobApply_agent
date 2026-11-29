@@ -28,6 +28,14 @@ public interface Plugin {
     default void context(ContextView view) {
     }
 
+    /**
+     * 调模型出错了（P-002 上下文压缩的兜底）：插件认出是服务商报上下文超长、并且下一次 {@link #context} 会把上下文
+     * 缩小时返回 true，循环重新拼消息再调一次（只重试一次）；别的错误返回 false，照常抛出。
+     */
+    default boolean overflow(RuntimeException error) {
+        return false;
+    }
+
     /** 模型回了（每次调模型之后，包括上限时的那次总结）。 */
     default void response(ChatResponse response) {
     }

@@ -87,7 +87,7 @@ public final class AgentLoopEngine implements Loop {
                 return limitReached();
             }
             ChatResponse response = call();
-            if (dropReplyWhenStopped && control.stop().getAsBoolean()) {
+            if (response == null || dropReplyWhenStopped && control.stop().getAsBoolean()) {
                 return finish(new LoopEnd.Stopped());
             }
             AssistantMessage message = ModelCaller.message(response);
@@ -149,20 +149,46 @@ public final class AgentLoopEngine implements Loop {
     private LoopEnd limitReached() {
         plugins.on(new LoopEvent.LimitReached(calls), this);
         ChatResponse response = call();
+        if (response == null) {
+            return finish(new LoopEnd.Stopped());
+        }
         AssistantMessage message = ModelCaller.message(response);
         String text = message == null || message.getText() == null ? "" : message.getText().strip();
         return finish(new LoopEnd.Summarized(text, ModelCaller.thinking(response)));
     }
 
-    /** 调主模型（{@link ModelCaller}：暂时出错时等一会儿再试）。 */
+    /**
+     * 调主模型（{@link ModelCaller#stream}：增量边到边交给观察的一方推到界面，暂时出错时等一会儿再试）。
+     * 用户在流式回复中途要求停止时流立即取消，返回 null（调用方按停止结束）。服务商报上下文超长、插件
+     * （{@code CompactionPlugin}）答应缩小上下文时，重新拼消息再调一次（P-002）。
+     */
     private ChatResponse call() {
         control.observer().thinking();
-        ContextView view = new ContextView(system, turns);
-        plugins.context(view);
-        ChatResponse response = ModelCaller.call(model,
-                new Prompt(view.messages(), ModelFactory.withTools(model, callbacks)), control.stop());
+        ChatResponse response;
+        try {
+            try {
+                response = send();
+            } catch (ModelCaller.Stopped stopped) {
+                throw stopped;
+            } catch (RuntimeException e) {
+                if (!plugins.overflow(e)) {
+                    throw e;
+                }
+                response = send();
+            }
+        } catch (ModelCaller.Stopped stopped) {
+            return null;
+        }
         plugins.response(response);
         return response;
+    }
+
+    /** 拼消息（插件的 {@code context}）并流式调一次模型。 */
+    private ChatResponse send() {
+        ContextView view = new ContextView(system, turns);
+        plugins.context(view);
+        return ModelCaller.stream(model, new Prompt(view.messages(), ModelFactory.withTools(model, callbacks)),
+                control.stop(), control.observer()::delta);
     }
 
     private LoopEnd finish(LoopEnd end) {

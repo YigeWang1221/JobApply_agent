@@ -18,6 +18,7 @@ import jobapply.domain.AgentRun;
 import jobapply.domain.SubRun;
 import jobapply.domain.Timestamps;
 import jobapply.harness.runtime.LoopObserver;
+import jobapply.harness.runtime.ModelCaller;
 import jobapply.tools.BrowserState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,6 +48,12 @@ public final class RuntimeEvents {
      * result……），{@code session}、{@code job} 是子运行的。完整对话在 {@code projects/<p>/subruns/<id>.json}。
      */
     public static final String SUBRUN = "subrun";
+    /**
+     * 模型的流式增量（P002-T03）：payload 是 {@link ModelCaller.Delta}（{@code text} / {@code thinking} / {@code restart}）。
+     * 只推给当前连着的订阅，不进缓冲、不占序号（{@code seq} 为 0，SSE 不带 id），重连不补发；整段收完后的回复照旧经
+     * {@link #STEP} / {@link #MESSAGE} / {@link #STATUS} 和落盘的记录到达界面。
+     */
+    public static final String DELTA = "delta";
 
     /**
      * 现在在做什么。
@@ -272,6 +279,15 @@ public final class RuntimeEvents {
         while (buffer.size() > BUFFER) {
             buffer.removeFirst();
         }
+        deliver(event);
+    }
+
+    /** 只推给现在连着的订阅、不进缓冲也不占序号的事件（{@link #DELTA}）。 */
+    private synchronized void publishTransient(String name, String session, String job, Object payload) {
+        deliver(new Event(0, name, session, job, payload));
+    }
+
+    private void deliver(Event event) {
         // 只入队：慢的连接不会挡住发布的一方（台账写入、两个循环）；积压满了的丢掉，关连接交给投递线程
         for (Iterator<Subscriber> it = subscribers.iterator(); it.hasNext(); ) {
             Subscriber subscriber = it.next();
@@ -342,6 +358,11 @@ public final class RuntimeEvents {
                     inFlight.remove(key);
                 }
                 setActivity(session, job, key, new Activity("thinking", null, Timestamps.now(clock)));
+            }
+
+            @Override
+            public void delta(ModelCaller.Delta delta) {
+                publishTransient(DELTA, session, job, delta);
             }
 
             @Override

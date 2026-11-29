@@ -247,7 +247,7 @@ function SidebarRail({ route, projects, onExpand, onCreated }: {
           <Icon name="file" />
         </button>
         <button className="iconbtn" title="模型设置" aria-label="模型设置"
-          aria-current={route.kind === "settings" && route.tab === "models" ? "page" : undefined}
+          aria-current={route.kind === "settings" && (route.tab === "models" || route.tab === "usage") ? "page" : undefined}
           onClick={() => go({ kind: "settings", tab: "models" })}>
           <Icon name="gear" />
         </button>
@@ -484,7 +484,7 @@ function Sidebar({ route, projects, error, onCreated, onCollapse }: {
           title="简历等原件、来源、事实与画像" onClick={() => go({ kind: "settings", tab: "profile" })}>
           <span className="pico"><Icon name="file" size={15} />资料与简历</span>
         </button>
-        <button className="pbtn" aria-current={route.kind === "settings" && route.tab === "models"}
+        <button className="pbtn" aria-current={route.kind === "settings" && (route.tab === "models" || route.tab === "usage")}
           onClick={() => go({ kind: "settings", tab: "models" })}>
           <span className="pico"><Icon name="gear" size={15} />模型设置</span>
         </button>

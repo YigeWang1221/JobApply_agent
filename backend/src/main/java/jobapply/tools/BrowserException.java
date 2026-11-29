@@ -1,5 +1,7 @@
 package jobapply.tools;
 
+import java.util.List;
+
 /**
  * 浏览器调用失败。三种情况分开处理：{@link Disconnected} 连接没了，要重连；{@link Stalled} 连接还在、MCP 没回话（有页面
  * 卡住了），不重连，请用户处理那一页；{@link ToolFailed} 连接还在、工具报了错。
@@ -42,8 +44,25 @@ public abstract class BrowserException extends RuntimeException {
      */
     public static final class ToolFailed extends BrowserException {
 
+        private final List<String> options;
+        private final boolean needDay;
+
         public ToolFailed(String message) {
+            this(message, List.of(), false);
+        }
+
+        public ToolFailed(String message, List<String> options, boolean needDay) {
             super(message, null);
+            this.options = options == null ? List.of() : List.copyOf(options);
+            this.needDay = needDay;
+        }
+
+        public List<String> options() {
+            return options;
+        }
+
+        public boolean needDay() {
+            return needDay;
         }
     }
 }

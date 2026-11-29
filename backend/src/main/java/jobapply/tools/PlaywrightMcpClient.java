@@ -452,11 +452,12 @@ public final class PlaywrightMcpClient implements AutoCloseable {
                     + (Boolean.TRUE.equals(done.get("closed")) ? "" : "弹出列表还开着。");
             case "closed_early" -> "点完第 " + levels + " 层列表就关了（这个控件可能只有 " + levels + " 层，或者选中的是上一级）。"
                     + verified;
-            case "need_more_levels" -> throw new BrowserException.ToolFailed(choices(done));
+            case "need_more_levels" -> throw new BrowserException.ToolFailed(choices(done),
+                    strings(done.get("options")), false);
             case "no_popup" -> throw new BrowserException.ToolFailed(BrowserToolPolicy.SELECT_OPTION + "：点开之后没有出现选项列表"
                     + "（能输入的下拉已经输入了第一个值，仍没有结果）。这个元素可能不是下拉框的触发元素，看新快照找对的那个；"
                     + "远程搜索没有结果时换一种写法再试，或者问用户。");
-            default -> throw new BrowserException.ToolFailed(choices(done));
+            default -> throw new BrowserException.ToolFailed(choices(done), strings(done.get("options")), false);
         };
     }
 
@@ -547,7 +548,7 @@ public final class PlaywrightMcpClient implements AutoCloseable {
                     + (Boolean.TRUE.equals(done.get("closed")) ? "之后按 Escape 关上了。" : "面板还开着。")
                     : "日期框没有动。")
                     + "不要自己编日：用 ask_user 问用户这一项是哪一天（这一页有几个这样的日期就一起问），用户回答后用 "
-                    + tool + " 写完整的 YYYY-MM-DD 再设一次。");
+                    + tool + " 写完整的 YYYY-MM-DD 再设一次。", List.of(), true);
             case "need_month" -> throw new BrowserException.ToolFailed(tool + "：这是原生年月框，date 要写到月（YYYY-MM）");
             case "disabled" -> throw new BrowserException.ToolFailed(tool + "：这个日期框是禁用的，现在不能填");
             case "no_panel" -> throw new BrowserException.ToolFailed(tool + "：点开之后没有出现日历面板"

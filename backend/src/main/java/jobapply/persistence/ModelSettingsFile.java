@@ -83,12 +83,20 @@ public final class ModelSettingsFile {
      *                     thinking 内容类型不公开，拼不回去；OpenAI 兼容格式的推理字段不用开关，有就显示，
      *                     同一次运行里也发回给模型（{@code reasoning_content}，C016 实跑后修正）。
      * @param thinking     思考强度（C027）：{@link #THINKING} 之一，null = 默认（不发参数）
+     * @param contextWindow 上下文窗口（token，P-002 上下文压缩）：{@code context_window}，覆盖按模型名取的默认值
+     *                      （{@code ModelPresets#contextWindow}）；null = 用默认值
      */
-    public record Assignment(String provider, String model, Boolean showThinking, String thinking) {
+    public record Assignment(String provider, String model, Boolean showThinking, String thinking,
+                             Integer contextWindow) {
 
         public Assignment {
             showThinking = Boolean.TRUE.equals(showThinking);
             thinking = thinking == null || thinking.isBlank() ? null : thinking.strip().toLowerCase(Locale.ROOT);
+            contextWindow = contextWindow == null || contextWindow <= 0 ? null : contextWindow;
+        }
+
+        public Assignment(String provider, String model, Boolean showThinking, String thinking) {
+            this(provider, model, showThinking, thinking, null);
         }
 
         public Assignment(String provider, String model) {
@@ -260,7 +268,8 @@ public final class ModelSettingsFile {
                     String thinking = string(value.get("thinking"));
                     assignments.put(entry.getKey(), new Assignment(string(value.get("provider")),
                             string(value.get("model")), Boolean.TRUE.equals(value.get("show_thinking")),
-                            thinking != null && THINKING.contains(thinking) ? thinking : null));
+                            thinking != null && THINKING.contains(thinking) ? thinking : null,
+                            value.get("context_window") instanceof Number window ? window.intValue() : null));
                 }
             }
         }
@@ -319,6 +328,9 @@ public final class ModelSettingsFile {
                 }
                 if (a.thinking() != null) {
                     value.put("thinking", a.thinking());
+                }
+                if (a.contextWindow() != null) {
+                    value.put("context_window", a.contextWindow());
                 }
                 return (Object) value;
             }).orElse(null));

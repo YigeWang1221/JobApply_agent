@@ -27,6 +27,7 @@ Agent 工具网关与外部运行环境接入层：统一封装 `Tool` 定义/�
 | `ExperienceTools.java` / `DelegateTools.java` / `ReflectTools.java` | 经验检索 `search_experience`、子 Mode 委派 `delegate` 与投递复盘 `read_apply_record` |
 | `WebFetch.java` / `WebSearch.java` / `GitHubPublicReader.java` | 网页抓取（黑名单/缓存）、搜索（SearXNG/Brave）与公开 GitHub 仓库只读读取 |
 | `LocalDirectoryScanner.java` / `DirectoryBrowser.java` / `SecretFileRules.java` | 本地来源目录扫描、路径浏览与秘密文件/生成目录按名跳过规则 |
+| `SkillScriptTools.java` / `SkillScriptRunner.java` | `run_skill_script`（工具集 `skill-scripts`，P-002）：执行已启用 skill 的 `scripts/` 里的文件；干净环境变量、超时/停止中止、输出截断 |
 | `ResumeMatch.java` | 按岗位/项目匹配并读取当前选定简历文件（`readChosen`） |
 
 ## 核心对外接口 / 入口
@@ -40,6 +41,8 @@ Agent 工具网关与外部运行环境接入层：统一封装 `Tool` 定义/�
 - **C 级 `{KEY}` 延迟替换与回遮**：`Workbench` 与对话/日志/报告中仅保留 `{KEY}` 占位符；真实值仅在 `BrowserFillTools.send` 发往 `browser.act` 的瞬间从 `PersonalEnv` 替换（`withRealValues`），且 `BrowserSession` 返回快照/报错/查找结果时经 `SnapshotRedactor` 将真实值重新遮回占位符；`ReflectTools.record` 同样在输出前脱敏。
 - **秘密文件与不可填预检**：`SecretFileRules` 在本地扫描与 GitHub 列表阶段按文件名/目录名跳过 `.env*`、`*.pem`、`*.key`、`credentials`/`secret` 及构建产物目录，绝不打开内容；`BrowserFillTools` 在键入前先通过 `cannotFill` 跳过只读框/自定义下拉以避免动作超时。
 - **用户当前 Chrome 前提**：`BrowserSession` 与 `OwnerBrowser` 直接附着用户正在运行的 Chrome；`tabOwner` 仅按 URL 与自身会话追踪自己打开的页，绝不关闭用户自有或转交的标签页。
+
+- **Skill 脚本执行（P-002）**：`SkillScriptRunner` 只执行 `skill 目录/scripts/` 里的普通文件（规范化路径与 `toRealPath` 都要在 `scripts/` 内，符号链接指出去拒绝），工作目录为 skill 目录、stdin 关闭；子进程环境 `environment().clear()` 后只放 `PATH`（系统目录 + App 自带 node）、`HOME`、`USER`、`LANG`、`TMPDIR`、`PYTHONIOENCODING`、`SKILL_DIR`，不继承 JVM 环境变量；解释器（`python3`/`bash`/`node`）在构造的 `PATH` 里找；默认 60 秒、最长 300 秒，超时或 `RunControl.stop`（`BaseAgent` 放进 `RunContext`）为真时连同子孙进程强制结束；合并输出截断到 12,000 字符。只隔离环境变量，脚本仍以用户身份运行、能读磁盘文件（未加 OS 沙箱，按 P-002 计划范围）。
 
 ## 验证命令
 ```bash

@@ -7,7 +7,10 @@ export type Route =
   | { kind: "global"; project?: string }
   | { kind: "session"; id: string }
   | { kind: "job"; id: string }
-  | { kind: "settings"; tab: "models" | "profile" };
+  | { kind: "settings"; tab: SettingsTab };
+
+// 设置页的标签：模型、资料、用量（P-002，#/settings/usage）
+export type SettingsTab = "models" | "profile" | "usage";
 
 export function parseRoute(hash: string): Route {
   const [kind, raw] = hash.replace(/^#\/?/, "").split("/");
@@ -17,7 +20,7 @@ export function parseRoute(hash: string): Route {
     case "job":
       return id ? { kind, id } : { kind: "global" };
     case "settings":
-      return { kind: "settings", tab: id === "profile" ? "profile" : "models" };
+      return { kind: "settings", tab: id === "profile" || id === "usage" ? id : "models" };
     case "project":
     case "global":
       return id ? { kind: "global", project: id } : { kind: "global" };

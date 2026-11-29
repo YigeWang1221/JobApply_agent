@@ -31,6 +31,9 @@ import jobapply.persistence.StorageLayout;
  * 其它 skill 照常可用。名字重复时，按路径排序后的第一个可用，后面的记为不可用。
  * <p>
  * 扫描结果是一次快照；skill 文件改了要重新 {@link #scan}。
+ * <p>
+ * P-002：skill 目录里有 {@value #DISABLED_MARKER} 标记文件时算「已停用」，进 {@link #disabled()}，不进 {@link #skills()}，
+ * 上下文不列出、{@code read_skill} 读不到（由设置页的 Skill 管理开关，见 {@link SkillLibrary}）。
  */
 public final class SkillCatalog {
 
@@ -42,7 +45,9 @@ public final class SkillCatalog {
     public static final String PLATFORMS = "platforms";
 
     static final String FILE_NAME = "SKILL.md";
-    private static final Pattern NAME = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
+    /** skill 目录里有这个文件 = 已停用（内容不重要）。 */
+    public static final String DISABLED_MARKER = ".disabled";
+    static final Pattern NAME = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
 
     /**
      * 一个可用的 skill。
@@ -83,12 +88,15 @@ public final class SkillCatalog {
     private final Path root;
     private final List<Skill> skills;
     private final List<Unavailable> unavailable;
+    private final List<Skill> disabled;
     private final int budget;
 
-    private SkillCatalog(Path root, List<Skill> skills, List<Unavailable> unavailable, int budget) {
+    private SkillCatalog(Path root, List<Skill> skills, List<Unavailable> unavailable, List<Skill> disabled,
+                         int budget) {
         this.root = root;
         this.skills = List.copyOf(skills);
         this.unavailable = List.copyOf(unavailable);
+        this.disabled = List.copyOf(disabled);
         this.budget = budget;
     }
 
@@ -104,6 +112,7 @@ public final class SkillCatalog {
         Path normalized = root.toAbsolutePath().normalize();
         List<Skill> skills = new ArrayList<>();
         List<Unavailable> unavailable = new ArrayList<>();
+        List<Skill> disabled = new ArrayList<>();
         Set<String> names = new HashSet<>();
         for (Path file : skillFiles(normalized)) {
             String relative = relative(normalized, file);
@@ -113,12 +122,16 @@ public final class SkillCatalog {
                     unavailable.add(new Unavailable(relative, "名字和另一个 skill 重复：" + skill.name()));
                     continue;
                 }
-                skills.add(skill);
+                if (Files.exists(file.getParent().resolve(DISABLED_MARKER))) {
+                    disabled.add(skill);
+                } else {
+                    skills.add(skill);
+                }
             } catch (StorageFormatException | UncheckedIOException e) {
                 unavailable.add(new Unavailable(relative, e.getMessage()));
             }
         }
-        return new SkillCatalog(normalized, skills, unavailable, budget);
+        return new SkillCatalog(normalized, skills, unavailable, disabled, budget);
     }
 
     /** 所有可用的 skill，按路径排序。上下文里只放它们的名字和描述。 */
@@ -128,6 +141,16 @@ public final class SkillCatalog {
 
     public List<Unavailable> unavailable() {
         return unavailable;
+    }
+
+    /** 已停用的 skill（目录里有 {@value #DISABLED_MARKER}），按路径排序。 */
+    public List<Skill> disabled() {
+        return disabled;
+    }
+
+    /** 这个 skill 所在的目录（{@code SKILL.md} 的上一级），绝对路径。 */
+    public Path directory(Skill skill) {
+        return root.resolve(skill.path()).getParent();
     }
 
     public Optional<Skill> find(String name) {
@@ -193,6 +216,9 @@ public final class SkillCatalog {
     }
 
     private String unknown(String name) {
+        if (disabled.stream().anyMatch(skill -> skill.name().equals(name))) {
+            return "skill 已停用：" + name + "（用户在设置里关掉了它）";
+        }
         for (Unavailable item : unavailable) {
             if (item.path().endsWith("/" + name + "/" + FILE_NAME) || item.path().equals(name + "/" + FILE_NAME)) {
                 return "skill 不可用：" + name + "（" + item.reason() + "）";

@@ -37,6 +37,11 @@ public final class PlaybookSeeder {
             "research/broad-search/SKILL.md",
             "research/verify-official/SKILL.md");
 
+    /** 这个相对路径（例如 {@code apply-form/SKILL.md}）是不是预置 skill（删掉后下次启动会补回）。 */
+    public static boolean isBundled(String relative) {
+        return BUNDLED.contains(relative);
+    }
+
     private final StorageLayout layout;
 
     public PlaybookSeeder(StorageLayout layout, Clock clock) {

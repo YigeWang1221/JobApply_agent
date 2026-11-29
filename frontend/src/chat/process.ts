@@ -23,6 +23,8 @@ export interface Turn {
   // 这一轮 Agent 写的全部文字（复制用）和最后一条消息的时间
   text: string;
   at: string | null;
+  // P-002：上下文压缩断点（不是一轮对话，是一条分隔条）；summary 是发给模型的摘要
+  compaction?: { summary: string; at: string | null };
 }
 
 type AssistantMessage = Extract<ChatMessage, { role: "assistant" }>;
@@ -40,6 +42,13 @@ export function toTurns(messages: ChatMessage[], running: boolean): Turn[] {
     if (message.role === "user") {
       flush(false);
       group = { user: { text: message.text, at: message.at, attachments: message.attachments ?? [] }, items: [] };
+    } else if (message.kind === "compaction") {
+      // 压缩断点：前后的消息分属两段，中间是一条分隔条
+      flush(false);
+      turns.push({
+        key: `compaction-${turns.length}-${message.at ?? ""}`, user: null, blocks: [], steps: [], text: "",
+        at: message.at, compaction: { summary: message.text ?? "", at: message.at },
+      });
     } else if (message.kind === "report") {
       // 回报只留给 Session 的 Agent 当上下文，界面不显示；它前后的消息仍分属两轮
       flush(false);
@@ -164,6 +173,7 @@ const OTHER: Record<string, [IconName, string]> = {
   mark_submitted: ["lead", "记为已投递"],
   record_status: ["lead", "记下投递进展"],
   read_skill: ["skill", "读 skill"],
+  run_skill_script: ["skill", "运行 skill 脚本"],
   delegate: ["tool", "交给子任务"],
   ask_user: ["ask", "问你"],
   update_plan: ["tool", "更新计划"],

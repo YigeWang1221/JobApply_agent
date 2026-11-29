@@ -245,8 +245,9 @@ public final class BrowserFillTools {
         } catch (BrowserException.ToolFailed e) {
             // 选下拉、设日期没成时，说明里有页面上的选项原文：照快照一样过脱敏（C016）
             String message = SnapshotRedactor.redact(e.getMessage());
+            List<String> options = e.options().stream().map(SnapshotRedactor::redact).toList();
             return failed(call, tool, ref, translated.args().toString(), translated.write(), message)
-                    .filled(List.of(new FillEvent.NotFilled(translated, before, message)));
+                    .filled(List.of(new FillEvent.NotFilled(translated, before, message, options, e.needDay())));
         } catch (BrowserSession.TabLost e) {
             return tabLost(call, e.getMessage());
         } catch (IllegalStateException e) {

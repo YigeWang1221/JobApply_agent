@@ -3,8 +3,12 @@ package jobapply.agents;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import jobapply.config.ChatGptResponsesChatModel;
 import jobapply.domain.AgentRun;
 import jobapply.domain.SubRun;
+import jobapply.config.ModelPresets;
+import jobapply.harness.context.StateView;
+import jobapply.harness.plugins.CompactionPlugin;
 import jobapply.harness.plugins.ApplicationStatePlugin;
 import jobapply.harness.plugins.ConversationEndingPlugin;
 import jobapply.harness.plugins.FollowupContextPlugin;
@@ -16,6 +20,7 @@ import jobapply.harness.plugins.PageElisionPlugin;
 import jobapply.harness.plugins.Plugin;
 import jobapply.harness.plugins.PluginChain;
 import jobapply.harness.plugins.ResearchContextPlugin;
+import jobapply.harness.plugins.UsagePlugin;
 import jobapply.harness.runtime.AgentLoopEngine;
 import jobapply.harness.runtime.Loop;
 import jobapply.harness.runtime.LoopEnd;
@@ -23,6 +28,8 @@ import jobapply.harness.runtime.RunControl;
 import jobapply.harness.runtime.ToolBox;
 import jobapply.harness.runtime.ToolRegistry;
 import jobapply.persistence.PlaybookSeeder;
+import jobapply.persistence.UsageLog;
+import jobapply.persistence.SessionCompactions;
 import jobapply.tools.AgentServices;
 import jobapply.tools.BrowserFillTools;
 import jobapply.tools.ControlTools;
@@ -31,6 +38,7 @@ import jobapply.tools.ResearchTools;
 import jobapply.tools.RunContext;
 import jobapply.tools.Subagents;
 import jobapply.tools.Workbench;
+import org.springframework.ai.anthropic.AnthropicChatModel;
 import org.springframework.ai.chat.model.ChatModel;
 
 /**
@@ -46,10 +54,19 @@ public final class BaseAgent {
 
     private final ChatModel model;
     private final AgentServices services;
+    private final int contextWindow;
 
+    /** 上下文窗口按模型名取默认值（{@link ModelPresets#contextWindow}）。 */
     public BaseAgent(ChatModel model, AgentServices services) {
+        this(model, services, ModelPresets.contextWindow(
+                model == null || model.getOptions() == null ? null : model.getOptions().getModel()));
+    }
+
+    /** @param contextWindow 主模型的上下文窗口（token），{@code compaction} 插件按它算 80%（P-002） */
+    public BaseAgent(ChatModel model, AgentServices services, int contextWindow) {
         this.model = model;
         this.services = services;
+        this.contextWindow = contextWindow;
     }
 
     /**
@@ -74,6 +91,8 @@ public final class BaseAgent {
         if (!mode.subagents().isEmpty()) {
             ctx.put(Subagents.class, new SubagentExecutor(this, services).bind(mode, ctx, control));
         }
+        // 工具里要看停止开关的（run_skill_script 中止子进程）从上下文取
+        ctx.put(RunControl.class, control);
         ToolBox tools = ToolRegistry.toolsFor(mode.tools(), mode.allowTools(), ctx);
         for (String name : mode.allowTools()) {
             if (!tools.has(name)) {
@@ -151,9 +170,36 @@ public final class BaseAgent {
                         ctx.project(), ctx.session(), ControlTools.catalog(ctx), mode.skills());
                 case "followup-context" -> new FollowupContextPlugin(services.layout(), services.clock(),
                         ctx.project(), ctx.job(), ControlTools.catalog(ctx), mode.skills());
+                case "compaction" -> {
+                    // 断点的下标是原始对话（transcript.jsonl 或 run.conversation()）的下标
+                    if (ctx.job() == null && ctx.session() != null) {
+                        yield new CompactionPlugin(model, provider(model), contextWindow,
+                                new SessionCompactions(services.layout(), ctx.project(), ctx.session()),
+                                services.clock(), null);
+                    }
+                    if (ctx.job() != null && ctx.has(Workbench.class)) {
+                        Workbench bench = ctx.slot(Workbench.class);
+                        yield new CompactionPlugin(model, provider(model), contextWindow,
+                                SessionCompactions.forJob(services.layout(), ctx.project(), ctx.job()),
+                                services.clock(), () -> StateView.render(null, bench.state()));
+                    }
+                    throw new IllegalArgumentException(mode.source() + " 的 compaction 插件只用于 Session 或申请工作台");
+                }
                 default -> throw new IllegalArgumentException(mode.source() + " 的 plugins 里没有这个插件：" + name);
             });
         }
+        // 用量（P-002）：每次运行都记，不用写进 Mode
+        plugins.add(new UsagePlugin(new UsageLog(services.layout(), services.clock()), provider(model),
+                model.getDefaultOptions() == null ? null : model.getDefaultOptions().getModel(), mode.name(),
+                ctx.session(), ctx.job()));
         return new PluginChain(plugins);
+    }
+
+    /** 主模型的接口格式（用量按它换算缓存字段）。 */
+    private static String provider(ChatModel model) {
+        if (model instanceof AnthropicChatModel) {
+            return UsagePlugin.ANTHROPIC;
+        }
+        return model instanceof ChatGptResponsesChatModel ? UsagePlugin.CHATGPT : UsagePlugin.OPENAI;
     }
 }

@@ -62,6 +62,10 @@ public final class ContextView {
         attachments = store;
     }
 
+    public String tail() {
+        return tail;
+    }
+
     public void tail(String text) {
         tail = text;
     }

@@ -49,6 +49,16 @@ public final class PluginChain implements Plugin {
         plugins.forEach(plugin -> plugin.context(view));
     }
 
+    /** 有一个插件会缩小上下文就重试（每个插件都告诉到）。 */
+    @Override
+    public boolean overflow(RuntimeException error) {
+        boolean retry = false;
+        for (Plugin plugin : plugins) {
+            retry |= plugin.overflow(error);
+        }
+        return retry;
+    }
+
     @Override
     public void response(ChatResponse response) {
         plugins.forEach(plugin -> plugin.response(response));

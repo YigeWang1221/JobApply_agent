@@ -1,5 +1,6 @@
 package jobapply.tools;
 
+import java.util.List;
 import jobapply.harness.policies.FieldIntent;
 
 /**
@@ -13,8 +14,17 @@ public sealed interface FillEvent {
     record Filled(BrowserTools.Call call, PageSnapshot before, PageSnapshot after, String notice) implements FillEvent {
     }
 
-    /** 填写工具失败（{@code message} 已遮值）：每个字段记下原因、见过的选项。 */
-    record NotFilled(BrowserTools.Call call, PageSnapshot page, String message) implements FillEvent {
+    /** 填写工具失败（{@code message} 和 {@code options} 已遮值）：每个字段记下原因、见过的选项、是否缺日。 */
+    record NotFilled(BrowserTools.Call call, PageSnapshot page, String message, List<String> options,
+                     boolean needDay) implements FillEvent {
+
+        public NotFilled {
+            options = options == null ? List.of() : List.copyOf(options);
+        }
+
+        public NotFilled(BrowserTools.Call call, PageSnapshot page, String message) {
+            this(call, page, message, List.of(), false);
+        }
     }
 
     /** 这个字段没有发出（只读框、自定义下拉上键入）：{@code note} 记在字段上。 */

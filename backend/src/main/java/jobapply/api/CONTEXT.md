@@ -10,7 +10,7 @@
 | --- | --- |
 | `LocalRequestGuard.java` | `OncePerRequestFilter` 请求守卫：校验 `Origin` 白名单并限制写请求须为 JSON（上传除外） |
 | `ApiErrors.java` | `@RestControllerAdvice` 全局异常处理，统一映射为 `{"error": "<原因>"}` 与对应 HTTP 状态码 |
-| `Views.java` | 只读视图组装器，构建 `JobView`、`PortalCheckView`、`ProposalView`、`RoundView` 及折叠对话消息流 |
+| `Views.java` | 只读视图组装器，构建 `JobView`、`PortalCheckView`、`ProposalView`、`RoundView` 及折叠对话消息流（P-002：Session 消息在压缩断点处插一条 `kind: "compaction"`，`text` 为摘要） |
 | `ProjectController.java` | `/api/projects`、`/api/jobs`：Project 列表/创建/更新/软删除、全局 Job 列表、新建 Session（201） |
 | `SessionController.java` | `/api/sessions/{id}`：读写对话、发消息（202 后台跑）、附件上传/读取、重生成与停止 |
 | `ApplicationController.java` | `/api/jobs/{jobId}`：投递段启动/状态/回复（202）、附件、停止、填写报告与工作区清理 |
@@ -25,17 +25,19 @@
 | `ProfileController.java` | `/api/profile` 事实分组浏览、项目卡中英修改与画像生成/确认 |
 | `ModelSettingsController.java`、`PersonalSettingsController.java` | `/api/settings/models`（提供方/Key/测试/用途/ChatGPT SIWC 登录）、`/api/settings/personal`（C 级敏感信息） |
 | `WorkerSettingsController.java`、`CheckSettingsController.java`、`ToolCallSettingsController.java` | 申请并发数、查状态间隔天数（全局与 Project 覆盖）、工具调用上限设置 |
+| `UsageController.java` | `GET /api/usage?range=all|30d|7d` 设置页「用量」聚合（总览 KPI、按日、按模型；只有 Token 与缓存命中率，不计价；range 不合法 400） |
+| `SkillController.java` | `/api/skills`（P-002）：列出 skill、`POST /import`（本机目录）与 `POST /import/zip`（multipart）导入、`PATCH /{name}` 启停、`DELETE /{name}` 软删进回收站 |
 | `AppStorageController.java`、`RagController.java`、`package-info.java` | `/api/app/storage` 数据目录检查与迁移配置、`/api/rag` 本地嵌入模型状态与下载触发、包说明 |
 
 ## 核心对外接口 / 入口
 
-- 实时事件流：`EventController.events`（`GET /api/events`）消费 `RuntimeEvents`，支持 `reset`/`caught_up` 对齐与断线重连。
+- 实时事件流：`EventController.events`（`GET /api/events`）消费 `RuntimeEvents`，支持 `reset`/`caught_up` 对齐与断线重连；`delta` 事件（`{session, job, kind, text}`，P002-T03）不带 SSE id，浏览器的 `Last-Event-ID` 停在上一条真事件上。
 - 长任务异步入口：`SessionController`、`ApplicationController`、`FollowupController`、`ImportRunController` 的触发写接口立即返回 `202 Accepted`，前端通过 `GET /api/events` 或轮询 `GET` 获取进度。
 - 系统配置与状态：`ModelSettingsController`、`PersonalSettingsController`、`AppStorageController`、`BrowserController`、`ProjectController`。
 
 ## 关键不变量与注意事项
 
-- **本地请求守卫（`LocalRequestGuard`）**：带 `Origin` 头时仅放行 `ApiProperties.allowedOrigins()`（无 `Origin` 如 `curl` 直接放行），否则返回 `403`；除 `GET/HEAD/OPTIONS` 外写请求必须为 `application/json`，仅 `POST /api/assets` 与 `/api/jobs/*/application|followup/attachments`、`/api/sessions/*/attachments` 允许 `multipart/form-data`，否则返回 `415`。
+- **本地请求守卫（`LocalRequestGuard`）**：带 `Origin` 头时仅放行 `ApiProperties.allowedOrigins()`（无 `Origin` 如 `curl` 直接放行），否则返回 `403`；除 `GET/HEAD/OPTIONS` 外写请求必须为 `application/json`，仅 `POST /api/assets` 与 `/api/jobs/*/application|followup/attachments`、`/api/sessions/*/attachments`、`/api/skills/import/zip` 允许 `multipart/form-data`，否则返回 `415`。
 - **绝不泄漏密钥与 C 级真值**：`ModelSettingsController` 仅返回 `keySet` 与末四位；`PersonalSettingsController` 仅返回键的「已设置/未设置」状态；`ApiErrors` 对未捕获或业务异常统一返回 `{"error": ...}` 且不泄露密钥。
 - **并发与生命周期冲突**：线程运行中或浏览器被占用时相关启动/切换请求返回 `409 Conflict`；`AppStorageController.save` 仅写入 `app.yaml` 并要求重启生效，不热切换也不搬迁旧数据。
 

@@ -7,8 +7,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import jobapply.domain.AgentRun;
 import jobapply.domain.ApplicationState;
 import jobapply.domain.FactClass;
@@ -59,8 +57,6 @@ public final class ApplicationStatePlugin implements Plugin {
     public static final String BLANK_REPLY = "我没有想好下一步。请看一下页面，告诉我接下来做什么。";
 
     private static final Set<String> TEXT_INPUTS = Set.of("textbox", "searchbox", "spinbutton");
-    /** 选下拉没选中时结果里的一个选项（{@code PlaywrightMcpClient.choices} 的写法）。 */
-    private static final Pattern OPTION_LINE = Pattern.compile("^\\s*- option \"(.*)\"\\s*$");
 
     private final Workbench bench;
     private final StorageLayout layout;
@@ -163,7 +159,7 @@ public final class ApplicationStatePlugin implements Plugin {
                         draft = true;
                     }
                 }
-                case FillEvent.NotFilled notFilled -> notFilled(notFilled.call(), notFilled.page(), notFilled.message());
+                case FillEvent.NotFilled notFilled -> notFilled(notFilled);
                 case FillEvent.Skipped skipped -> noteField(skipped.field(), skipped.page(), skipped.note());
                 case FillEvent.HandedOff handed -> {
                     // 申请状态里记成要用户填，报告里是「用户亲填」（C019）
@@ -292,18 +288,16 @@ public final class ApplicationStatePlugin implements Plugin {
     }
 
     /**
-     * 填写工具失败：每个字段记下原因；选下拉没选中时记下结果里列出的选项原文；日期 {@code need_day} 记成要问用户（C019）。
+     * 填写工具失败：每个字段记下原因；选下拉没选中时记下见过的选项原文；日期 {@code need_day} 记成要问用户（C019）。
      */
-    private void notFilled(BrowserTools.Call call, PageSnapshot page, String message) {
-        List<String> options = new ArrayList<>();
-        if (BrowserToolPolicy.SELECT_OPTION.equals(call.tool())) {
-            message.lines().map(OPTION_LINE::matcher).filter(Matcher::matches)
-                    .forEach(m -> options.add(m.group(1).replace("\\\"", "\"").replace("\\\\", "\\")));
-        }
-        boolean needDay = BrowserToolPolicy.SET_DATE.equals(call.tool()) && message.contains("need_day");
+    private void notFilled(FillEvent.NotFilled event) {
+        BrowserTools.Call call = event.call();
+        PageSnapshot page = event.page();
+        List<String> options = event.options();
+        boolean needDay = event.needDay();
+        String line = firstLine(event.message());
         for (FieldIntent field : call.fields()) {
             ApplicationState.Located at = bench.state().locate(field.field(), label(field, SnapshotIndex.of(page)));
-            String line = firstLine(message);
             bench.setState(at.state().update(at.id(), f -> {
                 ApplicationState.Field noted = needDay
                         ? f.withStatus(ApplicationState.NEEDS_USER, "need_day：要精确到日，问用户是哪一天")

@@ -223,6 +223,11 @@ public record StorageLayout(Path root) {
         return cacheDir().resolve("playwright-mcp");
     }
 
+    /** 模型用量账本（P-002）{@code usage/YYYY-MM.jsonl}：每次调模型一行，只记 Token 数，不计价。 */
+    public Path usageDir() {
+        return root.resolve("usage");
+    }
+
     /** 经验检索（C022）的向量索引 {@code cache/rag/}：删掉也能从原文件重建。 */
     public Path ragIndexDir() {
         return cacheDir().resolve("rag");
@@ -272,6 +277,11 @@ public record StorageLayout(Path root) {
 
     public Path jobEvents(String projectId, String jobId) {
         return jobDir(projectId, jobId).resolve("events.jsonl");
+    }
+
+    /** 投递工作台的上下文压缩断点（P-002-fix）：一行一次压缩，{@code run.conversation()} 原文不动。 */
+    public Path jobCompactions(String projectId, String jobId) {
+        return jobDir(projectId, jobId).resolve("compactions.jsonl");
     }
 
     /** 填写报告（草稿和定稿是同一个文件，草稿的头部标「草稿」）。 */
@@ -368,6 +378,11 @@ public record StorageLayout(Path root) {
 
     public Path transcript(String projectId, String sessionId) {
         return sessionDir(projectId, sessionId).resolve("transcript.jsonl");
+    }
+
+    /** 上下文压缩断点（P-002）：一行一次压缩，{@code transcript.jsonl} 原文不动。 */
+    public Path sessionCompactions(String projectId, String sessionId) {
+        return sessionDir(projectId, sessionId).resolve("compactions.jsonl");
     }
 
     /** Subagent 的运行记录（C030 Slice 5）：一次子运行一个 {@code <subId>.json}，不进父运行的对话。 */

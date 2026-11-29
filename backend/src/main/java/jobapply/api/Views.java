@@ -29,6 +29,7 @@ import jobapply.domain.Timestamps;
 import jobapply.harness.policies.SubmitWords;
 import jobapply.persistence.AttachmentStore;
 import jobapply.persistence.JobLedger;
+import jobapply.persistence.SessionCompactions;
 import jobapply.persistence.SessionRepository;
 import jobapply.workflow.ApplicationException;
 import jobapply.workflow.JobThreadService;
@@ -198,6 +199,8 @@ final class Views {
 
         static final String REPORT = "report";
         static final String STATUS = "status";
+        /** 上下文压缩断点（P-002）：{@code text} 是摘要，放在断点处；界面是一条可折叠的分隔条，上面的原文照常显示。 */
+        static final String COMPACTION = "compaction";
 
         ChatMessage(String role, String text, List<ToolStep> tools, List<ProcessStep> steps, String at,
                     List<ChatAttachment> attachments) {
@@ -428,8 +431,16 @@ final class Views {
      * {@code attachmentUrl} 是读附件的路径前缀（后面接附件编号）。
      */
     static List<ChatMessage> messages(List<AgentRun.Turn> turns, RuntimeEvents.InFlight live, String attachmentUrl) {
+        return messages(turns, live, attachmentUrl, List.of());
+    }
+
+    /**
+     * 同上；{@code compactions} 是投递工作台的上下文压缩断点（P-002-fix），在 {@code from} 那条之前插压缩分隔条。
+     */
+    static List<ChatMessage> messages(List<AgentRun.Turn> turns, RuntimeEvents.InFlight live, String attachmentUrl,
+                                      List<SessionCompactions.Record> compactions) {
         return timed(turns.stream().map(turn -> new SessionRepository.TimedTurn(null, turn)).toList(), live,
-                attachmentUrl);
+                attachmentUrl, compactions);
     }
 
     /**
@@ -437,6 +448,15 @@ final class Views {
      */
     static List<ChatMessage> timed(List<SessionRepository.TimedTurn> turns, RuntimeEvents.InFlight live,
                                    String attachmentUrl) {
+        return timed(turns, live, attachmentUrl, List.of());
+    }
+
+    /**
+     * 同上；{@code compactions} 是 Session 的上下文压缩断点（P-002），在它的 {@code from} 那条对话之前插一条
+     * {@link ChatMessage#COMPACTION}。原文一条不少。
+     */
+    static List<ChatMessage> timed(List<SessionRepository.TimedTurn> turns, RuntimeEvents.InFlight live,
+                                   String attachmentUrl, List<SessionCompactions.Record> compactions) {
         List<SessionRepository.TimedTurn> all = new ArrayList<>(turns);
         Map<String, AgentRun.ToolResult> liveResults = Map.of();
         if (live != null) {
@@ -454,8 +474,17 @@ final class Views {
         Map<String, Integer> openSteps = new LinkedHashMap<>();
         List<ToolStep> tools = null;
         List<ProcessStep> steps = null;
-        for (SessionRepository.TimedTurn timed : all) {
+        for (int i = 0; i < all.size(); i++) {
+            SessionRepository.TimedTurn timed = all.get(i);
             AgentRun.Turn turn = timed.turn();
+            for (SessionCompactions.Record compaction : compactions) {
+                if (compaction.from() == i && i < turns.size()) {
+                    out.add(new ChatMessage(AgentRun.Turn.ASSISTANT, compaction.summary(), List.of(), List.of(),
+                            compaction.at(), List.of(), ChatMessage.COMPACTION));
+                    tools = null;
+                    steps = null;
+                }
+            }
             switch (turn.role()) {
                 case AgentRun.Turn.USER -> {
                     out.add(new ChatMessage(AgentRun.Turn.USER, turn.text(), List.of(), List.of(), timed.at(),
@@ -569,6 +598,7 @@ final class Views {
             case "read_resume" -> args.get("file") != null ? "文件 " + args.get("file") : string(args.get("key"));
             case "choose_resume" -> join(string(args.get("job")), string(args.get("asset")), string(args.get("attachment")));
             case "read_skill" -> string(args.get("name"));
+            case "run_skill_script" -> join(string(args.get("skill")), string(args.get("script")));
             case "ask_user" -> "交给用户";
             case "update_plan" -> "更新计划";
             case "update_state" -> args.get("stage") instanceof String stage && !stage.isBlank() ? "更新申请状态：" + stage.strip()

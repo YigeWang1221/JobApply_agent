@@ -672,7 +672,8 @@ export type ChatMessage =
   | {
     role: "assistant"; text: string | null; tools: ToolStep[]; steps?: ProcessStep[] | null; at: string | null;
     // C006-fix-final-reply：report 申请线程回报（界面不显示，2026-11-07）；status 一次运行的结束说明；模型的消息没有
-    kind?: "report" | "status" | null;
+    // P-002：compaction 上下文压缩断点，text 是摘要；放在断点处，上面的原文照常显示
+    kind?: "report" | "status" | "compaction" | null;
   };
 
 // 一次 Subagent 运行（C030）：父运行用 delegate 交出去的一件事，或者查状态。messages 只有读单个时才带
@@ -777,6 +778,22 @@ export interface ToolCallSettings {
   defaultPerMessage: number;
 }
 
+// Skill 管理（P-002）：playbook/skills/ 下的一个 skill。bundled = 预置（删掉后下次启动补回），hasScripts = 带 scripts/
+export interface SkillEntry {
+  name: string;
+  description: string;
+  path: string;
+  group: string;
+  enabled: boolean;
+  bundled: boolean;
+  hasScripts: boolean;
+}
+
+export interface SkillListing {
+  skills: SkillEntry[];
+  unavailable: { path: string; reason: string }[];
+}
+
 // 敏感信息（C014-D）：一个键的名字和「已设置 / 未设置」，从不带值
 export interface PersonalKey {
   key: string;
@@ -785,6 +802,51 @@ export interface PersonalKey {
   fields: string;
   preset: boolean;
   set: boolean;
+}
+
+// 设置页「用量」（P-002）：GET /api/usage?range=all|30d|7d。只有 Token 数和缓存命中率，不计价
+export type UsageRange = "all" | "30d" | "7d";
+
+export interface UsageTotals {
+  sessions: number;
+  messages: number; // 模型回复次数
+  input: number; // 含缓存命中
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  total: number;
+  cacheHitRate: number | null; // 0–1；没有输入时为 null
+  activeDays: number;
+  peakHour: number | null; // 0–23
+  topModel: string | null;
+}
+
+export interface UsageDay {
+  date: string; // YYYY-MM-DD（本机时区）
+  messages: number;
+  tokens: number;
+  models: Record<string, number>;
+}
+
+export interface UsageModel {
+  model: string;
+  provider: string | null;
+  messages: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  total: number;
+  cacheHitRate: number | null;
+  share: number; // 0–1
+}
+
+export interface UsageReport {
+  range: UsageRange;
+  from: string | null;
+  to: string;
+  totals: UsageTotals;
+  days: UsageDay[];
+  models: UsageModel[];
 }
 
 const MODELS = "/api/settings/models";
@@ -840,6 +902,13 @@ export const api = {
   toolCallSettings: () => request<ToolCallSettings>("GET", "/api/settings/tool-calls"),
   saveToolCallSettings: (perRun: number, perMessage: number) =>
     request<ToolCallSettings>("PUT", "/api/settings/tool-calls", { perRun, perMessage }),
+  usage: (range: UsageRange) => request<UsageReport>("GET", `/api/usage?range=${range}`),
+  skills: () => request<SkillListing>("GET", "/api/skills"),
+  importSkillDir: (path: string) => request<SkillEntry>("POST", "/api/skills/import", { path }),
+  importSkillZip: (file: File) => uploadFile<SkillEntry>("/api/skills/import/zip", file),
+  setSkillEnabled: (name: string, enabled: boolean) =>
+    request<SkillEntry>("PATCH", `/api/skills/${enc(name)}`, { enabled }),
+  deleteSkill: (name: string) => request<{ name: string; trash: string }>("DELETE", `/api/skills/${enc(name)}`),
 
   personalKeys: () => request<{ keys: PersonalKey[] }>("GET", PERSONAL),
   savePersonal: (key: string, value: string, label?: string) =>
