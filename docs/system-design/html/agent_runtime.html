@@ -1,0 +1,1334 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JobApply Agent 运行时</title>
+<style>
+/* ==== SUITE SHARED BEGIN ==== */
+/* JobApply 架构可视化套件的共用样式：各页原样复制这一整段，不在页内改。说明见同目录 README.md。 */
+
+/* ---------- 1. 颜色与尺寸 ---------- */
+:root {
+  --bg: #FAF9F5;
+  --surface: #FFFFFF;
+  --ink: #17251F;
+  --muted: #526159;
+  --border: #C5D0C8;
+  --border-light: #DCE3DD;
+  --soft: #F1F4F1;
+  --forest: #21634B;
+  --forest-wash: #EDF3EE;
+  --slate: #2F4A60;
+  --slate-wash: #EBF0F4;
+  --ochre: #8A6A2E;
+  --ochre-wash: #F6EFDF;
+  --risk: #9B3B2E;
+  --risk-wash: #F7E9E6;
+  --shadow: 0 1px 2px rgba(23, 37, 31, .06), 0 4px 12px rgba(23, 37, 31, .05);
+  --radius: 8px;
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121815; --surface: #1A221E; --ink: #E3EAE5; --muted: #9DB0A5;
+    --border: #3A4A42; --border-light: #2C3832; --soft: #212B26;
+    --forest: #5FB08E; --forest-wash: #1E3329;
+    --slate: #8CB0CF; --slate-wash: #1F2C38;
+    --ochre: #D2AE67; --ochre-wash: #352C1A;
+    --risk: #E08B7C; --risk-wash: #3A2320;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 12px rgba(0, 0, 0, .25);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121815; --surface: #1A221E; --ink: #E3EAE5; --muted: #9DB0A5;
+  --border: #3A4A42; --border-light: #2C3832; --soft: #212B26;
+  --forest: #5FB08E; --forest-wash: #1E3329;
+  --slate: #8CB0CF; --slate-wash: #1F2C38;
+  --ochre: #D2AE67; --ochre-wash: #352C1A;
+  --risk: #E08B7C; --risk-wash: #3A2320;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 12px rgba(0, 0, 0, .25);
+  color-scheme: dark;
+}
+
+/* 色调类：给节点、徽章、卡片设置 --fc（前景）和 --fw（底色） */
+.tone-forest { --fc: var(--forest); --fw: var(--forest-wash); }
+.tone-slate  { --fc: var(--slate);  --fw: var(--slate-wash); }
+.tone-ochre  { --fc: var(--ochre);  --fw: var(--ochre-wash); }
+.tone-ink    { --fc: var(--ink);    --fw: var(--soft); }
+.tone-muted  { --fc: var(--muted);  --fw: var(--soft); }
+.tone-risk   { --fc: var(--risk);   --fw: var(--risk-wash); }
+
+/* ---------- 2. 基础 ---------- */
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 15px/1.65 var(--font);
+}
+a { color: var(--slate); }
+code, .path { font-family: var(--mono); font-size: .86em; }
+code { background: var(--soft); border: 1px solid var(--border-light); border-radius: 4px; padding: 0 .3em; }
+.path { color: var(--forest); word-break: break-all; }
+.wrap { max-width: 1320px; margin: 0 auto; padding: 0 24px 64px; }
+h1, h2, h3 { line-height: 1.3; margin: 0; }
+h2 { font-size: 1.2rem; margin: 28px 0 12px; }
+h3 { font-size: 1rem; margin: 18px 0 8px; }
+p { margin: 0 0 10px; }
+.muted { color: var(--muted); }
+
+/* ---------- 3. 顶部：套件导航 + 页头 ---------- */
+.suite-nav {
+  position: sticky; top: 0; z-index: 20;
+  background: var(--surface); border-bottom: 1px solid var(--border-light);
+}
+.suite-nav .inner {
+  max-width: 1320px; margin: 0 auto; padding: 0 24px;
+  display: flex; align-items: center; gap: 4px; overflow-x: auto;
+}
+.suite-nav .brand { font-weight: 700; margin-right: 12px; white-space: nowrap; }
+.suite-nav a {
+  padding: 12px 10px; color: var(--muted); text-decoration: none; white-space: nowrap;
+  border-bottom: 2px solid transparent; font-size: .92rem;
+}
+.suite-nav a:hover { color: var(--ink); }
+.suite-nav a[aria-current="page"] { color: var(--forest); border-bottom-color: var(--forest); font-weight: 600; }
+.suite-nav .spacer { flex: 1; }
+.btn {
+  font: inherit; font-size: .85rem; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer; white-space: nowrap;
+}
+.btn:hover { background: var(--soft); }
+.btn:focus-visible, .tabs a:focus-visible, .suite-nav a:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
+
+header.page-head { padding: 28px 0 8px; }
+header.page-head h1 { font-size: 1.6rem; }
+header.page-head .sub { color: var(--muted); max-width: 860px; margin-top: 8px; }
+
+/* ---------- 4. 页内 tabs ---------- */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 18px 0 20px; overflow-x: auto; }
+.tabs a {
+  padding: 8px 14px; color: var(--muted); text-decoration: none; white-space: nowrap;
+  border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; margin-bottom: -1px;
+}
+.tabs a:hover { color: var(--ink); }
+.tabs a[aria-selected="true"] { color: var(--ink); background: var(--surface); border-color: var(--border); font-weight: 600; }
+.tab-panel { display: none; }
+.tab-panel.active { display: block; }
+
+/* ---------- 5. 左图右详情 ---------- */
+.split { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 20px; align-items: start; }
+.diagram-box {
+  background: var(--surface); border: 1px solid var(--border-light); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 12px;
+}
+.diagram-box .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--muted); font-size: .85rem; }
+.diagram-box svg { display: block; width: 100%; height: auto; }
+.detail {
+  position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--border-light); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 18px 20px; font-size: .92rem;
+}
+.detail .kick { display: flex; align-items: center; gap: 8px; color: var(--fc, var(--muted)); font-size: .78rem; font-weight: 600; letter-spacing: .04em; }
+.detail .kick i { width: 10px; height: 10px; border-radius: 2px; background: var(--fc, var(--muted)); }
+.detail h2 { margin: 6px 0 6px; font-size: 1.15rem; }
+.detail .paths { margin: 0 0 10px; padding: 0; list-style: none; }
+.detail .paths li { margin: 2px 0; }
+.detail .one { background: var(--fw, var(--soft)); border-left: 3px solid var(--fc, var(--border)); padding: 8px 10px; border-radius: 4px; }
+.detail h3 { font-size: .85rem; color: var(--muted); margin: 14px 0 6px; }
+.detail ul { margin: 0; padding-left: 18px; }
+.detail li { margin: 3px 0; }
+.io { display: grid; grid-template-columns: max-content 1fr; gap: 4px 10px; }
+.io b { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.io > div { min-width: 0; }
+/* 长代码路径和标识符在面板与表格里允许任意处断行，不撑破容器 */
+.detail code, .detail .path, .data-table code, .data-table .path { overflow-wrap: anywhere; }
+.step-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--border-light); color: var(--muted); font-size: .82rem; }
+
+/* ---------- 6. SVG 图元素（颜色全走变量，暗色自动跟随） ---------- */
+.dg-node { cursor: pointer; outline: none; transition: opacity .15s; }
+.dg-node .card { fill: var(--surface); stroke: var(--border); stroke-width: 1.2; }
+.dg-node .stripe { fill: var(--fc, var(--muted)); }
+.dg-node .title { fill: var(--ink); font: 600 16px var(--font); }
+.dg-node .subtitle { fill: var(--muted); font: 12.5px var(--font); }
+.dg-node .chip rect { fill: var(--fw, var(--soft)); stroke: none; }
+.dg-node .chip text { fill: var(--fc, var(--muted)); font: 11.5px var(--mono); }
+.dg-node:hover .card, .dg-node:focus-visible .card { stroke: var(--fc); stroke-width: 2; }
+.dg-node.sel .card { stroke: var(--fc); stroke-width: 2.4; }
+.dg-edge path { fill: none; stroke: var(--border); stroke-width: 1.6; transition: opacity .15s; }
+.dg-edge.dashed path { stroke-dasharray: 5 4; }
+.dg-edge .elabel rect { fill: var(--bg); stroke: var(--border-light); }
+.dg-edge .elabel text { fill: var(--muted); font: 12px var(--font); }
+.dg-edge.hl path { stroke: var(--forest); stroke-width: 2.2; }
+.dg-edge.hl .elabel text { fill: var(--ink); }
+.dg-group rect { fill: none; stroke: var(--border); stroke-dasharray: 4 4; }
+.dg-group text { fill: var(--muted); font: 600 11px var(--font); letter-spacing: .05em; }
+.arrow-head { fill: var(--border); }
+.arrow-head.hl { fill: var(--forest); }
+.dim { opacity: .22; }
+
+/* ---------- 7. 图例 ---------- */
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .82rem; color: var(--muted); margin: 0 0 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 14px; height: 10px; border-radius: 2px; background: var(--fc, var(--muted)); }
+.legend i.line { height: 0; border-top: 2px solid var(--border); background: none; width: 22px; }
+.legend i.line.dashed { border-top-style: dashed; }
+
+/* ---------- 8. 卡片、表格、徽章 ---------- */
+.section-card {
+  background: var(--surface); border: 1px solid var(--border-light); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 16px 20px; margin: 0 0 16px;
+}
+.section-card > h3:first-child, .section-card > h2:first-child { margin-top: 0; }
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+a.section-card { display: block; color: inherit; text-decoration: none; border-top: 3px solid var(--fc, var(--border)); }
+a.section-card:hover { border-color: var(--fc, var(--border)); }
+a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
+
+.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border-light); border-radius: var(--radius); box-shadow: var(--shadow); }
+.data-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.data-table th, .data-table td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--border-light); }
+.data-table th { background: var(--soft); color: var(--muted); font-weight: 600; white-space: nowrap; }
+.data-table tr:last-child td { border-bottom: none; }
+.data-table tr.highlight-row td { background: var(--forest-wash); }
+.data-table tr.fail-row td { background: var(--risk-wash); }
+
+.badge { display: inline-block; font-size: .75rem; font-weight: 600; line-height: 1.6; padding: 0 8px; border-radius: 10px; color: var(--fc); background: var(--fw); white-space: nowrap; }
+.badge.done { --fc: var(--forest); --fw: var(--forest-wash); }
+.badge.open { --fc: var(--slate); --fw: var(--slate-wash); }
+.badge.deferred { --fc: var(--muted); --fw: var(--soft); }
+.badge.risk { --fc: var(--risk); --fw: var(--risk-wash); }
+
+/* 演进卡：试过什么 / 坏在哪 / 怎么解决 */
+.roadmap-card { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; padding: 0; overflow: hidden; }
+.roadmap-card > div { padding: 12px 16px; border-right: 1px solid var(--border-light); }
+.roadmap-card > div:last-child { border-right: none; }
+.roadmap-card .tried b { color: var(--slate); }
+.roadmap-card .broke b { color: var(--risk); }
+.roadmap-card .solved b { color: var(--forest); }
+.roadmap-card .head { grid-column: 1 / -1; padding: 10px 16px; border-bottom: 1px solid var(--border-light); border-right: none; font-weight: 600; background: var(--soft); }
+
+/* 问题卡：现象 / 根因 / 修正 */
+.fault-card { border-left: 4px solid var(--fc, var(--risk)); }
+.fault-card dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0 0; }
+.fault-card dt { color: var(--muted); font-weight: 600; }
+.fault-card dd { margin: 0; }
+
+/* ---------- 9. 窄屏 ---------- */
+@media (max-width: 960px) {
+  .split { grid-template-columns: 1fr; }
+  .detail { position: static; max-height: none; }
+  .roadmap-card { grid-template-columns: 1fr; }
+  .roadmap-card > div { border-right: none; border-bottom: 1px solid var(--border-light); }
+}
+@media (max-width: 600px) {
+  .wrap, .suite-nav .inner { padding-left: 16px; padding-right: 16px; }
+  header.page-head h1 { font-size: 1.35rem; }
+  .io, .fault-card dl { grid-template-columns: 1fr; }
+}
+/* ==== SUITE SHARED END ==== */
+</style>
+</head>
+<body>
+<nav class="suite-nav" data-page="agent_runtime.html"></nav>
+
+<main class="wrap">
+  <header class="page-head">
+    <h1>Agent 运行时</h1>
+    <p class="sub">Session 对话、投递段、后续段和所有子任务跑的是同一个循环 <code>AgentLoopEngine</code>，差别只在 Mode：系统提示词、工具集、插件组合。流程上的事交给模型判断，代码只守用户定下的线：不替用户点最终提交，C 级明文不进模型。这页按「一轮循环 → 插件钩子 → Mode 与工具集 → 安全链路 → Skill」讲清每一块在哪个文件、出问题去哪看。</p>
+  </header>
+
+  <nav class="tabs">
+    <a data-tab="loop">循环</a>
+    <a data-tab="plugins">插件与钩子</a>
+    <a data-tab="modes">Mode 与工具集</a>
+    <a data-tab="safety">安全链路</a>
+    <a data-tab="skills">Skill</a>
+  </nav>
+
+  <!-- 循环 -->
+  <section class="tab-panel" id="tab-loop">
+    <div class="legend">
+      <span class="tone-forest"><i></i>循环步骤</span>
+      <span class="tone-ochre"><i></i>插件钩子</span>
+      <span class="tone-slate"><i></i>模型</span>
+      <span class="tone-ink"><i></i>结束方式（LoopEnd）</span>
+      <span class="tone-muted"><i></i>推给界面</span>
+      <span><i class="line"></i>主流程</span>
+      <span><i class="line dashed"></i>分支 / 推送</span>
+    </div>
+    <div class="split">
+      <div class="diagram-box">
+        <div class="toolbar">
+          <span>一轮循环：悬停看上下游，点击看类与方法、怎么定位问题</span>
+          <button class="btn" type="button" data-reset="loop-map">复位</button>
+        </div>
+        <svg id="loop-map" aria-label="AgentLoopEngine 一轮循环的步骤图"></svg>
+      </div>
+      <aside class="detail" id="loop-detail" aria-live="polite"></aside>
+    </div>
+    <div class="card-grid">
+      <div class="section-card tone-forest">
+        <h3>谁来跑这个循环</h3>
+        <p>调用方都经 <span class="path">backend/src/main/java/jobapply/agents/AgentLauncher.java</span> 取一个 <code>BaseAgent</code>，再由 <code>BaseAgent.run</code> 按 Mode 装好工具和插件、建 <code>AgentLoopEngine</code> 跑到结束。</p>
+      </div>
+      <div class="section-card tone-ochre">
+        <h3>停止与插话</h3>
+        <p><code>RunControl</code> 里的 <code>stop</code> 每次调模型、每个工具之前都查；用户插的话进收件箱，下一次调模型之前才加进对话，正在执行的工具不打断。</p>
+      </div>
+      <div class="section-card tone-slate">
+        <h3>模型出错</h3>
+        <p><code>ModelCaller</code> 只对临时错误重试，从 5 秒起翻倍、单次最多等 30 秒，总共不超过 2 分钟；重试也不行就抛出，调用方把这次运行记为出错。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 插件与钩子 -->
+  <section class="tab-panel" id="tab-plugins">
+    <div class="section-card">
+      <h3>插件怎么接上</h3>
+      <p>插件接口是 <span class="path">backend/src/main/java/jobapply/harness/plugins/Plugin.java</span>，8 个钩子都有默认实现，插件只覆盖用得到的。<code>BaseAgent.plugins</code> 按 Mode 的 <code>plugins:</code> 顺序建插件，最后自动接上 <code>EndingPlugin</code> 和 <code>UsagePlugin</code>，组成 <code>PluginChain</code>。PluginChain 按顺序调同一个钩子：<code>prompt</code> / <code>tools</code> / <code>toolAfter</code> 依次接力，<code>toolBefore</code> 第一个返回结果的插件生效（后面的不再调），<code>overflow</code> 只要有一个插件答应就重试。</p>
+      <p class="muted">包里共 14 个类：10 个插件实现，加上 <code>Plugin</code>、<code>PluginChain</code>、<code>ContextView</code>（每次调模型前要发的东西）和 <code>LoopDetector</code>（打转检测，由 LoopReminderPlugin 用）。</p>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>插件</th><th>Mode 里的名字</th><th>用在哪些 Mode</th><th>prompt</th><th>tools</th><th>context</th><th>overflow</th><th>response</th><th>toolBefore</th><th>toolAfter</th><th>on（听哪些事件）</th></tr></thead>
+        <tbody>
+          <tr><td><code>ResearchContextPlugin</code></td><td><code>research-context</code></td><td>session、web-research</td><td>—</td><td>—</td><td>是</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+          <tr><td><code>FollowupContextPlugin</code></td><td><code>followup-context</code></td><td>followup、portal-check、interview-prep</td><td>—</td><td>—</td><td>是</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+          <tr class="highlight-row"><td><code>ApplicationStatePlugin</code></td><td><code>application-state</code></td><td>apply</td><td>—</td><td>—</td><td>是</td><td>—</td><td>—</td><td>—</td><td>是</td><td>Heard、RoundDone、LimitReached、Finished</td></tr>
+          <tr><td><code>JobPagePlugin</code></td><td><code>job-page</code></td><td>apply</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>Started</td></tr>
+          <tr><td><code>PageElisionPlugin</code></td><td><code>page-elision</code></td><td>session、apply、followup、web-research、portal-check</td><td>—</td><td>—</td><td>是</td><td>—</td><td>—</td><td>—</td><td>是</td><td>PageShown</td></tr>
+          <tr><td><code>LoopReminderPlugin</code></td><td><code>loop-reminder</code></td><td>apply、web-research</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>是</td><td>PageShown</td></tr>
+          <tr><td><code>OldResultsPlugin</code></td><td><code>old-results</code></td><td>session、web-research</td><td>—</td><td>—</td><td>是</td><td>—</td><td>—</td><td>—</td><td>—</td><td>Started</td></tr>
+          <tr><td><code>CompactionPlugin</code></td><td><code>compaction</code>（必须排最后）</td><td>session、apply</td><td>—</td><td>—</td><td>是</td><td>是</td><td>是</td><td>—</td><td>—</td><td>—</td></tr>
+          <tr class="highlight-row"><td><code>EndingPlugin</code></td><td>自动接上</td><td>全部</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>LimitReached、Finished</td></tr>
+          <tr class="highlight-row"><td><code>UsagePlugin</code></td><td>自动接上（链尾）</td><td>全部</td><td>—</td><td>—</td><td>—</td><td>—</td><td>是</td><td>—</td><td>—</td><td>—</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="muted">「是」= 这个插件覆盖了这个钩子（按代码里的 <code>@Override</code> 核对）。<code>prompt</code>、<code>tools</code>、<code>toolBefore</code> 三个钩子现在没有插件实现，PluginChain 仍然在循环里调用它们（建循环时调 prompt / tools，每个工具执行前调 toolBefore），留给以后用。提交守卫和 <code>{KEY}</code> 替换不在插件里，在浏览器填写工具里，见「安全链路」。</p>
+
+    <div class="card-grid">
+      <div class="section-card tone-ochre">
+        <h3>上下文由谁拼</h3>
+        <p>每次调模型前建一个新的 <code>ContextView</code>，各插件的 <code>context</code> 依次改它：<code>research-context</code> / <code>followup-context</code> / <code>application-state</code> 放每一步重新生成的上下文（资料、偏好、skill 目录），<code>page-elision</code> 只留最新一份页面，<code>old-results</code> 截短以前读过的网页，<code>compaction</code> 最后截掉前面、换成摘要锚点。存下的对话不改，只改发给模型的那份。</p>
+      </div>
+      <div class="section-card tone-forest">
+        <h3>收尾按三种样式</h3>
+        <p><code>EndingPlugin.Style</code>：Mode 里有 <code>application-state</code> 时是 <code>STATE</code>（申请状态由 ApplicationStatePlugin 写）；子运行是 <code>HAND_BACK</code>（什么都不补，结果交回父运行）；其余是 <code>REPLY</code>（把模型的文字写成给用户的回复，停下时回一句已停止，到上限时在总结后补「回复继续」）。</p>
+      </div>
+      <div class="section-card tone-slate">
+        <h3>压缩什么时候发生</h3>
+        <p><code>CompactionPlugin</code> 估算这次要发的 token 到了窗口的 80% 就压缩，从后往前留约 20% 窗口的原文，之前的交给模型写摘要；服务商报上下文超长时 <code>overflow</code> 答应下一次强制压缩，循环重拼消息再调一次。断点记在 <code>compactions.jsonl</code>。只用于 Session 和申请工作台，后续段装它会直接报错。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Mode 与工具集 -->
+  <section class="tab-panel" id="tab-modes">
+    <div class="section-card">
+      <h3>Mode 是什么</h3>
+      <p>一个 Mode 是一个 Markdown 文件：frontmatter 写装配（工具集、插件、能交给哪些子 Mode、循环参数、文字模板），正文就是系统提示词。内置 8 个在 <span class="path">backend/src/main/resources/modes/</span>；<code>Modes.get</code> 每次运行开始时现读，先找 <code>storage/modes/&lt;name&gt;.md</code>（用户覆盖），没有再用内置的。用户的旧文件缺 <code>needs-job</code> 或某段 <code>templates</code> 时用内置同名 Mode 的那一段。写错（工具集、插件、allow-tools 不认识）直接报错，不悄悄回退。</p>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Mode</th><th>做什么</th><th>tools（工具集）</th><th>allow-tools</th><th>plugins</th><th>subagents</th><th>needs-job</th><th>tool-call-limit</th><th>skills 范围</th><th>templates</th></tr></thead>
+        <tbody>
+          <tr class="highlight-row"><td><code>session</code></td><td>Session 对话：找岗位、调研、候选池、开始申请</td><td>research、delegate、skill-scripts</td><td>全部</td><td>research-context、old-results、page-elision、compaction</td><td>web-research、resume-match</td><td>否</td><td>per-message</td><td>只列 research 组</td><td>compaction</td></tr>
+          <tr class="highlight-row"><td><code>apply</code></td><td>投递段：排简历、在用户的 Chrome 里填表，停在最终提交前</td><td>browser-fill、apply-control、workbench-fill、delegate、skill-scripts</td><td>全部</td><td>application-state、job-page、page-elision、loop-reminder、compaction</td><td>resume-match、reflect</td><td>否</td><td>per-run</td><td>不限</td><td>opening-chosen、opening-skipped、opening-resume-first、compaction</td></tr>
+          <tr class="highlight-row"><td><code>followup</code></td><td>后续段：笔试、面试、复盘、记状态</td><td>followup、workbench-followup、delegate、skill-scripts</td><td>全部</td><td>followup-context、page-elision</td><td>portal-check、interview-prep</td><td>否</td><td>per-message</td><td>去掉 components、research 组和 apply-form</td><td>—</td></tr>
+          <tr><td><code>web-research</code></td><td>子任务：搜索、读详情页、上官网核验，要入池时当场 add_lead</td><td>research</td><td>web_search、web_fetch、list_jobs、add_lead、update_lead、read_skill 和 8 个只读浏览器工具</td><td>research-context、old-results、page-elision、loop-reminder</td><td>—</td><td>否</td><td>per-message</td><td>只列 research 组</td><td>—</td></tr>
+          <tr><td><code>resume-match</code></td><td>子任务：读 JD 和全部简历，交回排名和修改建议</td><td>followup、experience</td><td>read_jd、list_resumes、read_resume、search_experience、read_skill</td><td>（无）</td><td>—</td><td>是</td><td>per-message</td><td>不限</td><td>—</td></tr>
+          <tr><td><code>reflect</code></td><td>子任务：读脱敏后的投递记录，有摩擦时更新站点 / 公司 / 教训 / skill</td><td>reflect</td><td>全部</td><td>（无）</td><td>—</td><td>是</td><td>per-message</td><td>不限</td><td>—</td></tr>
+          <tr><td><code>portal-check</code></td><td>子任务：只读查官网状态，用 record_portal_check 记建议</td><td>portal-check、followup</td><td>record_portal_check、read_jd、read_skill 和 6 个只读浏览器工具</td><td>followup-context、page-elision</td><td>—</td><td>是</td><td>per-message</td><td>同 followup</td><td>task</td></tr>
+          <tr><td><code>interview-prep</code></td><td>子任务：整理可能被问的问题和准备提纲，沉淀到复盘</td><td>followup、experience</td><td>read_jd、read_resume、search_experience、save_review、remember、read_skill</td><td>followup-context</td><td>—</td><td>是</td><td>per-message</td><td>同 followup</td><td>—</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="muted">每个 Mode 都另有 <code>drop-reply-when-stopped</code>（只有 apply 是 true：用户已要求停止时丢掉刚回来的回复直接停）和 <code>limit-note</code>（到上限时给模型的系统说明）。plugins 一栏不含每次自动接上的 EndingPlugin 和 UsagePlugin。</p>
+
+    <div class="legend">
+      <span class="tone-forest"><i></i>第 0 层：Session</span>
+      <span class="tone-ochre"><i></i>第 1 层：Job 线程</span>
+      <span class="tone-slate"><i></i>子任务 Mode</span>
+      <span class="tone-muted"><i></i>系统直接起</span>
+      <span><i class="line"></i>delegate（父 Mode 的 subagents:）</span>
+      <span><i class="line dashed"></i>开始申请 / 系统起</span>
+    </div>
+    <div class="split">
+      <div class="diagram-box">
+        <div class="toolbar">
+          <span>Mode 之间谁能交给谁（单向，最深第 2 层）</span>
+          <button class="btn" type="button" data-reset="mode-map">复位</button>
+        </div>
+        <svg id="mode-map" aria-label="Mode 与 Subagent 委托关系图"></svg>
+      </div>
+      <aside class="detail" id="mode-detail" aria-live="polite"></aside>
+    </div>
+
+    <h2>工具集</h2>
+    <p>工具集登记在 <span class="path">backend/src/main/java/jobapply/harness/runtime/ToolRegistry.java</span> 一处，共 11 个。Mode 的 <code>tools:</code> 写工具集名字，<code>allow-tools:</code> 不为空时只留这些名字。工具的定义和执行写在一起（<span class="path">backend/src/main/java/jobapply/tools/Tool.java</span>），建的时候拿到这次运行的 <code>RunContext</code>。</p>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>工具集</th><th>工厂</th><th>给模型的工具</th><th>用在哪些 Mode</th></tr></thead>
+        <tbody>
+          <tr class="highlight-row"><td><code>browser-fill</code></td><td><span class="path">backend/src/main/java/jobapply/tools/BrowserFillTools.java</span></td><td>browser_snapshot、find、navigate、click、type、fill_form、select_option、set_date、file_upload、press_key、wait_for，browser_tabs；提交守卫、<code>{KEY}</code> 替换、快照遮值都在里面</td><td>apply</td></tr>
+          <tr><td><code>apply-control</code></td><td><span class="path">backend/src/main/java/jobapply/tools/ControlTools.java</span></td><td>ask_user、update_state、read_skill、list_resumes、read_resume、choose_resume、read_jd、remember、finish（另有不对模型列出的 update_plan，只认旧对话里的调用）</td><td>apply</td></tr>
+          <tr><td><code>workbench-fill</code></td><td><span class="path">backend/src/main/java/jobapply/tools/WorkbenchTools.java</span>（<code>fill</code>）</td><td>mark_submitted、search_experience、record_outcome</td><td>apply</td></tr>
+          <tr><td><code>research</code></td><td><span class="path">backend/src/main/java/jobapply/tools/ResearchTools.java</span></td><td>web_search、web_fetch、list_jobs、add_lead、update_lead、start_application、list_resumes、read_resume、choose_resume、ask_user、read_skill、remember，加只读浏览器（<code>BrowserReadTools</code>）</td><td>session、web-research</td></tr>
+          <tr><td><code>followup</code></td><td><span class="path">backend/src/main/java/jobapply/tools/FollowupTools.java</span>（<code>create</code>）</td><td>record_status、record_round、save_review、read_resume、read_jd、list_resumes、ask_user、read_skill、remember，加只读浏览器</td><td>followup、portal-check、resume-match、interview-prep</td></tr>
+          <tr><td><code>portal-check</code></td><td><span class="path">backend/src/main/java/jobapply/tools/FollowupTools.java</span>（<code>portalCheck</code>）</td><td>record_portal_check</td><td>portal-check</td></tr>
+          <tr><td><code>workbench-followup</code></td><td><span class="path">backend/src/main/java/jobapply/tools/WorkbenchTools.java</span>（<code>followup</code>）</td><td>search_experience、record_outcome</td><td>followup</td></tr>
+          <tr><td><code>experience</code></td><td><span class="path">backend/src/main/java/jobapply/tools/ExperienceTools.java</span></td><td>search_experience</td><td>resume-match、interview-prep</td></tr>
+          <tr><td><code>reflect</code></td><td><span class="path">backend/src/main/java/jobapply/tools/ReflectTools.java</span></td><td>read_apply_record、remember、read_skill</td><td>reflect</td></tr>
+          <tr><td><code>delegate</code></td><td><span class="path">backend/src/main/java/jobapply/tools/DelegateTools.java</span></td><td>delegate</td><td>session、apply、followup</td></tr>
+          <tr><td><code>skill-scripts</code></td><td><span class="path">backend/src/main/java/jobapply/tools/SkillScriptTools.java</span></td><td>run_skill_script</td><td>session、apply、followup</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="muted">哪些工具能结束一次运行，看它返回的 <code>Ending</code>（<span class="path">backend/src/main/java/jobapply/tools/Ending.java</span>）：<code>AskUser</code>（ask_user）、<code>Finish</code>（finish，停在提交前）、<code>Disconnected</code>（浏览器断开）、<code>Waiting</code>（系统停下等用户，例如开始时读不到页面）。</p>
+  </section>
+
+  <!-- 安全链路 -->
+  <section class="tab-panel" id="tab-safety">
+    <div class="legend">
+      <span class="tone-slate"><i></i>模型</span>
+      <span class="tone-forest"><i></i>工具里的步骤</span>
+      <span class="tone-risk"><i></i>守卫（会拒绝）</span>
+      <span class="tone-ochre"><i></i>用户与用户的 Chrome</span>
+      <span class="tone-muted"><i></i>本地文件</span>
+      <span><i class="line"></i>放行后继续</span>
+      <span><i class="line dashed"></i>拒绝 / 交给用户 / 取值</span>
+    </div>
+    <div class="split">
+      <div class="diagram-box">
+        <div class="toolbar">
+          <span>投递段一次浏览器写操作经过的每一道检查</span>
+          <button class="btn" type="button" data-reset="safe-map">复位</button>
+        </div>
+        <svg id="safe-map" aria-label="提交守卫与 KEY 占位符链路图"></svg>
+      </div>
+      <aside class="detail" id="safe-detail" aria-live="polite"></aside>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>底线（dev-limit.md）</th><th>在哪里守</th><th>被拦下时模型看到什么</th></tr></thead>
+        <tbody>
+          <tr><td>不点提交类按钮</td><td><code>SubmitGuard.click</code>（词表 <code>SubmitWords.isHard</code> / <code>isConfirm</code>）；只读浏览器用 <code>SubmitGuard.readOnly</code></td><td>「被拒绝：这个按钮可能完成提交，由用户自己点」，工作台记一条被拒绝的提交类按钮</td></tr>
+          <tr><td>文本框不回车、不 <code>submit: true</code>、不按空格提交</td><td><code>BrowserToolPolicy.check</code></td><td>「被拒绝：…」（<code>ToolNotAllowedException</code>），这次调用不发给 MCP</td></tr>
+          <tr><td>不开放任意 JS、坐标点击等工具</td><td><code>BrowserToolPolicy</code> 白名单；<code>browser_run_code_unsafe</code> 只由系统用固定脚本代发</td><td>同上</td></tr>
+          <tr><td>C 级字段由用户亲填</td><td><code>FieldClassGuard.check</code></td><td>整次调用不发，报告记「用户亲填」，模型用 ask_user 交给用户</td></tr>
+          <tr><td>C 级明文不进模型</td><td><code>BrowserFillTools.withRealValues</code> 只在发出那一刻换值；<code>SnapshotRedactor.withoutValues</code> / <code>redact</code> 遮回</td><td>只看到 <code>{KEY}</code> 和 <code>[已省略]</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Skill -->
+  <section class="tab-panel" id="tab-skills">
+    <div class="legend">
+      <span class="tone-muted"><i></i>文件</span>
+      <span class="tone-forest"><i></i>后端类</span>
+      <span class="tone-ochre"><i></i>插件 / 设置页</span>
+      <span class="tone-slate"><i></i>模型与它的工具</span>
+      <span><i class="line"></i>读 / 调用</span>
+      <span><i class="line dashed"></i>写入 / 复制</span>
+    </div>
+    <div class="split">
+      <div class="diagram-box">
+        <div class="toolbar">
+          <span>skill 从仓库到模型手里：索引常驻，正文按需读</span>
+          <button class="btn" type="button" data-reset="skill-map">复位</button>
+        </div>
+        <svg id="skill-map" aria-label="Skill 加载链路图"></svg>
+      </div>
+      <aside class="detail" id="skill-detail" aria-live="polite"></aside>
+    </div>
+    <h2>预置的 16 个 skill</h2>
+    <p>放在 <span class="path">backend/src/main/resources/playbook/skills/</span>，按页面特征写（看到什么控件、什么流程时用），不按公司或招聘平台写。第一层目录就是 Mode 里 <code>skills:</code> 用的「组」。预置 skill 都没有 <code>scripts/</code>，<code>run_skill_script</code> 只对用户导入的、带脚本的 skill 有用。</p>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>组</th><th>skill</th><th>什么时候用</th></tr></thead>
+        <tbody>
+          <tr class="highlight-row"><td>apply-form</td><td><code>apply-form</code></td><td>在线申请表的通用经验；投递段每个页面都建议先读，末尾有「页面特征 → skill」索引</td></tr>
+          <tr><td>apply-preferences</td><td><code>apply-preferences</code></td><td>填经历类区域之前，以及用户说已经提交、结束时：用户定过的填写偏好</td></tr>
+          <tr><td>memory-update</td><td><code>memory-update</code></td><td>什么时候用 remember 写本地记忆、写哪一类</td></tr>
+          <tr><td rowspan="11">components</td><td><code>apply-quota</code></td><td>看到投递额度、志愿顺序规则</td></tr>
+          <tr><td><code>cascader-city</code></td><td>级联控件（省市区、学科专业）、分组城市弹层</td></tr>
+          <tr><td><code>cover-letter</code></td><td>求职信、自我推荐、附言文本框</td></tr>
+          <tr><td><code>date-picker</code></td><td>日期 / 年月控件：原生框、日历网格、滚轮式三列</td></tr>
+          <tr><td><code>file-upload</code></td><td>文件上传：有合适文件直接传，缺文件才问</td></tr>
+          <tr><td><code>login-handoff</code></td><td>登录页、验证码、安全验证：交给用户，做完只读核对后接着做</td></tr>
+          <tr><td><code>multi-step-save</code></td><td>多步向导、分块保存</td></tr>
+          <tr><td><code>page-loading</code></td><td>页面还在加载、快照几乎是空的</td></tr>
+          <tr><td><code>readonly-select</code></td><td>各种下拉：原生、只读框、自绘浮层、远程搜索</td></tr>
+          <tr><td><code>repeatable-entries</code></td><td>可重复条目、折叠区（添加一段经历）</td></tr>
+          <tr><td><code>resume-parse</code></td><td>上传简历后页面自动解析、覆盖已填的值</td></tr>
+          <tr><td rowspan="2">research</td><td><code>broad-search</code></td><td>撒网找岗位：拆方向、组合查询、公开招聘接口</td></tr>
+          <tr><td><code>verify-official</code></td><td>聚合站、转载链接：到官方招聘站核验</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+/* ==== SUITE SHARED BEGIN ==== */
+/* JobApply 架构可视化套件的共用行为：各页原样复制这一整段，不在页内改。页面只在下面的 PAGE DATA 段声明数据，
+ * 这里负责导航、tabs、画图和交互。不依赖任何框架和外部资源。说明见同目录 README.md。 */
+(function () {
+  "use strict";
+
+  /* ---------- 1. 页面清单：套件导航从这里生成，加页面只改这一处 ---------- */
+  var PAGES = [
+    { file: "index.html",          name: "总览",       desc: "进程、外部依赖和它们之间的通信方式" },
+    { file: "backend_layers.html", name: "后端分层",   desc: "api 到 domain 各层的主要类与文件路径" },
+    { file: "agent_runtime.html",  name: "Agent 运行时", desc: "AgentLoopEngine 循环、插件、Mode、工具、Skill 与提交守卫" },
+    { file: "flows.html",          name: "端到端流程", desc: "找岗位到查状态，每一步经过哪些类" },
+    { file: "state_and_data.html", name: "状态与数据", desc: "申请状态机、storage 目录、Job.extra" },
+    { file: "issues.html",         name: "问题与分歧", desc: "文档与代码分歧、已知坑、未关闭任务" }
+  ];
+
+  var SVGNS = "http://www.w3.org/2000/svg";
+  var diagrams = [];
+
+  function el(tag, attrs, parent) {
+    var n = document.createElementNS(SVGNS, tag);
+    for (var k in attrs) if (attrs[k] !== undefined && attrs[k] !== null) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+
+  // 估算文字宽度（不量 DOM）：中日韩字符按一个字号宽，其它按 0.6 个
+  function textWidth(s, size) {
+    var w = 0;
+    for (var i = 0; i < s.length; i++) w += s.charCodeAt(i) > 0x2E80 ? size : size * 0.6;
+    return w;
+  }
+
+  /* ---------- 2. 主题：跟随系统 / 浅色 / 深色，记在本机浏览器 ---------- */
+  var THEMES = ["auto", "light", "dark"];
+  var THEME_LABEL = { auto: "主题：跟随系统", light: "主题：浅色", dark: "主题：深色" };
+  function readTheme() { try { return localStorage.getItem("jobapply-suite-theme") || "auto"; } catch (e) { return "auto"; } }
+  function applyTheme(t) {
+    if (t === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", t);
+    try { localStorage.setItem("jobapply-suite-theme", t); } catch (e) { /* 存不了就只对本次生效 */ }
+    var b = document.getElementById("theme-toggle");
+    if (b) b.textContent = THEME_LABEL[t];
+  }
+  applyTheme(readTheme());
+
+  /* ---------- 3. 套件导航：<nav class="suite-nav" data-page="index.html"></nav> ---------- */
+  function renderNav() {
+    var nav = document.querySelector("nav.suite-nav");
+    if (!nav) return;
+    var current = nav.getAttribute("data-page");
+    var html = '<div class="inner"><span class="brand">JobApply 架构</span>';
+    PAGES.forEach(function (p) {
+      html += '<a href="' + p.file + '"' + (p.file === current ? ' aria-current="page"' : "") + ' title="' + p.desc + '">' + p.name + "</a>";
+    });
+    html += '<span class="spacer"></span><button class="btn" id="theme-toggle" type="button"></button></div>';
+    nav.innerHTML = html;
+    var btn = document.getElementById("theme-toggle");
+    btn.addEventListener("click", function () {
+      var t = THEMES[(THEMES.indexOf(readTheme()) + 1) % THEMES.length];
+      applyTheme(t);
+    });
+    applyTheme(readTheme());
+  }
+
+  /* ---------- 4. 页内 tabs：<nav class="tabs"><a data-tab="x"> 对应 <section class="tab-panel" id="tab-x">；hash 深链 #x 或 #x/节点id ---------- */
+  function tabLinks() { return Array.prototype.slice.call(document.querySelectorAll("nav.tabs a[data-tab]")); }
+  function setTab(name) {
+    var links = tabLinks();
+    if (!links.length) return;
+    if (!document.getElementById("tab-" + name)) name = links[0].getAttribute("data-tab");
+    links.forEach(function (a) {
+      var on = a.getAttribute("data-tab") === name;
+      a.setAttribute("aria-selected", on ? "true" : "false");
+      var panel = document.getElementById("tab-" + a.getAttribute("data-tab"));
+      if (panel) panel.classList.toggle("active", on);
+    });
+  }
+  function currentTab() {
+    var a = document.querySelector('nav.tabs a[aria-selected="true"]');
+    return a ? a.getAttribute("data-tab") : "";
+  }
+  function initTabs() {
+    var links = tabLinks();
+    links.forEach(function (a) {
+      a.setAttribute("role", "tab");
+      a.setAttribute("href", "#" + a.getAttribute("data-tab"));
+      a.addEventListener("click", function (e) {
+        e.preventDefault();
+        setTab(a.getAttribute("data-tab"));
+        history.replaceState(null, "", "#" + a.getAttribute("data-tab"));
+      });
+    });
+    setTab(location.hash.slice(1).split("/")[0]);
+  }
+  function hashNode() { return decodeURIComponent(location.hash.slice(1).split("/")[1] || ""); }
+
+  /* ---------- 5. 交互图 ---------- */
+  var SIDES = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
+
+  function anchor(n, side, shift) {
+    var cx = n.x + n.w / 2, cy = n.y + n.h / 2;
+    shift = shift || 0;
+    if (side === "left") return [n.x, cy + shift];
+    if (side === "right") return [n.x + n.w, cy + shift];
+    if (side === "top") return [cx + shift, n.y];
+    return [cx + shift, n.y + n.h];
+  }
+
+  // 一条连线的路径和标签位置。没写 fromSide/toSide 时按两节点相对位置自动选边
+  function edgeGeometry(e, a, b) {
+    if (e.d) return { d: e.d, lx: e.lx, ly: e.ly };
+    var dx = (b.x + b.w / 2) - (a.x + a.w / 2), dy = (b.y + b.h / 2) - (a.y + a.h / 2);
+    var horiz = Math.abs(dx) >= Math.abs(dy);
+    var fs = e.fromSide || (horiz ? (dx > 0 ? "right" : "left") : (dy > 0 ? "bottom" : "top"));
+    var ts = e.toSide || (horiz ? (dx > 0 ? "left" : "right") : (dy > 0 ? "top" : "bottom"));
+    var off = e.offset || 0;
+    var p1 = anchor(a, fs, e.fromShift !== undefined ? e.fromShift : off);
+    var p2 = anchor(b, ts, e.toShift !== undefined ? e.toShift : off);
+    var k = Math.max(20, Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) * 0.4);
+    var c1 = [p1[0] + SIDES[fs][0] * k, p1[1] + SIDES[fs][1] * k];
+    var c2 = [p2[0] + SIDES[ts][0] * k, p2[1] + SIDES[ts][1] * k];
+    var r = function (v) { return Math.round(v * 10) / 10; };
+    return {
+      d: "M" + r(p1[0]) + "," + r(p1[1]) + " C" + r(c1[0]) + "," + r(c1[1]) + " " + r(c2[0]) + "," + r(c2[1]) + " " + r(p2[0]) + "," + r(p2[1]),
+      lx: e.lx !== undefined ? e.lx : 0.125 * p1[0] + 0.375 * c1[0] + 0.375 * c2[0] + 0.125 * p2[0],
+      ly: e.ly !== undefined ? e.ly : 0.125 * p1[1] + 0.375 * c1[1] + 0.375 * c2[1] + 0.125 * p2[1]
+    };
+  }
+
+  function drawNode(svg, n) {
+    var g = el("g", {
+      "class": "dg-node tone-" + (n.tone || "muted"), "data-id": n.id, transform: "translate(" + n.x + "," + n.y + ")",
+      tabindex: 0, role: "button", "aria-label": n.title
+    }, svg);
+    el("rect", { "class": "card", width: n.w, height: n.h, rx: 8 }, g);
+    el("path", { "class": "stripe", d: "M0 6 Q0 0 6 0 H" + (n.w - 6) + " Q" + n.w + " 0 " + n.w + " 6 Z" }, g);
+    el("text", { "class": "title", x: 14, y: 32 }, g).textContent = n.title;
+    var y = 32;
+    if (n.sub) { y = 52; el("text", { "class": "subtitle", x: 14, y: y }, g).textContent = n.sub; }
+    var cx = 14, cy = y + 10;
+    (n.chips || []).forEach(function (c) {
+      var w = textWidth(c, 11.5) + 12;
+      if (cx + w > n.w - 10 && cx > 14) { cx = 14; cy += 22; }
+      var chip = el("g", { "class": "chip", transform: "translate(" + cx + "," + cy + ")" }, g);
+      el("rect", { width: w, height: 18, rx: 4 }, chip);
+      el("text", { x: 6, y: 13 }, chip).textContent = c;
+      cx += w + 6;
+    });
+    return g;
+  }
+
+  function drawEdge(svg, e, a, b, ids) {
+    var geo = edgeGeometry(e, a, b);
+    var g = el("g", { "class": "dg-edge" + (e.dashed ? " dashed" : "") }, svg);
+    var p = el("path", { d: geo.d, "marker-end": "url(#" + ids.ar + ")" }, g);
+    if (e.both) p.setAttribute("marker-start", "url(#" + ids.ar + ")");
+    if (e.label) {
+      var w = textWidth(e.label, 12) + 14;
+      var lab = el("g", { "class": "elabel", transform: "translate(" + (geo.lx - w / 2) + "," + (geo.ly - 10) + ")" }, g);
+      el("rect", { width: w, height: 20, rx: 10 }, lab);
+      el("text", { x: 7, y: 14 }, lab).textContent = e.label;
+    }
+    return { g: g, path: p };
+  }
+
+  function Diagram(cfg) {
+    var self = this;
+    this.cfg = cfg;
+    this.svg = document.getElementById(cfg.svg);
+    this.panel = document.getElementById(cfg.panel);
+    this.info = cfg.info || {};
+    this.nodes = {};
+    this.tour = cfg.tour || cfg.nodes.map(function (n) { return n.id; });
+    this.selected = null;
+    var svg = this.svg;
+    svg.setAttribute("viewBox", "0 0 " + cfg.width + " " + cfg.height);
+    svg.setAttribute("role", "img");
+    svg.innerHTML = "";
+    var ids = { ar: cfg.svg + "-ar", arh: cfg.svg + "-arh" };
+    this.ids = ids;
+    var defs = el("defs", {}, svg);
+    [[ids.ar, "arrow-head"], [ids.arh, "arrow-head hl"]].forEach(function (m) {
+      var mk = el("marker", { id: m[0], viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 8, markerHeight: 8, markerUnits: "userSpaceOnUse", orient: "auto-start-reverse" }, defs);
+      el("path", { d: "M0,0 L10,5 L0,10 z", "class": m[1] }, mk);
+    });
+    (cfg.groups || []).forEach(function (gr) {
+      var g = el("g", { "class": "dg-group" }, svg);
+      el("rect", { x: gr.x, y: gr.y, width: gr.w, height: gr.h, rx: 10 }, g);
+      el("text", { x: gr.x + 12, y: gr.y + 18 }, g).textContent = gr.label;
+    });
+    cfg.nodes.forEach(function (n) {
+      n.w = n.w || 190; n.h = n.h || 100;
+      self.nodes[n.id] = n;
+    });
+    this.edges = (cfg.edges || []).map(function (e) {
+      var a = self.nodes[e.from], b = self.nodes[e.to];
+      if (!a || !b) throw new Error("连线引用了不存在的节点：" + e.from + " -> " + e.to);
+      var r = drawEdge(svg, e, a, b, ids);
+      return { from: e.from, to: e.to, g: r.g, path: r.path };
+    });
+    cfg.nodes.forEach(function (n) { n.g = drawNode(svg, n); });
+
+    svg.addEventListener("mouseover", function (ev) {
+      var t = ev.target.closest(".dg-node");
+      if (t) self.highlight(t.getAttribute("data-id"));
+    });
+    svg.addEventListener("mouseleave", function () { self.highlight(self.selected); });
+    svg.addEventListener("click", function (ev) {
+      var t = ev.target.closest(".dg-node");
+      if (t) self.select(t.getAttribute("data-id"), true);
+    });
+    svg.addEventListener("keydown", function (ev) {
+      var t = ev.target.closest(".dg-node");
+      if (t && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); self.select(t.getAttribute("data-id"), true); }
+    });
+    svg.addEventListener("focusin", function (ev) {
+      var t = ev.target.closest(".dg-node");
+      if (t) self.highlight(t.getAttribute("data-id"));
+    });
+    document.querySelectorAll('[data-reset="' + cfg.svg + '"]').forEach(function (b) {
+      b.addEventListener("click", function () { self.select(cfg.start || self.tour[0], true); });
+    });
+  }
+
+  // 上游：沿连线反向走到底；下游：沿连线正向走到底。链上的节点和连线高亮，其余变淡
+  Diagram.prototype.chain = function (id) {
+    var nodes = {}, edges = [];
+    nodes[id] = true;
+    [["from", "to"], ["to", "from"]].forEach(function (dir) {
+      var seen = {}, queue = [id];
+      seen[id] = true;
+      while (queue.length) {
+        var cur = queue.shift();
+        this.edges.forEach(function (e) {
+          if (e[dir[0]] !== cur) return;
+          if (edges.indexOf(e) < 0) edges.push(e);
+          var nxt = e[dir[1]];
+          nodes[nxt] = true;
+          if (!seen[nxt]) { seen[nxt] = true; queue.push(nxt); }
+        });
+      }
+    }, this);
+    return { nodes: nodes, edges: edges };
+  };
+
+  Diagram.prototype.highlight = function (id) {
+    var self = this;
+    var c = id && this.nodes[id] ? this.chain(id) : null;
+    Object.keys(this.nodes).forEach(function (k) {
+      self.nodes[k].g.classList.toggle("dim", !!c && !c.nodes[k]);
+    });
+    this.edges.forEach(function (e) {
+      var on = !!c && c.edges.indexOf(e) >= 0;
+      e.g.classList.toggle("hl", on);
+      e.g.classList.toggle("dim", !!c && !on);
+      e.path.setAttribute("marker-end", "url(#" + (on ? self.ids.arh : self.ids.ar) + ")");
+      if (e.path.hasAttribute("marker-start")) e.path.setAttribute("marker-start", "url(#" + (on ? self.ids.arh : self.ids.ar) + ")");
+    });
+  };
+
+  Diagram.prototype.select = function (id, updateHash) {
+    var self = this;
+    if (!this.nodes[id] && !this.info[id]) return;
+    this.selected = id;
+    Object.keys(this.nodes).forEach(function (k) { self.nodes[k].g.classList.toggle("sel", k === id); });
+    this.highlight(id);
+    this.renderPanel(id);
+    if (updateHash && currentTab()) history.replaceState(null, "", "#" + currentTab() + "/" + encodeURIComponent(id));
+  };
+
+  Diagram.prototype.step = function (delta) {
+    var i = this.tour.indexOf(this.selected);
+    var n = this.tour.length;
+    this.select(this.tour[i < 0 ? 0 : (i + delta + n) % n], true);
+  };
+
+  function titleOf(d, id) {
+    var i = d.info[id], n = d.nodes[id];
+    return (i && i.title) || (n && n.title) || id;
+  }
+
+  // 详情面板。INFO 里的字段都可省；值是页面作者写的 HTML 片段
+  Diagram.prototype.renderPanel = function (id) {
+    if (!this.panel) return;
+    var self = this;
+    var d = this.info[id] || {}, n = this.nodes[id] || {};
+    var tone = d.tone || n.tone || "muted";
+    var paths = d.paths || [];
+    var h = '<div class="kick"><i></i>' + (d.kicker || "") + "</div><h2>" + titleOf(this, id) + "</h2>";
+    if (paths.length) h += '<ul class="paths">' + paths.map(function (p) { return '<li><span class="path">' + p + "</span></li>"; }).join("") + "</ul>";
+    if (d.one) h += '<p class="one">' + d.one + "</p>";
+    if (d.io && d.io.length) h += '<h3>输入 / 输出</h3><div class="io">' + d.io.map(function (r) { return "<b>" + r[0] + "</b><div>" + r[1] + "</div>"; }).join("") + "</div>";
+    if (d.points && d.points.length) h += "<h3>要点</h3><ul>" + d.points.map(function (x) { return "<li>" + x + "</li>"; }).join("") + "</ul>";
+    if (d.verify && d.verify.length) h += "<h3>验证 / 定位</h3><ul>" + d.verify.map(function (x) { return "<li>" + x + "</li>"; }).join("") + "</ul>";
+    var i = this.tour.indexOf(id), len = this.tour.length;
+    if (len > 1) {
+      var prev = this.tour[i < 0 ? len - 1 : (i - 1 + len) % len], next = this.tour[i < 0 ? 0 : (i + 1) % len];
+      h += '<div class="step-nav"><button class="btn" type="button" data-step="-1" title="' + titleOf(this, prev) + '">← 上一个</button>' +
+        "<span>" + (i < 0 ? "-" : i + 1) + " / " + len + "　←/→ 键切换</span>" +
+        '<button class="btn" type="button" data-step="1" title="' + titleOf(this, next) + '">下一个 →</button></div>';
+    }
+    this.panel.className = "detail tone-" + tone;
+    this.panel.innerHTML = h;
+    this.panel.querySelectorAll("[data-step]").forEach(function (b) {
+      b.addEventListener("click", function () { self.step(+b.getAttribute("data-step")); });
+    });
+  };
+
+  function visible(node) { return !!(node && node.getClientRects().length); }
+
+  document.addEventListener("keydown", function (ev) {
+    var tag = (ev.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select" || ev.altKey || ev.metaKey || ev.ctrlKey) return;
+    if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+    for (var i = 0; i < diagrams.length; i++) {
+      if (visible(diagrams[i].svg)) {
+        ev.preventDefault();
+        diagrams[i].step(ev.key === "ArrowRight" ? 1 : -1);
+        return;
+      }
+    }
+  });
+
+  /* ---------- 6. 对外接口 ---------- */
+  function diagram(cfg) {
+    var d = new Diagram(cfg);
+    diagrams.push(d);
+    var target = hashNode();
+    d.select(target && (d.nodes[target] || d.info[target]) ? target : (cfg.start || d.tour[0]), false);
+    return d;
+  }
+
+  // 同一页里改 hash（地址栏，或页内 <a href="#tab/节点id">）时切 tab 并选中节点。
+  // 点击节点和 tab 用 replaceState 改地址，不会触发这里。节点优先在当前可见的图里找
+  window.addEventListener("hashchange", function () {
+    setTab(location.hash.slice(1).split("/")[0]);
+    var target = hashNode();
+    if (!target) return;
+    var has = function (d) { return !!(d.nodes[target] || d.info[target]); };
+    var hit = diagrams.filter(function (d) { return has(d) && visible(d.svg); });
+    if (!hit.length) hit = diagrams.filter(has).slice(0, 1);
+    hit.forEach(function (d) { d.select(target, false); });
+  });
+
+  renderNav();
+  initTabs();
+
+  window.Suite = { PAGES: PAGES, diagram: diagram, setTab: setTab };
+})();
+/* ==== SUITE SHARED END ==== */
+
+/* ==== PAGE DATA BEGIN ==== */
+/* 本页数据：四张图（循环、Mode 委托、安全链路、Skill）各自的节点、连线、详情和巡检顺序。格式见 README.md */
+var P = {
+  engine: "backend/src/main/java/jobapply/harness/runtime/AgentLoopEngine.java",
+  control: "backend/src/main/java/jobapply/harness/runtime/RunControl.java",
+  event: "backend/src/main/java/jobapply/harness/runtime/LoopEvent.java",
+  end: "backend/src/main/java/jobapply/harness/runtime/LoopEnd.java",
+  observer: "backend/src/main/java/jobapply/harness/runtime/LoopObserver.java",
+  caller: "backend/src/main/java/jobapply/harness/runtime/ModelCaller.java",
+  box: "backend/src/main/java/jobapply/harness/runtime/ToolBox.java",
+  chain: "backend/src/main/java/jobapply/harness/plugins/PluginChain.java",
+  plugin: "backend/src/main/java/jobapply/harness/plugins/Plugin.java",
+  view: "backend/src/main/java/jobapply/harness/plugins/ContextView.java",
+  ending: "backend/src/main/java/jobapply/harness/plugins/EndingPlugin.java",
+  state: "backend/src/main/java/jobapply/harness/plugins/ApplicationStatePlugin.java",
+  compaction: "backend/src/main/java/jobapply/harness/plugins/CompactionPlugin.java",
+  base: "backend/src/main/java/jobapply/agents/BaseAgent.java",
+  sub: "backend/src/main/java/jobapply/agents/SubagentExecutor.java",
+  events: "backend/src/main/java/jobapply/workflow/RuntimeEvents.java",
+  limits: "backend/src/main/java/jobapply/workflow/ToolCallLimits.java",
+  fill: "backend/src/main/java/jobapply/tools/BrowserFillTools.java",
+  session: "backend/src/main/java/jobapply/tools/BrowserSession.java",
+  owner: "backend/src/main/java/jobapply/tools/OwnerBrowser.java",
+  mcp: "backend/src/main/java/jobapply/tools/PlaywrightMcpClient.java",
+  pol: "backend/src/main/java/jobapply/harness/policies/"
+};
+
+/* ---------- 图 1：一轮循环 ---------- */
+var LOOP_NODES = [
+  { id: "l-start",   x: 20,  y: 30,  w: 190, h: 92, title: "开始一次运行", sub: "run() · Started 事件", tone: "forest", chips: ["插件可先结束"] },
+  { id: "l-stop",    x: 290, y: 30,  w: 190, h: 92, title: "停止检查", sub: "control.stop()", tone: "forest", chips: ["每轮第一步"] },
+  { id: "l-heard",   x: 560, y: 30,  w: 190, h: 92, title: "取走用户插话", sub: "heard() · inbox", tone: "forest", chips: ["Heard 事件"] },
+  { id: "l-limit",   x: 830, y: 30,  w: 190, h: 92, title: "工具调用上限", sub: "calls ≥ toolCallLimit", tone: "forest", chips: ["150 / 40"] },
+  { id: "l-endstop", x: 20,  y: 200, w: 190, h: 92, title: "Stopped", sub: "用户要求停止", tone: "ink", chips: ["LoopEnd"] },
+  { id: "l-model",   x: 290, y: 200, w: 190, h: 92, title: "流式调模型", sub: "ModelCaller.stream", tone: "slate", chips: ["重试 ≤ 2 分钟"] },
+  { id: "l-ctx",     x: 560, y: 200, w: 190, h: 92, title: "拼消息", sub: "plugins.context", tone: "ochre", chips: ["ContextView"] },
+  { id: "l-sum",     x: 830, y: 200, w: 190, h: 92, title: "让模型总结", sub: "LimitReached 事件", tone: "forest", chips: ["不再执行工具"] },
+  { id: "l-obs",     x: 20,  y: 370, w: 190, h: 92, title: "推给界面", sub: "LoopObserver → SSE", tone: "muted", chips: ["delta", "step"] },
+  { id: "l-reply",   x: 290, y: 370, w: 190, h: 92, title: "看回复", sub: "有没有工具调用", tone: "forest", chips: ["plugins.response"] },
+  { id: "l-over",    x: 560, y: 370, w: 190, h: 92, title: "上下文超长兜底", sub: "plugins.overflow", tone: "ochre", chips: ["只重试一次"] },
+  { id: "l-endsum",  x: 830, y: 370, w: 190, h: 92, title: "Summarized", sub: "到了上限，带总结", tone: "ink", chips: ["LoopEnd"] },
+  { id: "l-endans",  x: 20,  y: 540, w: 190, h: 92, title: "Answered", sub: "模型只回了文字", tone: "ink", chips: ["LoopEnd"] },
+  { id: "l-before",  x: 290, y: 540, w: 190, h: 92, title: "toolBefore", sub: "插件可直接给结果", tone: "ochre", chips: ["逐个工具"] },
+  { id: "l-run",     x: 560, y: 540, w: 190, h: 92, title: "执行工具", sub: "ToolBox.run", tone: "forest", chips: ["异常转结果"] },
+  { id: "l-after",   x: 830, y: 540, w: 190, h: 92, title: "toolAfter", sub: "追加提醒、自动记账", tone: "ochre", chips: ["结果可改写"] },
+  { id: "l-endend",  x: 560, y: 710, w: 190, h: 92, title: "Ended", sub: "工具返回了 Ending", tone: "ink", chips: ["LoopEnd"] },
+  { id: "l-round",   x: 830, y: 710, w: 190, h: 92, title: "结果放回对话", sub: "RoundDone 事件", tone: "forest", chips: ["看 Ending"] }
+];
+
+var LOOP_EDGES = [
+  { from: "l-start", to: "l-stop" },
+  { from: "l-stop", to: "l-heard", label: "没停" },
+  { from: "l-stop", to: "l-endstop", label: "停了", dashed: true },
+  { from: "l-heard", to: "l-limit" },
+  { from: "l-limit", to: "l-ctx", label: "没到" },
+  { from: "l-limit", to: "l-sum", label: "到了", dashed: true },
+  { from: "l-sum", to: "l-endsum" },
+  { from: "l-ctx", to: "l-model" },
+  { from: "l-model", to: "l-obs", label: "增量 50ms 一合", dashed: true },
+  { from: "l-model", to: "l-reply", label: "整段回复" },
+  { from: "l-model", to: "l-over", label: "服务商报超长", dashed: true, d: "M450,292 C450,326 460,331 480,331 L530,331 C548,331 545,416 560,416", lx: 520, ly: 331 },
+  { from: "l-over", to: "l-ctx", label: "重拼再调", dashed: true },
+  { from: "l-reply", to: "l-endans", label: "只有文字" },
+  { from: "l-reply", to: "l-before", label: "有工具调用" },
+  { from: "l-before", to: "l-run", label: "没给结果" },
+  { from: "l-before", to: "l-after", label: "插件给了结果", dashed: true, d: "M345,632 C345,690 885,690 885,632", lx: 615, ly: 675 },
+  { from: "l-run", to: "l-after" },
+  { from: "l-after", to: "l-round" },
+  { from: "l-round", to: "l-endend", label: "有 Ending" },
+  { from: "l-round", to: "l-stop", label: "下一轮", d: "M1020,756 C1042,756 1048,744 1048,720 L1048,30 C1048,16 1040,12 1026,12 L405,12 C392,12 385,18 385,30", lx: 720, ly: 12 }
+];
+
+var LOOP_INFO = {
+  "l-start": {
+    kicker: "第 0 步", paths: [P.engine, P.base, P.event],
+    one: "<code>BaseAgent.run</code> 按 Mode 建好工具箱和插件链，建 <code>AgentLoopEngine</code>，调 <code>run()</code>。第一件事是发 <code>LoopEvent.Started</code> 给所有插件。",
+    io: [["输入", "Mode 的系统提示词、到现在的对话（复制一份）、<code>RunControl</code>"], ["输出", "跑到结束时返回一个 <code>LoopEnd</code>"]],
+    points: [
+      "建循环时就调了 <code>plugins.prompt</code>（改系统提示词）和 <code>plugins.tools</code>（过滤工具），现在没有插件用这两个钩子。",
+      "<code>Started</code> 时插件可以用 <code>Loop.end</code> 直接结束这次运行：例如 <code>JobPagePlugin</code> 打开岗位页时发现浏览器断开或读不到页面，循环不调模型，直接以 <code>Ended</code> 收尾。",
+      "<code>OldResultsPlugin</code> 在这里记下哪些是这次运行之前的消息（之后截短它们里读过的网页）。"
+    ],
+    verify: ["运行一开始就停了、没调模型：看 <code>JobPagePlugin</code>（<span class=\"path\">backend/src/main/java/jobapply/harness/plugins/JobPagePlugin.java</span>）给的结束说明，对话末尾会有一条状态说明。"]
+  },
+  "l-stop": {
+    kicker: "每轮第 1 步", paths: [P.engine, P.control],
+    one: "每一轮先查 <code>control.stop()</code>：用户点了停止就以 <code>Stopped</code> 结束。",
+    points: [
+      "停止不只在这里查：每个工具执行前也查，已经要求停止时剩下的工具调用记为「没有执行：这一次运行已经结束」。",
+      "模型流式回复途中停止，流会立刻取消（<code>ModelCaller.Stopped</code>），这次也按 <code>Stopped</code> 结束。",
+      "申请 Mode 的 <code>drop-reply-when-stopped: true</code>：模型回来时已要求停止，丢掉这条回复直接停；对话类 Mode 照常记下回复，下一轮再停。",
+      "停止开关来自 <code>workflow/RunTable</code> 里这次运行的记录。"
+    ],
+    verify: ["点了停止但还在跑：多半是一个工具正在执行（浏览器动作不做一半），等它返回；看界面「正在做什么」（SSE <code>activity</code>）。"]
+  },
+  "l-heard": {
+    kicker: "每轮第 2 步", paths: [P.engine, P.control],
+    one: "<code>heard()</code> 取走收件箱里用户运行中插的话，作为用户消息加进对话，再发 <code>LoopEvent.Heard</code>。",
+    points: [
+      "先查停止再取：「打断并发送」是界面先停止再发送，那句话留给下一次运行。",
+      "插话只在两次调模型之间生效，正在执行的工具不打断。",
+      "子运行的 <code>RunControl</code> 不给收件箱，子任务收不到用户插话。",
+      "<code>ApplicationStatePlugin</code> 听 <code>Heard</code>，<code>LoopObserver.heard</code> 让界面重读，「已插入」变成对话里的一条。"
+    ],
+    verify: ["插的话没被看到：确认运行还在跑；运行结束时还没被取走的话由调用方写进对话、开始下一次运行。"]
+  },
+  "l-limit": {
+    kicker: "每轮第 3 步", paths: [P.engine, P.limits, "backend/src/main/resources/application.yml"],
+    one: "每次调模型之前读一次上限；这次运行已执行的工具调用数到了就转去「让模型总结」。0 或负数表示不限。",
+    io: [["默认值", "投递段一次运行 150 次，对话每条消息 40 次（<code>application.yml</code>）"], ["用户设置", "设置页改过后存在 <code>storage/settings/tool-calls.yaml</code>，以它为准"]],
+    points: [
+      "上限的值由调用方给：<code>JobThreadService</code> 投递段传 <code>perRun</code>，后续段和 <code>SessionRunner</code> 传 <code>perMessage</code>。",
+      "子运行沿用父运行的上限值（<code>SubagentExecutor</code> 原样传下去，例如投递段派生的子运行也是 150），但自己从 0 开始数；子 Mode 自己写的 <code>per-message</code> 不起作用。",
+      "Mode 文件里的 <code>tool-call-limit: per-run / per-message</code> 只在读 Mode 时校验写法，循环本身不读它（见问题页 <a href=\"issues.html#diff\">D16</a>）。"
+    ],
+    verify: ["总结来得太早：看设置页的「工具调用上限」，或 <code>tool-calls.yaml</code>。"]
+  },
+  "l-sum": {
+    kicker: "到了上限", paths: [P.engine, P.ending],
+    one: "<code>limitReached()</code>：发 <code>LimitReached</code>，<code>EndingPlugin</code> 加一条系统说明（Mode 的 <code>limit-note</code>，<code>{calls}</code> 换成次数），再调一次模型让它总结，不执行它返回的工具。",
+    points: [
+      "这一次调模型同样经过 <code>context</code> / <code>response</code> 钩子，也计入用量。",
+      "申请 Mode 另由 <code>ApplicationStatePlugin</code> 把这次运行记为「到了上限」。"
+    ],
+    verify: ["界面上总结后面有「回复继续」：对话类 Mode 由 <code>EndingPlugin.summarized</code> 补上。"]
+  },
+  "l-ctx": {
+    kicker: "调模型之前", paths: [P.engine, P.view, P.chain],
+    one: "<code>send()</code> 每次新建一个 <code>ContextView</code>（系统提示词 + 对话），所有插件的 <code>context</code> 依次改它，最后拼成发给模型的消息。",
+    points: [
+      "存下的对话一条都不改，只改发给模型的那份。",
+      "按 Mode 的插件顺序改：上下文插件放资料、偏好、skill 目录；<code>page-elision</code> 只留最新页面；<code>old-results</code> 截短旧网页；<code>compaction</code> 排最后，截掉前面换成摘要锚点。",
+      "申请 Mode 的申请状态接在最后一条消息末尾（<code>ContextView.tail</code>）。"
+    ],
+    verify: ["模型「看不到」某样东西：先看对应 Mode 的 <code>plugins:</code> 里有没有负责它的插件，再看那个插件的 <code>context</code>。"]
+  },
+  "l-model": {
+    kicker: "调模型", tone: "slate", paths: [P.caller, P.engine],
+    one: "<code>ModelCaller.stream</code> 订阅模型的流，正文和思考的增量每 50ms 合成一条交给观察方推到界面；收完后拼成完整回复交回循环。",
+    points: [
+      "只对临时错误重试：从 5 秒起翻倍，单次最多 30 秒，总共不超过 2 分钟；<code>NON_TRANSIENT</code> 里的错误（例如 401、参数错）直接抛出。",
+      "已经推过增量再重试时，先推一条 <code>restart</code>，界面丢掉之前的流式文字。",
+      "模型不支持流式时退回 <code>ModelCaller.call</code>。",
+      "调之前 <code>observer.thinking()</code> 让界面显示「正在思考」。"
+    ],
+    verify: ["模型报错导致整次运行失败：看后端日志里调用方记的错误；重试也不行时 <code>run()</code> 抛出，调用方记为出错。", "用量：<code>storage/usage/YYYY-MM.jsonl</code>（<code>UsagePlugin</code>）。"]
+  },
+  "l-obs": {
+    kicker: "推给界面", paths: [P.observer, P.events],
+    one: "循环通过 <code>LoopObserver</code> 告诉调用方现在在做什么；<code>RuntimeEvents.observer</code> 把它变成 SSE 事件。",
+    io: [["thinking / tool", "<code>activity</code>（界面上的「正在做什么」）"], ["delta", "<code>delta</code>：只推给当前连着的订阅，不进事件日志，重连不补发"], ["replied / done", "<code>message</code>、<code>step</code>（工具结果带状态和用时）"]],
+    points: ["观察方不能抛异常，出错也不影响循环。", "子运行用 <code>LoopObserver.NONE</code>，进度看 <code>subruns/&lt;id&gt;.json</code>。"],
+    verify: ["流式气泡不动：浏览器开发者工具看 <code>/api/events</code> 有没有 <code>delta</code>；整段收完后会被持久化的消息替换。"]
+  },
+  "l-reply": {
+    kicker: "看回复", paths: [P.engine],
+    one: "模型回来后先过 <code>plugins.response</code>（用量、压缩估算），再看有没有工具调用：没有就当成对用户说的话，以 <code>Answered</code> 结束；有就把这条回复写进对话，逐个执行工具。",
+    points: ["<code>reply()</code> 写进对话并通知观察方（界面出现文字和思考）。", "回复为空（拿不到消息）时也按 <code>Answered</code> 结束，结束说明由收尾插件补。"],
+    verify: ["模型说了话但没有动作：这就是 <code>Answered</code>，等用户回复；对话末尾有模型的原话。"]
+  },
+  "l-over": {
+    kicker: "插件钩子 overflow", paths: [P.engine, P.compaction, P.chain],
+    one: "调模型抛错时问插件链 <code>overflow(error)</code>：<code>CompactionPlugin</code> 认出是服务商报上下文超长、并答应下一次强制压缩时，循环重新拼消息再调一次；只重试一次。",
+    points: ["别的错误照常抛出。", "<code>compaction</code> 只在 session、apply 两个 Mode 里装；其余 Mode 超长时直接失败。", "压缩断点追加到 <code>compactions.jsonl</code>（Session 目录或这个 Job 目录下）。"],
+    verify: ["对话很长后报错：看 <code>compactions.jsonl</code> 有没有新断点；写不出摘要时只记日志、这次不压缩。"]
+  },
+  "l-before": {
+    kicker: "插件钩子 toolBefore", paths: [P.engine, P.chain, P.plugin],
+    one: "每个工具执行前先问插件链：第一个返回结果的插件生效，这个工具就不执行，直接用那个结果。",
+    points: ["现在没有插件实现 <code>toolBefore</code>，这一步总是放行。", "提交守卫、C 级字段守卫不在这里，在浏览器填写工具 <code>BrowserFillTools</code> 里（见「安全链路」）。", "执行前计数 <code>calls++</code>，并 <code>observer.tool(call)</code>。"]
+  },
+  "l-run": {
+    kicker: "执行工具", paths: [P.box, "backend/src/main/java/jobapply/harness/runtime/ToolRegistry.java", "backend/src/main/java/jobapply/tools/Tool.java"],
+    one: "<code>ToolBox.run</code> 按名字找到这次运行的工具并执行。没有这个工具、被策略拒绝、参数不对，都转成结果交回模型，不让循环崩掉。",
+    io: [["拒绝", "<code>ToolNotAllowedException</code> → 「被拒绝：…」"], ["失败", "<code>IllegalArgumentException</code> 等 → 「失败：…」"], ["结束", "结果里带 <code>Ending</code> 时，这一轮剩下的工具不再执行"]],
+    points: ["同一轮的多个工具调用按顺序一个一个执行。", "每个结果带开始时间和用时。"],
+    verify: ["工具结果看界面的步骤列表（SSE <code>step</code>）；投递段另有过程日志 <code>run-log.jsonl</code>（只记工具、元素角色和名字、守卫判断，不记值）。"]
+  },
+  "l-after": {
+    kicker: "插件钩子 toolAfter", paths: [P.chain, P.state, "backend/src/main/java/jobapply/harness/plugins/LoopReminderPlugin.java", "backend/src/main/java/jobapply/harness/plugins/PageElisionPlugin.java"],
+    one: "结果交给界面和对话之前，插件依次可以改写它。",
+    points: [
+      "<code>ApplicationStatePlugin</code>：把浏览器填写工具报告的 <code>FillEvent</code>（填了、核对上了、没填的原因、交给用户的 C 级字段、被拒绝的提交类按钮）记进申请状态和报告草稿。",
+      "<code>LoopReminderPlugin</code>：重复操作时在结果末尾追加「这是第 N 次」（同一元素连续失败 3 次、相同结果 3 次、页面 6 次没变），不拦、不停。",
+      "<code>PageElisionPlugin</code>：记下最新的页面，之后只把它原样发给模型。"
+    ],
+    verify: ["打转提醒的阈值在 <code>application.yml</code> 的 <code>same-element-failures</code> / <code>same-result-repeats</code> / <code>unchanged-actions</code>。"]
+  },
+  "l-round": {
+    kicker: "一轮结束", paths: [P.engine],
+    one: "这一轮所有工具结果作为一条工具消息写进对话，发 <code>LoopEvent.RoundDone</code>；有工具返回了 <code>Ending</code> 就结束，否则回到停止检查。",
+    points: ["申请 Mode 的 <code>ApplicationStatePlugin</code> 在 <code>RoundDone</code> 时存盘，所以每轮之后都能从文件恢复。", "对话类 Mode 每条新对话都交给 <code>appended</code>，写进 <code>transcript.jsonl</code>。"]
+  },
+  "l-endans": {
+    kicker: "结束方式", paths: [P.end, P.ending],
+    one: "<code>LoopEnd.Answered(text, thinking)</code>：模型只回了文字，当成对用户说的话，等用户回复。",
+    points: ["所有结束都会发 <code>LoopEvent.Finished</code>，<code>EndingPlugin</code> 按样式收尾（对话类写成回复，子运行交回父运行）。", "子运行 Answered 记为完成，文字就是交回父运行的结果。"]
+  },
+  "l-endstop": {
+    kicker: "结束方式", paths: [P.end, P.ending],
+    one: "<code>LoopEnd.Stopped</code>：用户要求停止，或模型流式回复中途被取消。",
+    points: ["对话类 Mode 由 <code>EndingPlugin</code> 回一句固定的已停止说明。", "子运行记为已停止，交回「按用户的要求停下了」。"]
+  },
+  "l-endsum": {
+    kicker: "结束方式", paths: [P.end, P.ending],
+    one: "<code>LoopEnd.Summarized(text, thinking)</code>：到了工具调用上限，带着模型的总结结束。",
+    points: ["对话类 Mode 在总结后补「回复继续」；用户回复后开始新的一次运行，计数重来。"]
+  },
+  "l-endend": {
+    kicker: "结束方式", paths: [P.end, "backend/src/main/java/jobapply/tools/Ending.java", P.state],
+    one: "<code>LoopEnd.Ended(ending)</code>：工具（或开始时的系统动作）结束了这次运行。",
+    io: [["AskUser", "<code>ask_user</code>：等用户回答（申请 Mode 带问题和上传位置）"], ["Finish", "<code>finish</code>：停在最终提交前"], ["Disconnected", "浏览器断开，等用户说重连"], ["Waiting", "系统停下等用户，例如开始时读不到页面"]],
+    points: ["申请 Mode 由 <code>ApplicationStatePlugin</code> 按这几种原因写出这次运行的 <code>AgentRun</code>。"]
+  }
+};
+
+var LOOP_TOUR = ["l-start", "l-stop", "l-heard", "l-limit", "l-ctx", "l-model", "l-obs", "l-over", "l-reply", "l-before", "l-run", "l-after", "l-round", "l-sum", "l-endans", "l-endstop", "l-endsum", "l-endend"];
+
+Suite.diagram({ svg: "loop-map", panel: "loop-detail", width: 1060, height: 820, nodes: LOOP_NODES, edges: LOOP_EDGES, info: LOOP_INFO, tour: LOOP_TOUR, start: "l-model" });
+
+/* ---------- 图 2：Mode 委托关系 ---------- */
+var MODE_NODES = [
+  { id: "m-session", x: 30,  y: 250, w: 210, h: 92, title: "session", sub: "Session 对话 · 第 0 层", tone: "forest", chips: ["research", "delegate"] },
+  { id: "m-web",     x: 30,  y: 430, w: 210, h: 92, title: "web-research", sub: "找岗位 / 官网核验", tone: "slate", chips: ["research"] },
+  { id: "m-system",  x: 30,  y: 600, w: 210, h: 92, title: "系统直接起", sub: "查状态（单个 / 批量）", tone: "muted", chips: ["BaseAgent.subagent"] },
+  { id: "m-apply",   x: 350, y: 40,  w: 210, h: 92, title: "apply", sub: "投递段 · 第 1 层", tone: "ochre", chips: ["browser-fill", "per-run"] },
+  { id: "m-follow",  x: 350, y: 470, w: 210, h: 92, title: "followup", sub: "后续段 · 第 1 层", tone: "ochre", chips: ["followup"] },
+  { id: "m-reflect", x: 680, y: 20,  w: 210, h: 92, title: "reflect", sub: "投递后复盘", tone: "slate", chips: ["needs-job"] },
+  { id: "m-match",   x: 680, y: 170, w: 210, h: 92, title: "resume-match", sub: "简历匹配排名", tone: "slate", chips: ["needs-job"] },
+  { id: "m-prep",    x: 680, y: 330, w: 210, h: 92, title: "interview-prep", sub: "面试准备", tone: "slate", chips: ["needs-job"] },
+  { id: "m-portal",  x: 680, y: 490, w: 210, h: 92, title: "portal-check", sub: "只读查官网状态", tone: "slate", chips: ["needs-job"] }
+];
+
+var MODE_EDGES = [
+  { from: "m-session", to: "m-apply", label: "start_application", dashed: true, fromShift: -22 },
+  { from: "m-session", to: "m-web" },
+  { from: "m-session", to: "m-match", fromShift: 22, toShift: 18 },
+  { from: "m-apply", to: "m-reflect", fromShift: -20 },
+  { from: "m-apply", to: "m-match", fromShift: 20, toShift: -18 },
+  { from: "m-apply", to: "m-follow", label: "确认投递后", dashed: true },
+  { from: "m-follow", to: "m-prep", fromShift: -20 },
+  { from: "m-follow", to: "m-portal", fromShift: 20, toShift: 20 },
+  { from: "m-system", to: "m-portal", label: "第 1 层子运行", dashed: true, toSide: "bottom" }
+];
+
+var MODE_SRC = "backend/src/main/resources/modes/";
+var MODE_INFO = {
+  "m-session": {
+    kicker: "Mode · 第 0 层", paths: [MODE_SRC + "session.md", "backend/src/main/java/jobapply/workflow/SessionRunner.java", P.base],
+    one: "Session 对话：找岗位、调研、整理候选池，把用户选定的岗位交给申请工作台。",
+    io: [["工具集", "research、delegate、skill-scripts"], ["插件", "research-context、old-results、page-elision、compaction"], ["子任务", "web-research、resume-match"]],
+    points: ["撒网找岗和官网核验交给 <code>web-research</code>；用户要求对比简历时交给 <code>resume-match</code>（要写 job）。", "<code>start_application</code> 开一条 Job 线程跑 apply，这不是 delegate，是新的一次运行。", "上限按每条消息算（默认 40）。"],
+    verify: ["对话存在 Session 目录的 <code>transcript.jsonl</code>；压缩断点在同目录 <code>compactions.jsonl</code>。"]
+  },
+  "m-apply": {
+    kicker: "Mode · 第 1 层", paths: [MODE_SRC + "apply.md", "backend/src/main/java/jobapply/workflow/JobThreadService.java", P.base],
+    one: "申请工作台的投递段：排简历、在用户的 Chrome 里填表，停在最终提交前。",
+    io: [["工具集", "browser-fill、apply-control、workbench-fill、delegate、skill-scripts"], ["插件", "application-state、job-page、page-elision、loop-reminder、compaction"], ["子任务", "resume-match、reflect"]],
+    points: ["开场白在 <code>templates</code>：<code>opening-chosen</code> / <code>opening-skipped</code> / <code>opening-resume-first</code>。", "唯一 <code>drop-reply-when-stopped: true</code> 的 Mode。", "这次运行有过摩擦时，模型在 finish 之前把复盘交给 <code>reflect</code>。", "<code>BaseAgent.apply</code> 先建 <code>Workbench</code>，结束后从 <code>ApplicationStatePlugin</code> 取运行记录。"],
+    verify: ["运行记录在 <code>runs/&lt;job-id&gt;.json</code>；过程日志在这个 Job 目录的 <code>run-log.jsonl</code>。"]
+  },
+  "m-follow": {
+    kicker: "Mode · 第 1 层", paths: [MODE_SRC + "followup.md", "backend/src/main/java/jobapply/workflow/JobThreadService.java"],
+    one: "后续段：投递之后的笔试、面试、复盘、记状态。浏览器只读，用自己的标签页 <code>followup:&lt;job&gt;</code>。",
+    io: [["工具集", "followup、workbench-followup、delegate、skill-scripts"], ["插件", "followup-context、page-elision"], ["子任务", "portal-check、interview-prep"]],
+    points: ["开场上下文是整理好的岗位材料（<code>FollowupContextPlugin</code>），不是投递段的历史。", "不装 compaction：BaseAgent 只允许 Session 和申请工作台用它。"],
+    verify: ["对话在 <code>jobs/&lt;job-id&gt;/followup/transcript.jsonl</code>。"]
+  },
+  "m-web": {
+    kicker: "子任务 Mode", paths: [MODE_SRC + "web-research.md", P.sub],
+    one: "找岗位 / 核实岗位：搜索、读详情页、上官网核验；任务里要入池时当场 <code>add_lead</code>，交回数量和关键岗位。",
+    io: [["工具", "research 工具集里挑 14 个：web_search、web_fetch、list_jobs、add_lead、update_lead、read_skill 和 8 个只读浏览器工具"], ["插件", "research-context、old-results、page-elision、loop-reminder"]],
+    points: ["从 Session 交下来，在第 1 层；它没有 subagents，不能再往下交。"]
+  },
+  "m-match": {
+    kicker: "子任务 Mode", paths: [MODE_SRC + "resume-match.md", P.sub],
+    one: "读一个岗位的 JD 和本 Project 的全部简历，交回匹配度排名表和修改建议。",
+    io: [["工具", "read_jd、list_resumes、read_resume、search_experience、read_skill"], ["插件", "无（只有自动接上的收尾和用量）"]],
+    points: ["session 和 apply 都能交给它：从 Session 交是第 1 层，从投递段交是第 2 层。", "<code>needs-job: true</code>：没有 Job 时 delegate 直接报错，让模型带上 job 再调。"]
+  },
+  "m-reflect": {
+    kicker: "子任务 Mode", paths: [MODE_SRC + "reflect.md", "backend/src/main/java/jobapply/tools/ReflectTools.java"],
+    one: "投递后复盘：读这次投递脱敏后的记录，有摩擦时静默更新站点 / 公司 / 通用教训 / skill，交回改了什么。",
+    io: [["工具", "read_apply_record、remember、read_skill"]],
+    points: ["<code>read_apply_record</code> 交出去之前用 <code>SnapshotRedactor.withoutValues</code> 去掉 personal.env 里的真实值。", "改 skill 用 <code>remember</code> 的 <code>kind: skill</code>（按原文替换一段）。"]
+  },
+  "m-prep": {
+    kicker: "子任务 Mode", paths: [MODE_SRC + "interview-prep.md"],
+    one: "按 JD、简历、这家公司以前的复盘和题库整理可能被问的问题和准备提纲，按需沉淀到轮次复盘，交回要点。",
+    io: [["工具", "read_jd、read_resume、search_experience、save_review、remember、read_skill"], ["插件", "followup-context"]]
+  },
+  "m-portal": {
+    kicker: "子任务 Mode", paths: [MODE_SRC + "portal-check.md", "backend/src/main/java/jobapply/workflow/StatusCheckBatch.java"],
+    one: "只读查官网状态：去候选人中心 / 我的申请页看状态，用 <code>record_portal_check</code> 记建议（用户核准后才改阶段），交回一句结果。",
+    io: [["工具", "record_portal_check、read_jd、read_skill 和 6 个只读浏览器工具"], ["插件", "followup-context、page-elision"]],
+    points: ["两种起法：后续段模型 delegate（第 2 层），或系统直接起（第 1 层）。", "<code>templates.task</code> 是系统直接起时交给它的任务文字。"]
+  },
+  "m-system": {
+    kicker: "系统入口", paths: ["backend/src/main/java/jobapply/workflow/JobThreadService.java", "backend/src/main/java/jobapply/workflow/StatusCheckBatch.java", "backend/src/main/java/jobapply/agents/AgentLauncher.java"],
+    one: "工作台「查状态」和批量查状态不经过父运行的 delegate，由 <code>JobThreadService</code> 调 <code>AgentLauncher.subagent</code> 直接起 <code>portal-check</code>，深度记为 1。",
+    points: ["批量排队，按站限流由 <code>RunTable.dispatch</code> 管。", "子运行的对话存在 <code>projects/&lt;p&gt;/subruns/&lt;id&gt;.json</code>。"]
+  },
+  "m-tree": {
+    kicker: "规则", title: "Subagent 树的规则", paths: [P.sub, "backend/src/main/java/jobapply/tools/DelegateTools.java"],
+    one: "单向：只能交给父 Mode 的 <code>subagents:</code> 里写的子 Mode。Session 第 0 层，Job 线程第 1 层，<code>MAX_DEPTH = 2</code>，到第 2 层就没有 delegate。",
+    points: ["子运行用自己的 <code>RunContext</code> 和标签页使用者 <code>sub:&lt;id&gt;</code>，结束时（正常、出错都一样）关掉自己开的所有标签页。", "子运行不能问用户（没有收件箱），停止跟着父运行。", "父运行只拿到精简结果（最多 3000 字），子运行的对话不进父运行的对话。"]
+  }
+};
+
+Suite.diagram({ svg: "mode-map", panel: "mode-detail", width: 920, height: 712, nodes: MODE_NODES, edges: MODE_EDGES, info: MODE_INFO,
+  tour: ["m-tree", "m-session", "m-web", "m-match", "m-apply", "m-reflect", "m-follow", "m-prep", "m-portal", "m-system"], start: "m-tree" });
+
+/* ---------- 图 3：安全链路 ---------- */
+var SAFE_NODES = [
+  { id: "s-model",  x: 20,  y: 30,  w: 200, h: 92, title: "模型的写操作", sub: "click / type / fill_form …", tone: "slate", chips: ["值写 {KEY}"] },
+  { id: "s-act",    x: 300, y: 30,  w: 200, h: 92, title: "BrowserFillTools", sub: "browser() → act()", tone: "forest", chips: ["browser-fill"] },
+  { id: "s-submit", x: 580, y: 30,  w: 200, h: 92, title: "SubmitGuard.click", sub: "提交类按钮硬拒绝", tone: "risk", chips: ["硬边界"] },
+  { id: "s-words",  x: 860, y: 30,  w: 200, h: 92, title: "SubmitWords", sub: "提交词表，写在代码里", tone: "muted", chips: ["isHard", "isConfirm"] },
+  { id: "s-env",    x: 20,  y: 210, w: 200, h: 92, title: "PersonalEnv", sub: "personal.env 的键和值", tone: "muted", chips: ["代理不读"] },
+  { id: "s-real",   x: 300, y: 210, w: 200, h: 92, title: "withRealValues", sub: "只在发出这一刻换值", tone: "forest", chips: ["send()"] },
+  { id: "s-field",  x: 580, y: 210, w: 200, h: 92, title: "FieldClassGuard", sub: "C 级字段交给用户", tone: "risk", chips: ["classC()"] },
+  { id: "s-reject", x: 860, y: 210, w: 200, h: 92, title: "被拒绝 / 交给用户", sub: "不发给浏览器", tone: "risk", chips: ["结果交回模型"] },
+  { id: "s-policy", x: 300, y: 390, w: 200, h: 92, title: "BrowserToolPolicy", sub: "白名单与参数检查", tone: "risk", chips: ["check()"] },
+  { id: "s-mcp",    x: 580, y: 390, w: 200, h: 92, title: "Playwright MCP", sub: "OwnerBrowser → 客户端", tone: "forest", chips: ["再查一次"] },
+  { id: "s-chrome", x: 860, y: 390, w: 200, h: 92, title: "用户的 Chrome", sub: "页面上是真实值", tone: "ochre", chips: ["CDP"] },
+  { id: "s-user",   x: 860, y: 570, w: 200, h: 92, title: "用户", sub: "亲手点最终提交", tone: "ochre", chips: ["dev-limit"] },
+  { id: "s-mask",   x: 300, y: 570, w: 200, h: 92, title: "withoutValues", sub: "真实值换回 {KEY}", tone: "forest", chips: ["BrowserSession"] },
+  { id: "s-redact", x: 20,  y: 570, w: 200, h: 92, title: "SnapshotRedactor", sub: "redact：C 级字段的值遮掉", tone: "forest", chips: ["[已省略]"] }
+];
+
+var SAFE_EDGES = [
+  { from: "s-model", to: "s-act", label: "工具调用" },
+  { from: "s-act", to: "s-submit" },
+  { from: "s-words", to: "s-submit", label: "词表", dashed: true },
+  { from: "s-submit", to: "s-field", label: "放行" },
+  { from: "s-submit", to: "s-reject", label: "提交类按钮", dashed: true, fromSide: "bottom", fromShift: 60, toSide: "top" },
+  { from: "s-field", to: "s-reject", label: "交给用户", dashed: true },
+  { from: "s-field", to: "s-real", label: "放行" },
+  { from: "s-env", to: "s-real", label: "取值", dashed: true },
+  { from: "s-real", to: "s-policy" },
+  { from: "s-policy", to: "s-mcp", label: "放行" },
+  { from: "s-policy", to: "s-reject", label: "白名单外 / 回车提交", dashed: true, d: "M460,390 C460,352 490,346 540,346 L930,346 C950,346 960,330 960,302", lx: 700, ly: 346 },
+  { from: "s-mcp", to: "s-chrome" },
+  { from: "s-user", to: "s-chrome", label: "亲手提交" },
+  { from: "s-mcp", to: "s-mask", label: "快照 / 报错 / 查找结果", fromSide: "bottom", toSide: "right" },
+  { from: "s-env", to: "s-mask", label: "真实值表", dashed: true, fromSide: "bottom", toSide: "top", toShift: -60 },
+  { from: "s-mask", to: "s-redact" },
+  { from: "s-redact", to: "s-model", label: "只见占位符", d: "M20,616 C10,616 6,606 6,592 L6,90 C6,80 10,76 20,76", lx: 54, ly: 340 }
+];
+
+var SAFE_INFO = {
+  "s-model": {
+    kicker: "模型", paths: ["backend/src/main/resources/modes/apply.md", "backend/src/main/java/jobapply/domain/Placeholder.java"],
+    one: "模型只见过占位符：资料里登记过的 C 级值写成 <code>{KEY}</code>，填表时原样写进工具参数。",
+    points: ["提交类按钮、文本框回车、C 级字段会被系统拒绝，这些在 apply 的提示词里写成「系统强制的线」。", "被拒绝后结果里写明原因，由模型用 <code>ask_user</code> 交给用户。"]
+  },
+  "s-act": {
+    kicker: "工具", paths: [P.fill, "backend/src/main/java/jobapply/tools/BrowserTools.java"],
+    one: "投递段的浏览器写操作网关。<code>act()</code> 依次做：点击守卫 → 选下拉 / 设日期的 target 是按钮时同样过点击守卫 → C 级字段守卫 → 跳过不能键入的字段 → <code>send()</code>。",
+    points: ["只读框、自定义下拉上键入必然超时，发出前先查一次（<code>cannotFill</code>），这些字段不发，其余照常。", "Session 和后续段用的是只读浏览器 <code>BrowserReadTools</code>，点击走 <code>SubmitGuard.readOnly</code>（申请 / 提交类按钮一律拒绝）。"],
+    verify: ["守卫的每次判断记进这个 Job 的 <code>run-log.jsonl</code>（<code>reject</code> / <code>handoff</code>），不记值。"]
+  },
+  "s-submit": {
+    kicker: "守卫", paths: [P.pol + "SubmitGuard.java", P.pol + "GuardDecision.java"],
+    one: "点击之前看最新快照里这个 ref 的名字：含提交类词的按钮一律不点；「确定」「确认」这类按钮本身放行，但所在对话框文字里有提交类词时同样拒绝。",
+    points: ["纯函数：输入最新快照和 ref，输出 <code>GuardDecision</code>。", "「下一步」「继续」「保存」不拦，由模型判断。", "<code>pageWarning</code>：页面出现安全验证或像是已经提交时不停，只在结果里提醒模型。"],
+    verify: ["被拒绝的结果是「被拒绝：这个按钮可能完成提交，由用户自己点（「按钮名」）」，工作台记一条被拒绝的提交类按钮。"]
+  },
+  "s-words": {
+    kicker: "词表", paths: [P.pol + "SubmitWords.java"],
+    one: "提交守卫的词表。只能由开发代理改，运行时的 skill、站点记录、用户确认都不能删减它。",
+    points: ["匹配前先规范化：全角转半角、忽略大小写、合并空白。", "中文按子串匹配且忽略空白（「提 交」也命中）；英文按词首匹配。", "<code>looksSubmitted</code> 也给 <code>finish</code> 判断页面是不是已经投递了。"]
+  },
+  "s-field": {
+    kicker: "守卫", paths: [P.pol + "FieldClassGuard.java", P.pol + "FieldIntent.java"],
+    one: "字段名或它所在分组的名字命中 C 级词表（证件、签证、薪资、民族、健康、声明等）时，整次调用不发，交给用户亲自填。",
+    points: ["例外：值正好是资料里登记过的占位符 <code>{KEY}</code>，并且 personal.env 里有这个键时放行。", "占位符登记了但没有值：照样交给用户，原因里写明缺哪个键。", "宁可多拦：误判的代价只是多问用户一次。"]
+  },
+  "s-env": {
+    kicker: "本地文件", paths: ["backend/src/main/java/jobapply/persistence/PersonalEnv.java"],
+    one: "<code>storage/settings/personal.env</code> 的读写类：<code>has</code> / <code>value</code> / <code>values</code>。",
+    points: ["真实值只在内存里用：发给浏览器前取一次，快照交出来前再拿来比对遮回。", "代理不读、不改、不建这个文件（<code>dev-limit.md</code>）。"]
+  },
+  "s-real": {
+    kicker: "工具", paths: [P.fill],
+    one: "<code>send()</code> 调 <code>browser.act</code> 时，写操作的参数经 <code>withRealValues</code> 把 <code>{KEY}</code> 换成 personal.env 的真实值；只换资料里登记过的占位符。",
+    points: ["只在这一次调用里用，不存、不记日志。", "结果、日志、报告、对话里都还是占位符。", "读操作（快照、查找）的参数原样发。"]
+  },
+  "s-policy": {
+    kicker: "守卫", paths: [P.pol + "BrowserToolPolicy.java", P.owner, P.mcp, P.pol + "ToolNotAllowedException.java"],
+    one: "浏览器工具白名单。<code>OwnerBrowser.act</code> 发出前先查一次，<code>PlaywrightMcpClient</code> 调用时再查一次；不允许时抛 <code>ToolNotAllowedException</code>，这次调用不发给 MCP。",
+    points: ["<code>browser_type</code> 不许 <code>submit: true</code>；<code>browser_press_key</code> 不许回车和空格。", "不开放 evaluate、run_code_unsafe、handle_dialog、坐标类工具；<code>browser_run_code_unsafe</code> 只由系统用固定脚本代发。", "<code>target</code> 必须是最新快照里的 ref；上传路径必须在这个 Job 的上传目录里；<code>browser_tabs</code> 只由系统发。"]
+  },
+  "s-mcp": {
+    kicker: "浏览器", paths: [P.session, P.owner, P.mcp],
+    one: "<code>BrowserSession.act</code> → <code>OwnerBrowser.act</code> → <code>PlaywrightMcpClient</code>，经 MCP 在用户的 Chrome 里执行，再取快照。",
+    points: ["每个使用者（Job、Session、子运行）一个会话、自己的标签页。", "断开、卡住、标签页丢了都转成结果或 <code>Ending.Disconnected</code>，不伪装成功。"]
+  },
+  "s-chrome": {
+    kicker: "用户的 Chrome", paths: ["backend/src/main/resources/application.yml"],
+    one: "填表发生在用户正在用的 Chrome 里，页面上是真实值；这些值不会回到模型手里。"
+  },
+  "s-user": {
+    kicker: "用户", paths: ["dev-limit.md"],
+    one: "最终提交永远由用户本人在 Chrome 里点。投递段的终点是 <code>finish</code>：停在提交前，写好报告。",
+    points: ["用户提交后告诉系统（或模型调 <code>mark_submitted</code>），申请进入后续段。"]
+  },
+  "s-mask": {
+    kicker: "遮回", paths: [P.pol + "SnapshotRedactor.java", P.session],
+    one: "<code>BrowserSession</code> 把快照、查找结果、报错交出来之前，用 <code>SnapshotRedactor.withoutValues</code> 把出现的 personal.env 真实值换回 <code>{KEY}</code>，之后谁都只看到占位符。",
+    points: ["不管真实值出现在哪一行都换。", "复盘读记录（<code>ReflectTools</code>）也走这一步。"]
+  },
+  "s-redact": {
+    kicker: "遮值", paths: [P.pol + "SnapshotRedactor.java", "backend/src/main/java/jobapply/harness/context/Conversation.java", "backend/src/main/java/jobapply/harness/context/PopupView.java"],
+    one: "<code>redact</code>：字段名或祖先名命中 C 级词表的行，值换成 <code>[已省略]</code>，去掉勾选状态。用户接力时亲手填的 C 级值不会进模型。",
+    points: ["发给模型（<code>Conversation</code>）、写报告、打转检测比较之前都过一遍。", "守卫仍用原始快照判断（只在内存里）。"]
+  }
+};
+
+Suite.diagram({ svg: "safe-map", panel: "safe-detail", width: 1080, height: 680, nodes: SAFE_NODES, edges: SAFE_EDGES, info: SAFE_INFO,
+  tour: ["s-model", "s-act", "s-submit", "s-words", "s-field", "s-reject", "s-real", "s-env", "s-policy", "s-mcp", "s-chrome", "s-user", "s-mask", "s-redact"], start: "s-act" });
+
+/* ---------- 图 4：Skill ---------- */
+var SKILL_NODES = [
+  { id: "k-bundled", x: 20,  y: 30,  w: 200, h: 92, title: "预置 skill", sub: "resources/playbook/skills", tone: "muted", chips: ["16 个"] },
+  { id: "k-seeder",  x: 300, y: 30,  w: 200, h: 92, title: "PlaybookSeeder", sub: "启动或第一次运行前", tone: "forest", chips: ["按 version"] },
+  { id: "k-store",   x: 20,  y: 220, w: 200, h: 92, title: "storage 里的 skill", sub: "storage/playbook/skills", tone: "muted", chips: ["SKILL.md"] },
+  { id: "k-import",  x: 20,  y: 410, w: 200, h: 92, title: "设置页 Skill 管理", sub: "SkillLibrary", tone: "ochre", chips: ["/api/skills"] },
+  { id: "k-catalog", x: 300, y: 220, w: 200, h: 92, title: "SkillCatalog", sub: "只读 frontmatter", tone: "forest", chips: ["scan", "load"] },
+  { id: "k-scope",   x: 580, y: 220, w: 200, h: 92, title: "上下文里的目录", sub: "Mode skills: 范围", tone: "ochre", chips: ["名字 + 一句话"] },
+  { id: "k-model",   x: 860, y: 220, w: 200, h: 92, title: "模型", sub: "自己决定读哪个", tone: "slate", chips: ["渐进加载"] },
+  { id: "k-read",    x: 580, y: 410, w: 200, h: 92, title: "read_skill", sub: "读正文，不结束运行", tone: "slate", chips: ["≤ 8000 字"] },
+  { id: "k-script",  x: 860, y: 410, w: 200, h: 92, title: "run_skill_script", sub: "跑 skill 的 scripts/", tone: "slate", chips: ["干净环境"] }
+];
+
+var SKILL_EDGES = [
+  { from: "k-bundled", to: "k-seeder" },
+  { from: "k-seeder", to: "k-store", label: "缺的补上", dashed: true, toShift: -40 },
+  { from: "k-import", to: "k-store", label: "导入 / 停用 / 软删", dashed: true },
+  { from: "k-store", to: "k-catalog", label: "扫描" },
+  { from: "k-catalog", to: "k-scope", label: "skills()" },
+  { from: "k-scope", to: "k-model" },
+  { from: "k-model", to: "k-read", fromSide: "bottom", fromShift: -50, toSide: "right" },
+  { from: "k-model", to: "k-script", fromShift: 30, toShift: 30 },
+  { from: "k-read", to: "k-catalog", label: "load(name)", toSide: "bottom" },
+  { from: "k-model", to: "k-store", label: "remember kind: skill", dashed: true, d: "M960,220 L960,196 Q960,180 944,180 L181,180 Q165,180 165,196 L165,220", lx: 580, ly: 180 }
+];
+
+var SKILL_INFO = {
+  "k-bundled": {
+    kicker: "仓库文件", paths: ["backend/src/main/resources/playbook/skills/apply-form/SKILL.md", "backend/src/main/resources/playbook/skills/components/date-picker/SKILL.md", "backend/src/main/resources/playbook/skills/research/broad-search/SKILL.md"],
+    one: "仓库里预置 16 个 skill：apply-form、apply-preferences、memory-update 各一个，components 组 11 个，research 组 2 个。",
+    points: ["按页面特征写（看到什么控件、什么流程时用），不按公司或招聘平台写。", "控件工具只回状态码和选项原文，怎么处理写在 components skill 里，不写进 Java。"]
+  },
+  "k-seeder": {
+    kicker: "后端类", paths: ["backend/src/main/java/jobapply/persistence/PlaybookSeeder.java", "backend/src/main/java/jobapply/agents/AgentLauncher.java"],
+    one: "把预置 skill 复制到 <code>storage/playbook/skills/</code>：缺的补上；已有的只在预置的 <code>version</code> 更新时覆盖，用户改过的正文留着。",
+    points: ["<code>AgentLauncher</code> 只做一次：启动时 storage 已存在就当场补，否则等第一次运行前补。", "预置文件逐个列在 <code>PlaybookSeeder.BUNDLED</code> 里（打包成 jar 后不方便列目录）。"]
+  },
+  "k-store": {
+    kicker: "本地文件", paths: ["backend/src/main/java/jobapply/persistence/StorageLayout.java"],
+    one: "运行时真正用的 skill 都在 <code>storage/playbook/skills/**/SKILL.md</code>，含预置的、导入的和模型改过的。",
+    points: ["目录里有 <code>.disabled</code> 标记文件即停用。", "导入的 skill 可以带 <code>references/</code>、<code>scripts/</code> 子目录。"]
+  },
+  "k-import": {
+    kicker: "设置页", paths: ["backend/src/main/java/jobapply/harness/context/SkillLibrary.java", "backend/src/main/java/jobapply/api/SkillController.java"],
+    one: "列出、导入（本地目录或 zip）、启用 / 停用、软删 skill。",
+    points: ["导入先放 <code>playbook/.importing/</code> 暂存，用和扫描同一套解析校验，同名拒绝，再一步挪过去。", "zip 里有越出解压目录的条目时整体拒绝。", "软删挪进 <code>storage/.trash/</code>。"]
+  },
+  "k-catalog": {
+    kicker: "后端类", paths: ["backend/src/main/java/jobapply/harness/context/SkillCatalog.java"],
+    one: "扫描时只读 frontmatter（name、description、applies_to 等），正文在 <code>load(name)</code> 时才读，超过 8000 字截断并注明。",
+    points: ["一个文件格式不对只让它进 <code>unavailable()</code>，其它照常可用。", "<code>autoInclude(url)</code>：给出这个网址建议先读的 skill 名字（apply-form 一直在第一个）。"]
+  },
+  "k-scope": {
+    kicker: "插件", paths: ["backend/src/main/java/jobapply/harness/plugins/ResearchContextPlugin.java", "backend/src/main/java/jobapply/harness/plugins/FollowupContextPlugin.java", "backend/src/main/java/jobapply/harness/context/FillContext.java", "backend/src/main/java/jobapply/agents/Mode.java"],
+    one: "每次调模型前，上下文插件把 skill 目录（名字 + 一句话）放进上下文；列哪些由 Mode 的 <code>skills:</code>（<code>Mode.SkillScope</code>）决定。",
+    io: [["session / web-research", "只列 research 组"], ["followup 和它的子任务", "去掉 components、research 组和 apply-form"], ["apply", "全部列出，另加「这个站点建议先读」"]],
+    points: ["范围只影响列出的目录，<code>read_skill</code> 仍能读任何一个可用的 skill。"]
+  },
+  "k-model": {
+    kicker: "模型", one: "提示词里只有索引，模型按页面情况自己决定读哪个 skill（Hermes、Deep Agents 的渐进加载）。",
+    points: ["发现新规律时可以用 <code>remember</code> 的 <code>kind: skill</code> 按原文替换一段来改 skill；复盘子任务 reflect 也这样写。"]
+  },
+  "k-read": {
+    kicker: "工具", paths: ["backend/src/main/java/jobapply/tools/ControlTools.java", "backend/src/main/java/jobapply/tools/ResearchTools.java"],
+    one: "<code>read_skill(name)</code>：返回 skill 正文，不结束运行。投递段、Session、后续段和需要的子任务都有。",
+    points: ["已停用或读不出来的 skill 读不到，结果里写明原因。"]
+  },
+  "k-script": {
+    kicker: "工具", paths: ["backend/src/main/java/jobapply/tools/SkillScriptTools.java", "backend/src/main/java/jobapply/tools/SkillScriptRunner.java"],
+    one: "执行一个已启用 skill 自带的 <code>scripts/</code> 里的脚本，输出交回模型。工具集 <code>skill-scripts</code>，session、apply、followup 有。",
+    points: ["子进程环境变量从空开始，只有 PATH、HOME、USER、LANG、TMPDIR、PYTHONIOENCODING、SKILL_DIR，带不进任何密钥。", "超时或用户停止时连同子孙进程一起结束；输出超长截断。", "预置 skill 都没有 scripts/，只对导入的 skill 有用。"]
+  }
+};
+
+Suite.diagram({ svg: "skill-map", panel: "skill-detail", width: 1080, height: 520, nodes: SKILL_NODES, edges: SKILL_EDGES, info: SKILL_INFO,
+  tour: ["k-bundled", "k-seeder", "k-store", "k-import", "k-catalog", "k-scope", "k-model", "k-read", "k-script"], start: "k-catalog" });
+/* ==== PAGE DATA END ==== */
+</script>
+</body>
+</html>
