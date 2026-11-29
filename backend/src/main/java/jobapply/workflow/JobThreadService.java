@@ -17,12 +17,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
@@ -33,7 +27,6 @@ import jobapply.domain.Actor;
 import jobapply.domain.AgentRun;
 import jobapply.domain.ApplicationState;
 import jobapply.domain.Ids;
-import jobapply.domain.Inbox;
 import jobapply.domain.Job;
 import jobapply.domain.LeadStatus;
 import jobapply.domain.JobStatus;
@@ -80,14 +73,18 @@ import org.springframework.ai.chat.model.ChatModel;
  * 投递段的回复（{@code apply} Mode，运行记录 {@code runs/<job>.json}）；投递之后是后续段的消息（{@code followup} Mode，
  * 对话 {@code jobs/<id>/followup/}）。前端走哪个接口、有没有别的状态文件都不影响。存取在 {@link JobThreadStore}。
  * <p>
- * 调度：一个 Worker 池、一张运行表。同一个 Job 同时只有一次运行；运行中到的消息放进收件箱（C010，steer），循环下一次调模型
+ * 调度：一张运行表 {@link RunTable}（每个 Job 一条记录：哪一段、排队 / 在跑、网站、停止、丢弃、插话、停下时关页），
+ * 由实例锁保护。同一个 Job 同时只有一次运行；运行中到的消息放进收件箱（C010，steer），循环下一次调模型
  * 之前取走；跑完还剩的按那时的 phase 接着跑（投递段里记了已投递，剩下的话就进后续段）。投递段同时最多 {@code workerLimit}
  * 个、同一个网站最多 {@code perSiteLimit} 个（C011 / C012，{@link #setConcurrency}），多出来的排队；后续段不占
  * 这两个名额，马上开始，批量查状态的并发由 {@link StatusCheckBatch} 自己按同样的两个数管（C026）。「在跑 / 排队」只看内存，
  * 文件写着在跑、内存里没有的读出来是中断。所有校验都在第一次写文件之前完成，被拒绝的请求不写任何东西。
  * <p>
- * 锁：实例锁只保护运行表（{@code queued} / {@code running}）、排队和结束时的存盘；每一步的停止检查用并发集合，不拿这把锁；
+ * 锁：实例锁只保护运行表、排队和结束时的存盘；每一步的停止 / 丢弃检查和取插话在运行记录自己身上，不拿这把锁；
  * {@code status} 只在锁里读运行记录和运行表，台账、报告、附件这些文件在锁外读。
+ * <p>
+ * 执行单元只有两种：投递段（{@link #APPLY}，占 Worker 与同站名额，{@link #workApply}）和后续段（{@link #FOLLOWUP}，
+ * 马上开始，{@link #workFollowup}）。两者收尾都走 {@link #retire}：只认自己那条记录，放行排队的下一个。
  */
 public final class JobThreadService implements AutoCloseable {
 
@@ -136,8 +133,9 @@ public final class JobThreadService implements AutoCloseable {
 
     private static final Logger log = LoggerFactory.getLogger(JobThreadService.class);
 
-    /** 这次运行是哪一段（开始运行时按 phase 定下，跑完之前不变）。 */
-    private enum Segment { APPLY, FOLLOWUP }
+    /** 运行表里的两段（开始运行时按 phase 定下，跑完之前不变）。 */
+    static final String APPLY = "apply";
+    static final String FOLLOWUP = "followup";
 
     private final StorageLayout layout;
     private final Clock clock;
@@ -158,31 +156,19 @@ public final class JobThreadService implements AutoCloseable {
     private final FillReportWriter reports;
     private final RunLog runLog;
     private final Trash trash;
-    /** 用户丢弃/删除工作台的 Job：不再写入运行记录或更新台账。 */
-    private final Set<String> discarded = ConcurrentHashMap.newKeySet();
-    /** Worker 线程：按需建、空闲回收；投递段同时跑几个只由 {@link #dispatch()} 按 {@code workerLimit} 管。 */
-    private final ExecutorService workers;
     private final WorkerSettingsFile workerSettings;
     /** 工具调用上限（C018，设置页可改，和 {@link SessionRunner} 共用一份）。 */
     private final ToolCallLimits toolCalls;
     /** 同时最多几个投递段在跑、同一个网站最多几个。只在锁里读写。 */
     private int workerLimit;
     private int perSiteLimit;
-    /** 用户要求停下的 Job：每一步都查，用并发集合，不拿实例锁（C011 第 3 节）。 */
-    private final Set<String> stopRequested = ConcurrentHashMap.newKeySet();
     private final RuntimeEvents events;
     private final ExperienceIndex experience;
-    /** 运行中（或排队时）用户插的话（C010），存原话：循环下一次调模型之前取走；跑完还剩的写进对话并接着跑。 */
-    private final Inbox inbox = new Inbox();
-
-    /** 还没跑完的 Job（排队的和正在跑的）→ 哪一段。「在跑」只看这里，文件写着在跑、这里没有的是中断。 */
-    private final Map<String, Segment> live = new ConcurrentHashMap<>();
-    /** 在跑或排队时用户定下结束了的 Job（{@link #closeTabs}）：停下时关掉它的页。拿实例锁读写。 */
-    private final Set<String> releaseWhenDone = new java.util.HashSet<>();
-    /** 排着队的投递段 → 轮到时要跑的那一次，按排队的顺序。还没交给 Worker：排队时停止直接移出。只在锁里改。 */
-    private final Map<String, AgentRun> queued = new LinkedHashMap<>();
-    /** 正在跑的 Job → 哪一段、它的网站和任务。只在锁里改。 */
-    private final Map<String, Worker> running = new LinkedHashMap<>();
+    /**
+     * 运行态（P-003 C）：还没跑完的 Job（排队的和正在跑的）一条记录，排队的记录带着轮到时要跑的那一次投递段。
+     * 「在跑」只看这里，文件写着在跑、这里没有的是中断。只在实例锁里增删查。
+     */
+    private final RunTable<AgentRun> runs = new RunTable<>("job-thread");
     private volatile Reporter reporter = (project, session, job, text) -> {
     };
 
@@ -192,10 +178,6 @@ public final class JobThreadService implements AutoCloseable {
      */
     public interface Reporter {
         void report(String projectId, String sessionId, String jobId, String text);
-    }
-
-    /** 一个正在跑的运行：哪一段、网站（同站点限速用，认不出时为 null）和交给 Worker 的任务。 */
-    private record Worker(Segment segment, String site, Future<?> task) {
     }
 
     public JobThreadService(StorageLayout layout, Clock clock, BrowserSession browser, Supplier<ChatModel> mainModel,
@@ -241,17 +223,11 @@ public final class JobThreadService implements AutoCloseable {
         this.reports = new FillReportWriter(layout, clock);
         this.runLog = new RunLog(layout, clock);
         this.trash = new Trash(layout, clock);
-        AtomicInteger number = new AtomicInteger();
         this.workerSettings = new WorkerSettingsFile(layout);
         this.toolCalls = new ToolCallLimits(layout, this.limits);
         WorkerSettingsFile.Limits initial = initialLimits(workerSettings, this.limits);
         this.workerLimit = initial.workers();
         this.perSiteLimit = initial.perSite();
-        this.workers = Executors.newCachedThreadPool(runnable -> {
-            Thread thread = new Thread(runnable, "job-thread-" + number.incrementAndGet());
-            thread.setDaemon(true);
-            return thread;
-        });
         this.launcher = new AgentLauncher(mainModel, contextWindow, new AgentServices(layout, clock, browser, fetch,
                 null, experience, events::changed, null, this::noteToSession, this.limits, events::subrun));
     }
@@ -309,7 +285,6 @@ public final class JobThreadService implements AutoCloseable {
         if (!jobs.exists(projectId, jobId)) {
             throw new ApplicationException.NotFound("Job 不存在：" + projectId + "/" + jobId);
         }
-        discarded.remove(jobId);
         Job job = jobs.load(projectId, jobId);
         LeadStatus lead = job.status().leadStatus();
         boolean convert = lead == LeadStatus.NEW || lead == LeadStatus.SHORTLISTED;
@@ -320,7 +295,7 @@ public final class JobThreadService implements AutoCloseable {
         if (url == null || url.isBlank()) {
             throw new ApplicationException.Conflict("Job " + jobId + " 没有岗位链接");
         }
-        if (live.containsKey(jobId)) {
+        if (runs.has(jobId)) {
             throw new ApplicationException.Conflict("Job " + jobId + " 的申请线程" + busy(jobId)
                     + "，等它停下来再重新开始（或者先停止）");
         }
@@ -380,8 +355,9 @@ public final class JobThreadService implements AutoCloseable {
      */
     public synchronized void reply(String jobId, Reply reply) {
         Job job = job(jobId);
-        if (live.containsKey(jobId)) {
-            insert(job, reply);
+        RunTable.Run<AgentRun> live = runs.get(jobId);
+        if (live != null) {
+            insert(job, live, reply);
             return;
         }
         if (job.status().applySegment()) {
@@ -499,10 +475,10 @@ public final class JobThreadService implements AutoCloseable {
     }
 
     /**
-     * 运行中插话（C010）：原话放进 {@link #inbox}，循环下一次调模型之前取走，不打断正在执行的工具。投递段运行中只收一句话
+     * 运行中插话（C010）：原话放进这次运行的记录（{@link RunTable.Run#say}），循环下一次调模型之前取走，不打断正在执行的工具。投递段运行中只收一句话
      * （回答问题、选文件、附件要排文件编号、改上传区，等它停下来再发）；后续段和平时发消息一样，可以带附件。调用方持有锁。
      */
-    private void insert(Job job, Reply reply) {
+    private void insert(Job job, RunTable.Run<AgentRun> live, Reply reply) {
         String jobId = job.id();
         String text = reply.text() == null ? "" : reply.text().strip();
         AgentRun.Turn turn;
@@ -524,7 +500,7 @@ public final class JobThreadService implements AutoCloseable {
             List<AgentRun.Attachment> attached = followupAttachments(job, reply.attachments());
             turn = AgentRun.Turn.user(followupText(text, attached), attached);
         }
-        inbox.put(jobId, turn);
+        live.say(turn);
         events.changed(store.findRun(jobId).map(AgentRun::session).orElse(null), jobId);
     }
 
@@ -549,10 +525,12 @@ public final class JobThreadService implements AutoCloseable {
      * 跑完（或排队时停下）还有没被看到的插话：按现在的 phase 接着跑，不丢（C010）。投递段合成一条用户消息，停在提交前时算一轮
      * 修改；已经投递了的写进后续段的对话、开始后续段。准备中就结束了的不再跑，只记日志。调用方持有锁；接不上时记日志，返回 false。
      *
-     * @param last 刚结束的那次投递段运行（还没重新读文件时用它）；后续段结束时为 null
+     * @param ended 刚结束（已经移出运行表）的那次运行
+     * @param last  刚结束的那次投递段运行（还没重新读文件时用它）；后续段结束时为 null
      */
-    private boolean continueWithInserted(String jobId, AgentRun last) {
-        List<AgentRun.Turn> said = inbox.take(jobId);
+    private boolean continueWithInserted(RunTable.Run<AgentRun> ended, AgentRun last) {
+        String jobId = ended.id;
+        List<AgentRun.Turn> said = ended.take();
         if (said.isEmpty()) {
             return false;
         }
@@ -610,17 +588,17 @@ public final class JobThreadService implements AutoCloseable {
      * 什么都不做。
      */
     public synchronized void stop(String jobId) {
-        if (!live.containsKey(jobId)) {
+        RunTable.Run<AgentRun> live = runs.get(jobId);
+        if (live == null) {
             return;
         }
-        AgentRun waiting = queued.remove(jobId);
-        if (waiting == null) {
+        if (live.running()) {
             // 在跑：当前这一次工具调用之后停下
-            stopRequested.add(jobId);
+            live.requestStop();
             return;
         }
         // 排着队：立刻移出队列，记成等你（C006-fix-2 回归第 8 条）。用户按的停止，不回报。还没交给 Worker，不会再跑
-        AgentRun result = waiting.waiting(STOPPED_IN_QUEUE, List.of(), List.of());
+        AgentRun result = live.payload.waiting(STOPPED_IN_QUEUE, List.of(), List.of());
         try {
             settle(result);
         } catch (RuntimeException e) {
@@ -630,13 +608,11 @@ public final class JobThreadService implements AutoCloseable {
         try {
             store.saveRun(result);
         } finally {
-            live.remove(jobId);
-            stopRequested.remove(jobId);
+            retire(live);
         }
-        if (!continueWithInserted(jobId, result)) {
+        if (!continueWithInserted(live, result)) {
             events.finished(result.session(), jobId, result.status());
         }
-        notifyAll();
     }
 
     /**
@@ -645,8 +621,9 @@ public final class JobThreadService implements AutoCloseable {
      */
     public void closeTabs(String jobId) {
         synchronized (this) {
-            if (live.containsKey(jobId)) {
-                releaseWhenDone.add(jobId);
+            RunTable.Run<AgentRun> live = runs.get(jobId);
+            if (live != null) {
+                live.releaseWhenDone = true;
                 return;
             }
         }
@@ -664,16 +641,13 @@ public final class JobThreadService implements AutoCloseable {
         String project = findProject(jobId)
                 .orElseThrow(() -> new ApplicationException.NotFound("Job 不存在：" + jobId));
 
-        discarded.add(jobId);
-
-        // 1. 强制停止（出队 + 标记停止，非阻塞，不要 awaitIdle 轮询）
-        queued.remove(jobId);
-        stopRequested.add(jobId);
-        live.remove(jobId);
-        inbox.take(jobId);
-        releaseWhenDone.remove(jobId);
-        dispatch();
-        notifyAll();
+        // 1. 强制停止（非阻塞，不要 awaitIdle 轮询）：这次运行记成丢弃（之后不再写运行记录、对话和台账）、请它停下，
+        //    马上移出运行表（排队的出队、在跑的空出名额放行下一个，插话一并丢掉）；旧线程停下时只认自己那条记录，什么都不动
+        RunTable.Run<AgentRun> live = runs.get(jobId);
+        if (live != null) {
+            live.discard();
+            retire(live);
+        }
         browser.release(jobId);
 
         // 2. 删掉这个 Job 的申请 memory
@@ -744,11 +718,11 @@ public final class JobThreadService implements AutoCloseable {
         List<AgentRun.Turn> inserted;
         synchronized (this) {
             run = find(jobId);
-            Worker worker = running.get(jobId);
-            isRunning = worker != null && worker.segment() == Segment.APPLY;
-            isQueued = queued.containsKey(jobId);
-            isLive = live.get(jobId) == Segment.APPLY;
-            inserted = isLive ? inbox.peek(jobId) : List.of();
+            RunTable.Run<AgentRun> live = runs.get(jobId);
+            isLive = live != null && APPLY.equals(live.lane);
+            isRunning = isLive && live.running();
+            isQueued = isLive && !live.running();
+            inserted = isLive ? live.peek() : List.of();
         }
         // 在跑、排队只看内存；文件写着在跑、内存里没有的是中断（C006-fix-2 第 3 条）
         boolean interrupted = AgentRun.RUNNING.equals(run.status()) && !isLive;
@@ -808,11 +782,12 @@ public final class JobThreadService implements AutoCloseable {
 
     private FollowupStatus followupStatus(Job job) {
         String jobId = job.id();
-        if (live.get(jobId) == Segment.FOLLOWUP) {
+        RunTable.Run<AgentRun> live = runs.get(jobId);
+        if (live != null && FOLLOWUP.equals(live.lane)) {
             return new FollowupStatus(SessionRunner.Status.RUNNING, null);
         }
         JobThreadStore.FollowupStatus last = store.followupStatus(job.project(), jobId);
-        if (SessionRunner.Status.RUNNING.equals(last.status()) && !live.containsKey(jobId)) {
+        if (SessionRunner.Status.RUNNING.equals(last.status()) && live == null) {
             return new FollowupStatus(SessionRunner.Status.INTERRUPTED, FOLLOWUP_INTERRUPTED_ERROR);
         }
         return new FollowupStatus(SessionRunner.Status.IDLE, last.error());
@@ -825,20 +800,21 @@ public final class JobThreadService implements AutoCloseable {
     }
 
     /** 后续段运行中插了、Agent 还没看到的消息（C010）。 */
-    public List<AgentRun.Turn> followupInserted(String jobId) {
-        return live.get(jobId) == Segment.FOLLOWUP ? inbox.peek(jobId) : List.of();
+    public synchronized List<AgentRun.Turn> followupInserted(String jobId) {
+        RunTable.Run<AgentRun> live = runs.get(jobId);
+        return live != null && FOLLOWUP.equals(live.lane) ? live.peek() : List.of();
     }
 
     // ---- 等待、关闭、并发数 ----
 
     /** 等所有 Job 线程（在跑的和排队的）都结束（手动试跑、测试用）。超时返回 false。 */
     public synchronized boolean awaitIdle(Duration timeout) {
-        return awaitUntil(() -> running.isEmpty() && queued.isEmpty(), timeout);
+        return awaitUntil(runs::isEmpty, timeout);
     }
 
     /** 等这个 Job 的线程结束（不在跑也不在排队）。超时返回 false。 */
     public synchronized boolean awaitIdle(String jobId, Duration timeout) {
-        return awaitUntil(() -> !live.containsKey(jobId), timeout);
+        return awaitUntil(() -> !runs.has(jobId), timeout);
     }
 
     /** 调用方持有锁；运行结束、排队时停下都会 {@code notifyAll}。 */
@@ -861,7 +837,7 @@ public final class JobThreadService implements AutoCloseable {
 
     @Override
     public void close() {
-        workers.shutdownNow();
+        runs.close();
     }
 
     /** Worker 数的上限（设置页可选 1 到这个数）。 */
@@ -873,13 +849,11 @@ public final class JobThreadService implements AutoCloseable {
 
     /** 正在跑和排队的 Job（换数据位置时要先等它们结束，C017）。 */
     public synchronized List<String> activeJobs() {
-        List<String> ids = new java.util.ArrayList<>(running.keySet());
-        ids.addAll(queued.keySet());
-        return ids;
+        return runs.ids();
     }
 
     public synchronized Concurrency concurrency() {
-        return new Concurrency(workerLimit, perSiteLimit, MAX_WORKERS, applyWorkers(), queued.size());
+        return new Concurrency(workerLimit, perSiteLimit, MAX_WORKERS, runs.running(APPLY), runs.queued(APPLY));
     }
 
     /**
@@ -925,83 +899,68 @@ public final class JobThreadService implements AutoCloseable {
     // ---- 运行 ----
 
     /**
-     * 投递段排进队列，再让 {@link #dispatch()} 看能不能马上开始：Worker 和这个网站都有空位时直接算在跑，否则排在最后
-     * （{@code queued}），轮到时再发 {@code running}。调用方持有锁。
+     * 投递段排进队列，再让 {@link #dispatch()} 看能不能马上开始：Worker 和这个网站都有空位时直接算在跑，否则排在最后，
+     * 轮到时再发 {@code running}。调用方持有锁。
      */
     private void submitApply(AgentRun run) {
-        String jobId = run.job();
-        live.put(jobId, Segment.APPLY);
-        stopRequested.remove(jobId);
-        queued.put(jobId, run);
+        RunTable.Run<AgentRun> entry = runs.add(run.job(), APPLY, BrowserToolPolicy.siteOf(run.url()),
+                RunTable.State.QUEUED, run);
         dispatch();
-        if (queued.containsKey(jobId)) {
-            events.started(run.session(), jobId, AgentRun.QUEUED);
+        if (!entry.running()) {
+            events.started(run.session(), run.job(), AgentRun.QUEUED);
         }
     }
 
     /** 后续段马上开始（不占投递段的名额）。调用方持有锁。 */
     private void submitFollowup(Job job, String session) {
         String jobId = job.id();
-        discarded.remove(jobId);
         store.writeFollowupStatus(job.project(), jobId, SessionRunner.Status.RUNNING, null);
-        live.put(jobId, Segment.FOLLOWUP);
-        stopRequested.remove(jobId);
+        RunTable.Run<AgentRun> entry = runs.add(jobId, FOLLOWUP, null, RunTable.State.RUNNING, null);
         events.started(null, jobId, SessionRunner.Status.RUNNING);
         // 任务结束时要拿这把锁才移出运行表，所以这里先放进去的一定在它移出之前
-        running.put(jobId, new Worker(Segment.FOLLOWUP, null, workers.submit(() -> workFollowup(job, session))));
+        runs.start(() -> workFollowup(entry, job, session));
     }
 
     /**
-     * 按排队的顺序把能开始的投递段交给 Worker：在跑的投递段少于 Worker 数，并且同一个网站在跑的少于每站上限。网站满了的
-     * 跳过，后面别的网站的可以先走。调用方持有锁；排队、运行结束时调用。
+     * 按排队的顺序把能开始的投递段交给 Worker：在跑的投递段少于 Worker 数，并且同一个网站在跑的少于每站上限
+     * （{@link RunTable#dispatch}）。调用方持有锁；排队、运行结束、改上限时调用。
      */
     private void dispatch() {
-        Iterator<AgentRun> waiting = queued.values().iterator();
-        while (applyWorkers() < workerLimit && waiting.hasNext()) {
-            AgentRun run = waiting.next();
-            String site = BrowserToolPolicy.siteOf(run.url());
-            if (site != null && running.values().stream()
-                    .filter(worker -> worker.segment() == Segment.APPLY && site.equals(worker.site())).count()
-                    >= perSiteLimit) {
-                continue;
-            }
-            waiting.remove();
+        for (RunTable.Run<AgentRun> entry : runs.dispatch(APPLY, workerLimit, perSiteLimit, queued -> true)) {
+            AgentRun run = entry.payload;
             events.started(run.session(), run.job(), AgentRun.RUNNING);
-            running.put(run.job(), new Worker(Segment.APPLY, site, workers.submit(() -> workApply(run))));
+            runs.start(() -> workApply(entry, run));
         }
     }
 
-    private int applyWorkers() {
-        return (int) running.values().stream().filter(worker -> worker.segment() == Segment.APPLY).count();
+    /**
+     * 一次运行收尾（投递段、后续段、排队时停下、丢弃共用）：表里还是它自己时移出，放行排队的下一个，叫醒等的人。
+     * 调用方持有锁。已经被丢弃（移出了）的旧运行什么都不动，返回 false。
+     */
+    private boolean retire(RunTable.Run<AgentRun> entry) {
+        boolean current = runs.finish(entry);
+        if (current) {
+            dispatch();
+            notifyAll();
+        }
+        return current;
     }
 
-    /** 不再管这个 Job 的运行（丢弃了）：移出运行表，放行排队的下一个。 */
-    private synchronized void forget(String jobId) {
-        running.remove(jobId);
-        live.remove(jobId);
-        stopRequested.remove(jobId);
-        releaseWhenDone.remove(jobId);
-        dispatch();
-        notifyAll();
-    }
-
-    /** 一个 Worker 跑一次投递段：执行、更新台账、存盘，空出位置后放行排队的下一个。 */
-    private void workApply(AgentRun run) {
+    /** 一个 Worker 跑一次投递段：执行、更新台账、存盘，空出位置后放行排队的下一个。丢弃了的什么都不写。 */
+    private void workApply(RunTable.Run<AgentRun> entry, AgentRun run) {
         String jobId = run.job();
-        if (discarded.contains(jobId)) {
-            forget(jobId);
+        if (entry.discarded()) {
             return;
         }
         AgentRun result;
         try {
-            result = executeApply(run);
+            result = executeApply(entry, run);
         } catch (RuntimeException e) {
             String message = crashMessage(e);
             log.warn("Job {} 的申请线程出错：{}", jobId, message, e);
             result = crashed(store.findRun(jobId).orElse(run), message);
         }
-        if (discarded.contains(jobId)) {
-            forget(jobId);
+        if (entry.discarded()) {
             return;
         }
         try {
@@ -1018,20 +977,19 @@ public final class JobThreadService implements AutoCloseable {
         boolean again;
         boolean release;
         synchronized (this) {
-            stoppedByUser = stopRequested.contains(jobId) && AgentRun.WAITING_USER.equals(result.status());
+            if (entry.discarded()) {
+                return;
+            }
+            stoppedByUser = entry.stopRequested() && AgentRun.WAITING_USER.equals(result.status());
             try {
                 store.saveRun(result);
             } finally {
-                running.remove(jobId);
-                live.remove(jobId);
-                stopRequested.remove(jobId);
+                retire(entry);
             }
             // 用户在工作台里说了「投了」（mark_submitted，C022）或者「投不了 / 不投了」（record_outcome，C024）：这一页也不用留了
-            release = releaseWhenDone.remove(jobId) | appliedNow(result);
+            release = entry.releaseWhenDone | appliedNow(result);
             // 跑完时还没被看到的插话（最后一步正好到的、或者「打断并发送」）：按现在的 phase 接着跑，不回报（C010）
-            again = continueWithInserted(jobId, result);
-            dispatch();
-            notifyAll();
+            again = continueWithInserted(entry, result);
         }
         if (release) {
             browser.release(jobId);
@@ -1045,46 +1003,48 @@ public final class JobThreadService implements AutoCloseable {
         }
     }
 
-    /** 一个 Worker 跑一次后续段：对话一条一条写进 {@code followup/transcript.jsonl}。 */
-    private void workFollowup(Job job, String session) {
+    /**
+     * 一个 Worker 跑一次后续段：对话一条一条写进 {@code followup/transcript.jsonl}。开始前、每写一条、收尾时都看这次
+     * 运行有没有被丢弃（P-003 C：入口原来漏了这一查）；丢弃了的不再写对话和状态。
+     */
+    private void workFollowup(RunTable.Run<AgentRun> entry, Job job, String session) {
         String projectId = job.project();
         String jobId = job.id();
+        if (entry.discarded()) {
+            return;
+        }
         String error = null;
         try {
             List<AgentRun.Turn> history = store.followupTurns(projectId, jobId).stream()
                     .map(SessionRepository.TimedTurn::turn).toList();
-            launcher.followup(projectId, jobId, session, history, new RunControl(() -> stopRequested.contains(jobId),
-                    () -> inbox.take(jobId), events.followupObserver(jobId), toolCalls::perMessage), turn -> {
-                        if (!discarded.contains(jobId)) {
+            launcher.followup(projectId, jobId, session, history, new RunControl(entry::stopRequested,
+                    entry::take, events.followupObserver(jobId), toolCalls::perMessage), turn -> {
+                        if (!entry.discarded()) {
                             store.appendFollowup(projectId, jobId, turn);
                         }
                     });
         } catch (RuntimeException e) {
             error = rootMessage(e);
             log.warn("Job {} 的后续段出错：{}", jobId, error);
-            if (!discarded.contains(jobId)) {
+            if (!entry.discarded()) {
                 SessionRunner.noteCrash(error, turn -> store.appendFollowup(projectId, jobId, turn));
             }
         }
         // 这次做完：关掉它开的页和 MCP 会话，下一次要用时再开
         browser.leave(FollowupTools.tabOwner(jobId), BrowserSession.Leave.CLOSE_ALL);
-        if (discarded.contains(jobId)) {
-            forget(jobId);
-            return;
-        }
         boolean again;
         synchronized (this) {
+            if (entry.discarded()) {
+                return;
+            }
             try {
                 store.writeFollowupStatus(projectId, jobId, SessionRunner.Status.IDLE, error);
             } catch (RuntimeException e) {
                 log.warn("Job {} 后续段的状态没有写进 followup.md：{}", jobId, rootMessage(e));
             }
-            running.remove(jobId);
-            live.remove(jobId);
-            stopRequested.remove(jobId);
+            retire(entry);
             // 跑完时还没被看到的插话：写进对话，接着跑一次，不丢（C010）
-            again = continueWithInserted(jobId, null);
-            notifyAll();
+            again = continueWithInserted(entry, null);
         }
         if (!again) {
             events.followupFinished(jobId, SessionRunner.Status.IDLE);
@@ -1105,7 +1065,8 @@ public final class JobThreadService implements AutoCloseable {
      * 后续段正在跑时不动它的状态。
      */
     synchronized void noteCheckFailed(Job job, String message) {
-        if (live.get(job.id()) == Segment.FOLLOWUP) {
+        RunTable.Run<AgentRun> live = runs.get(job.id());
+        if (live != null && FOLLOWUP.equals(live.lane)) {
             return;
         }
         store.writeFollowupStatus(job.project(), job.id(), SessionRunner.Status.IDLE, "查状态出错：" + message);
@@ -1179,17 +1140,17 @@ public final class JobThreadService implements AutoCloseable {
         return flat.length() > max ? flat.substring(0, max) + "…" : flat;
     }
 
-    private AgentRun executeApply(AgentRun run) {
+    private AgentRun executeApply(RunTable.Run<AgentRun> entry, AgentRun run) {
         // 开始和回复都是用户的动作：launcher 每次运行再取模型（C006-fix-2 第 6 条）、给浏览器再留一次重连
         // （C006-fix-browser 第 1 节）；连不上时申请 Mode 照常停下等你
         String jobId = run.job();
         // 每轮存盘后发一次 changed：工作台侧栏的「进度」跟着申请状态刷新（C019）
         return launcher.apply(run, new RunControl(
-                () -> stopRequested.contains(jobId),
-                () -> inbox.take(jobId).stream().map(turn -> AgentRun.Turn.user(INSERTED + turn.text(),
+                entry::stopRequested,
+                () -> entry.take().stream().map(turn -> AgentRun.Turn.user(INSERTED + turn.text(),
                         turn.attachments())).toList(),
                 events.observer(run.session(), jobId), toolCalls::perRun), progressed -> {
-                    if (!discarded.contains(jobId)) {
+                    if (!entry.discarded()) {
                         store.saveRun(progressed);
                         events.changed(progressed.session(), progressed.job());
                     }
@@ -1341,7 +1302,7 @@ public final class JobThreadService implements AutoCloseable {
      * 中间不会有新的运行开始。有在跑的时 409，说是哪几个。
      */
     public synchronized <T> T whileIdle(List<String> jobIds, Supplier<T> action) {
-        List<String> busy = jobIds.stream().filter(live::containsKey).toList();
+        List<String> busy = jobIds.stream().filter(runs::has).toList();
         if (!busy.isEmpty()) {
             throw new ApplicationException.Conflict("还有申请在运行或排队：" + String.join("、", busy)
                     + "。先在申请工作台里停止，再删除");
@@ -1351,7 +1312,7 @@ public final class JobThreadService implements AutoCloseable {
 
     /** 还没跑完的 Job 现在是「正在运行」还是「在排队」（409 的文案用）。调用方持有锁。 */
     private String busy(String jobId) {
-        return running.containsKey(jobId) ? "正在运行" : "正在排队";
+        return runs.get(jobId).running() ? "正在运行" : "正在排队";
     }
 
     /** 投递段的运行记录；没有时 404。 */

@@ -34,7 +34,7 @@ Agent 工具网关与外部运行环境接入层：统一封装 `Tool` 定义/�
 - `Tool.of(ToolDefinition, Function<ToolInput, ToolOutcome>)`：构建工具并接入 `ToolRegistry`；`Tool.hidden` 用于兼容旧对话历史但不向模型暴露。
 - `BrowserFillTools.create(RunContext)` / `BrowserReadTools.create(RunContext, ...)`：分别提供申请段全量浏览器工具与调研/只读段安全浏览工具。
 - `ControlTools.create(RunContext)`、`ResearchTools.create(RunContext)`、`FollowupTools.create(RunContext)`、`WorkbenchTools.fill/followup(RunContext)`、`DelegateTools.create(RunContext)`、`ReflectTools.create(RunContext)`：各 Mode 工具集工厂入口。
-- `BrowserSession.open/snapshot/act/find/tabs/select/handOver/leave`：按 `tabOwner`（Job id / Session id / `followup:<job>` / `sub:<subRunId>`）隔离用户 Chrome 标签页的并发操作。
+- `BrowserSession.open/snapshot/act/find/tabs/select/handOver/leave`：按 `tabOwner`（Job id / Session id / `followup:<job>` / `sub:<subRunId>`）隔离用户 Chrome 标签页的并发操作；`openForUser` / `showForUser`（P-003 C）用保活会话给用户开页、把用户的 Chrome 切到某网站已开着的无主页，不记在任何使用者名下。
 
 ## 关键不变量与注意事项
 - **硬提交守卫**：`BrowserFillTools` 在执行点击前经 `SubmitGuard.click` 拦截提交类按钮（`SELECT_OPTION`/`SET_DATE` 目标为 `button`/`generic` 时同样校验）；文本框回车/`submit: true`/空格提交由 `BrowserToolPolicy` 拒绝。

@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, errorText, type JobView, type StatusChecks } from "../api";
+import { api, errorText, type JobView, type StatusCheckAttention, type StatusChecks } from "../api";
+import { eventsUrl, subscribe } from "../chat/eventStream";
 import { stageText } from "../status";
 import { toast } from "../toast";
 import { checkable, stageOrder } from "./metrics";
 
-// 查官网状态（C026）：Dashboard 和申请总表上面的一条：按阶段 / 到期 / 官网结果筛申请，按筛出来的批量查状态，改查看间隔
+// 查官网状态（C026）：Dashboard 和申请总表上面的一条：按阶段 / 到期 / 官网结果筛申请，按筛出来的批量查状态，改查看间隔。
+// 进度只跟着全局事件流里的 statusChecks 事件走（P-003 C，不轮询）；要登录 / 没找到状态页 / 出错的申请在条下面各一个入口：
+// 点了把你的 Chrome 切到那页（整批查完后开好的那页），登录后点「重查」只查这一份
 
 export type PortalFilter = "all" | "found" | "needs_login" | "not_found" | "never" | "pending";
 
@@ -144,40 +147,27 @@ export function CheckBar({ jobs, filtered, filter, onFilter, projectId, onDays }
   const progress = useMemo(() => progressOf(checks, jobs), [checks, jobs]);
   const running = progress.active;
 
-  // 打开页面时看一眼这个 Project 有没有正在查的；有就每 2 秒刷新进度。别的 Project 在查时这里不显示、不轮询
+  // 打开页面时读一次进度，之后跟着推送里的 statusChecks 事件（带完整进度）；事件流重连（caught_up / reset）时再读一次。
+  // 批量开始、一份查完、停下、门户页开好、整批结束都会推
   useEffect(() => {
     let alive = true;
-    api.statusChecks().then((c) => alive && setChecks(c)).catch(() => {});
+    const load = () => api.statusChecks().then((c) => alive && setChecks(c)).catch(() => {});
+    void load();
+    const unsubscribe = subscribe(eventsUrl(), (event) => {
+      if (event.type === "statusChecks" && event.statusChecks) {
+        setChecks(event.statusChecks.checks);
+      } else if (event.type === "caught_up" || event.type === "reset") {
+        void load();
+      }
+    });
     return () => {
       alive = false;
+      unsubscribe();
     };
   }, []);
-  useEffect(() => {
-    if (!running) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      api.statusChecks().then(setChecks).catch(() => {});
-    }, 2000);
-    return () => window.clearInterval(timer);
-  }, [running]);
-  // 一批查完后，后端把要登录 / 没找到状态页的门户在 Chrome 里开好（C026-fix）：再取两次进度，拿到开了哪些页
-  const wasRunning = useRef(false);
-  useEffect(() => {
-    if (running) {
-      wasRunning.current = true;
-      return;
-    }
-    if (!wasRunning.current) {
-      return;
-    }
-    wasRunning.current = false;
-    const timers = [1500, 6000].map((ms) => window.setTimeout(() => {
-      api.statusChecks().then(setChecks).catch(() => {});
-    }, ms));
-    return () => timers.forEach((t) => window.clearTimeout(t));
-  }, [running]);
   const opened = running ? [] : (checks?.opened ?? []);
+  const mine = useMemo(() => new Map(jobs.map((j) => [j.id, j])), [jobs]);
+  const attention = (checks?.attention ?? []).filter((a) => mine.has(a.jobId));
 
   // 要手动登录的也查（C026-fix）：用户在 Chrome 里登录后再点这里，Agent 自己开页再查一次
   const ids = filtered.filter((j) => checkable(j) && !j.checking).map((j) => j.id);
@@ -250,11 +240,59 @@ export function CheckBar({ jobs, filtered, filter, onFilter, projectId, onDays }
           </small>
         )}
         <button className="primary" disabled={ids.length === 0}
-          title="只查上面筛出来的、已投递还没结束的申请；Agent 不登录、不填密码，查完关掉自己的页。要登录、没找到状态页的门户在整批查完后一次在 Chrome 里打开（一个网站一页），你登录后再点查状态"
+          title="只查上面筛出来的、已投递还没结束的申请；Agent 不登录、不填密码，查完关掉自己的页。要登录、没找到状态页的门户在整批查完后一次在 Chrome 里打开（一个网站一页），下面列出入口，你登录后点「重查」"
           onClick={() => void start()}>查状态（{ids.length}）</button>
         <CheckDays projectId={projectId} onDays={onDays} />
       </div>
+      {attention.length > 0 && (
+        <ul className="cbattn">
+          {attention.map((a) => <AttentionRow key={a.jobId} item={a} job={mine.get(a.jobId)} />)}
+        </ul>
+      )}
     </div>
+  );
+}
+
+const ATTENTION: Record<StatusCheckAttention["result"], string> = {
+  needs_login: "要你登录",
+  not_found: "没找到状态页",
+  failed: "没查成",
+};
+
+// 一份要你处理的查状态：点「去 Chrome 里看」切到那页（就是你的 Chrome，没开着就新开一页），登录好了点「重查」只查这一份
+function AttentionRow({ item, job }: { item: StatusCheckAttention; job: JobView | undefined }) {
+  const checking = !!job?.checking;
+  async function show() {
+    try {
+      await api.showStatusCheck(item.jobId);
+      toast(`已切到 ${hostOf(item.url ?? "")} 那页`);
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
+  }
+  async function recheck() {
+    try {
+      await api.checkStatus(item.jobId);
+      toast(`开始重查 ${item.company}`);
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
+  }
+  return (
+    <li className="cbattnrow">
+      <span className={`chip cbattnkind ${item.result}`}>{ATTENTION[item.result]}</span>
+      <span className="cbattnname" title={item.reason ?? item.url ?? ""}>
+        {item.company} · {item.title}
+        {item.reason && <small className="muted">（{item.reason}）</small>}
+      </span>
+      <span className="cbgap" />
+      {item.url && (
+        <button className="linkbtn" title={item.url} onClick={() => void show()}>去 Chrome 里看</button>
+      )}
+      <button className="linkbtn" disabled={checking} onClick={() => void recheck()}>
+        {checking ? "在查…" : "重查"}
+      </button>
+    </li>
   );
 }
 

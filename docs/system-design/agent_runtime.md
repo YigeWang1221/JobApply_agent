@@ -90,6 +90,7 @@
   - 工具 `record_portal_check(result, stage, quote, url, phase?, outcome?, round?)`，只记建议，用户核准后才改阶段。
   - 遇到登录不 `ask_user`，记 `needs_login` 后停下。查状态时不调 `record_status` / `record_round`。
   - 每份查完都关掉自己开的页。要登录、没找到状态页的记进这一批的清单；整批查完后系统在用户的 Chrome 里一次打开（一个网站一页，已开着的网站不再开），这些页属于用户、不被自动关；要手动登录的申请照常纳入下一批（用户确认，2026-11-14，C026-fix）。
+  - 进度走事件流（P-003 C）：`RuntimeEvents` 的全局 `statusChecks` 事件带此刻的完整进度，`kind` 是 `started`（批量 / 单个开始）、`checked`（一份查完，`result` 为 found / needs_login / not_found / failed / stopped）、`stopped`、`opened`（门户页已在 Chrome 里打开）、`finished`（整批结束）；界面不轮询。要登录 / 没找到状态页 / 没查成的申请记进进度里的 `attention`（跨批保留，查到了或结束了才去掉），看板上一份一个入口：点了把用户自己的 Chrome 切到那页（`BrowserSession.showForUser`，用保活会话 select；没开着就新开），登录后「重查」走单个查状态。
 
 ---
 
@@ -135,6 +136,7 @@
   - **Mode frontmatter 新增**：`needs-job: true`（交给它时必须有 Job，替代代码里的名单）；`templates:`（业务文字模板，`{名字}` 占位）——`apply` 的三段开场白 `opening-chosen` / `opening-skipped` / `opening-resume-first`、`portal-check` 的 `task`、`session` / `apply` 的压缩摘要提示词 `compaction`。用户 storage 里的旧 Mode 缺这些段时用内置同名 Mode 的。
   - **收尾合一 `EndingPlugin`**：每次运行自动接上（不写进 `plugins:`，旧名 `conversation-ending` / `limit-note` 认得但跳过）：到上限加 `limit-note`；结束时对话类 Mode 写回复、子运行不补、申请 Mode 由 `ApplicationStatePlugin` 写进申请状态。用量只由 `UsagePlugin` 读，申请工作台的计数经它回调。
   - **先排简历是结构化标志**：`AgentRun.resumeFirst`（开始时没选简历也没说不用排）决定投递段开始时先不开页，不再按开场白文字判断。
+  - **运行态一份 `RunTable`（P-003 C，`jobapply.workflow`）**：`JobThreadService`、`SessionRunner`、`StatusCheckBatch` 各持有一张，每个运行对象（Job / Session / 查状态）一条记录：哪一类（`apply` / `followup` / `session` / `batch` / `single`）、排队或在跑、网站、停止、丢弃、插话、停下时关页 / 挪进回收站、跑的时候到的回报；表由持有它的服务的实例锁保护，循环每一步查的停止 / 丢弃和取插话在记录自己身上。按站限流（同时 N 个、同站 M 个，排在前面的网站满了后面别的网站先走）只有 `RunTable.dispatch` 一份，投递段和批量查状态共用、分开数。一次运行收尾只认自己那条记录（`finish` 按实例移出）：丢弃时记录马上移出（名额立刻放给排队的下一个），旧线程停下时什么都不写；后续段开始前也先看有没有被丢弃。
 
 ### 9.2 统一 Job Thread（单线程 Mode 切换）
 

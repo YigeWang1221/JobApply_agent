@@ -132,6 +132,7 @@ public class EventController {
             case RuntimeEvents.STATUS -> data.put("status", event.payload());
             case RuntimeEvents.BROWSER -> data.put("browser", BrowserController.view((BrowserState) event.payload()));
             case RuntimeEvents.SUBRUN -> data.put("subrun", Views.subRun((SubRun) event.payload(), false));
+            case RuntimeEvents.STATUS_CHECKS -> data.put("statusChecks", event.payload());
             case RuntimeEvents.DELTA -> {
                 ModelCaller.Delta delta = (ModelCaller.Delta) event.payload();
                 data.put("kind", delta.kind());

@@ -533,6 +533,26 @@ export type StatusChecks = {
   skipped: { jobId: string; reason: string }[];
   // 整批查完后给用户在 Chrome 里开的页（C026-fix：要登录、没找到状态页的门户，一个网站一页）
   opened: string[];
+  // 要你处理的门户（P-003 C）：要登录、没找到状态页、出错；跨批留着，查到了或者结束了才去掉
+  attention: StatusCheckAttention[];
+};
+
+export type StatusCheckAttention = {
+  jobId: string;
+  project: string;
+  company: string;
+  title: string;
+  result: "needs_login" | "not_found" | "failed";
+  url: string | null;
+  reason: string | null;
+};
+
+// 推送里的 statusChecks 事件（P-003 C）：发生了什么、哪一份、结果，和此刻的完整进度
+export type StatusCheckUpdate = {
+  kind: "started" | "checked" | "stopped" | "opened" | "finished";
+  jobId: string | null;
+  result: string | null;
+  checks: StatusChecks;
 };
 
 export type ProposalResult = { done: string[]; failed: { jobId: string; reason: string }[] };
@@ -1014,6 +1034,8 @@ export const api = {
   statusChecks: () => request<StatusChecks>("GET", "/api/status-checks"),
   startStatusChecks: (jobIds: string[]) => request<StatusChecks>("POST", "/api/status-checks", { jobIds }),
   // 带 jobIds 只停这些（Dashboard 停选中 Project 的，C006-fix 全局 Dashboard）；不带停整批
+  // 把你的 Chrome 切到这份要处理的门户页（没开着就新开一页）
+  showStatusCheck: (jobId: string) => request<{ url: string }>("POST", `/api/status-checks/${enc(jobId)}/show`),
   stopStatusChecks: (jobIds?: string[]) =>
     request<StatusChecks>("POST", "/api/status-checks/stop", jobIds ? { jobIds } : undefined),
   approveProposals: (jobIds: string[]) => request<ProposalResult>("POST", "/api/status-proposals/approve", { jobIds }),
