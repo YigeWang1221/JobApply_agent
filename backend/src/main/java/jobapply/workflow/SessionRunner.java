@@ -15,11 +15,11 @@ import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
-import jobapply.config.OpenCodeSession;
 import jobapply.domain.AgentRun;
 import jobapply.domain.Inbox;
 import jobapply.domain.LiveRuns;
 import jobapply.domain.SessionRecord;
+import jobapply.agents.AgentLauncher;
 import jobapply.agents.BaseAgent;
 import jobapply.harness.runtime.RunControl;
 import jobapply.tools.AgentServices;
@@ -73,10 +73,8 @@ public final class SessionRunner implements AutoCloseable {
     private final StorageLayout layout;
     private final Clock clock;
     private final BrowserSession browser;
-    private final Supplier<ChatModel> mainModel;
-    private final IntSupplier contextWindow;
-    private final WebSearch search;
-    private final WebFetch fetch;
+    /** 起 Agent 运行的唯一入口（P-003）。 */
+    private final AgentLauncher launcher;
     private final JobThreadService applications;
     private final ProjectRepository projects;
     private final SessionRepository sessions;
@@ -108,24 +106,22 @@ public final class SessionRunner implements AutoCloseable {
     public SessionRunner(StorageLayout layout, Clock clock, BrowserSession browser, Supplier<ChatModel> mainModel,
                          IntSupplier contextWindow, WebSearch search, WebFetch fetch,
                          JobThreadService applications) {
-        this.contextWindow = contextWindow;
         this.layout = layout;
         this.clock = clock;
         this.browser = browser;
-        this.mainModel = mainModel;
-        this.search = search;
-        this.fetch = fetch;
         this.applications = applications;
         this.projects = new ProjectRepository(layout, clock);
         this.sessions = new SessionRepository(layout, clock);
         this.trash = new Trash(layout, clock);
         this.events = applications.events();
         applications.reportTo(this::report);
+        this.launcher = new AgentLauncher(mainModel, contextWindow, new AgentServices(layout, clock, browser, fetch,
+                search, null, events::changed, applicationTools(), null, null, events::subrun));
     }
 
     /**
      * 申请线程一次运行结束的回报（C006-fix 第 2 节）：在发起它的 Session 的对话里记一条 {@link #REPORT} 开头的 note，
-     * 发 {@code changed}。不唤醒模型；用户下一句话时对话 Agent 看得到。Session 正在跑时等它跑完再写。
+     * 发 {@code changed}。不唤醒模型；用户下一句话时 Session 对话看得到。Session 正在跑时等它跑完再写。
      */
     synchronized void report(String projectId, String sessionId, String jobId, String text) {
         if (projectId == null || sessionId == null || !sessions.exists(projectId, sessionId)) {
@@ -407,19 +403,13 @@ public final class SessionRunner implements AutoCloseable {
             try {
                 List<AgentRun.Turn> history = sessions.readTurns(projectId, sessionId).stream()
                         .map(SessionRepository.TimedTurn::turn).toList();
-                AgentServices services = new AgentServices(layout, clock, browser, fetch, search, null,
-                        events::changed, applicationTools(), null, null, events::subrun);
-                ChatModel model = mainModel.get();
-                BaseAgent agent = contextWindow == null ? new BaseAgent(model, services)
-                        : new BaseAgent(model, services, contextWindow.getAsInt());
-                // 发往 OpenCode 的模型请求带这个 Session 的 id（C025-fix）
-                OpenCodeSession.run("jobapply-session-" + sessionId, () -> agent.session(projectId, sessionId, history,
-                        new RunControl(() -> stopRequested(sessionId), () -> inbox.take(sessionId),
-                                events.observer(sessionId, null), applications.toolCallLimits()::perMessage),
-                        turn -> sessions.appendTurn(projectId, sessionId, turn)));
+                launcher.session(projectId, sessionId, history, new RunControl(() -> stopRequested(sessionId),
+                        () -> inbox.take(sessionId), events.observer(sessionId, null),
+                        applications.toolCallLimits()::perMessage),
+                        turn -> sessions.appendTurn(projectId, sessionId, turn));
             } catch (RuntimeException e) {
                 error = rootMessage(e);
-                log.warn("Session {} 的对话 Agent 出错：{}", sessionId, error);
+                log.warn("Session {} 的运行出错：{}", sessionId, error);
                 noteCrash(error, turn -> sessions.appendTurn(projectId, sessionId, turn));
             }
             // 这次做完：关掉调研开的页和 MCP 会话，下一次要用时再开（C011-fix 2026-10-24）
@@ -480,7 +470,7 @@ public final class SessionRunner implements AutoCloseable {
         }
     }
 
-    /** 对话 Agent 的 {@code start_application} 和申请线程的状态。 */
+    /** Session 对话的 {@code start_application} 和申请线程的状态。 */
     private ResearchTools.Applications applicationTools() {
         return new ResearchTools.Applications() {
             @Override

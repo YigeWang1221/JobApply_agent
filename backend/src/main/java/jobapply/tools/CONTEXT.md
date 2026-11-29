@@ -11,7 +11,7 @@ Agent 工具网关与外部运行环境接入层：统一封装 `Tool` 定义/�
 | `Tool.java` / `ToolInput.java` | 工具接口（`of`、`hidden`）与入参 JSON 解析（`BadArguments`） |
 | `ToolOutcome.java` / `Ending.java` | 统一工具返回（含页面快照/动作观察/填表事件）与运行结束信号（`AskUser`/`Finish`/`Disconnected`/`Waiting`） |
 | `RunContext.java` / `AgentServices.java` | 单次运行上下文（`slot` 按类型共享状态、`tabOwner`）与全局服务容器 |
-| `Workbench.java` / `FillEvent.java` | 申请 Mode 运行态（含 `Draft`、占位符集合与双语资料）及填表事件密封类型 |
+| `Workbench.java` / `FillEvent.java` | 申请 Mode 运行态（含 `Draft`、占位符集合与双语资料；`modelCalled` 由 `UsagePlugin` 回调计数）及填表事件密封类型 |
 | `SessionNote.java` / `Subagents.java` | 向 Session 写系统通知接口与子 Mode 委派契约（`delegate`） |
 | `BrowserSession.java` / `OwnerBrowser.java` | 用户 Chrome 多使用者会话隔离（按 `owner` 加锁、标签页认领/转交/焦点模拟） |
 | `PlaywrightMcpClient.java` | Playwright MCP 进程管理、工具调用与超时/只读检查封装 |

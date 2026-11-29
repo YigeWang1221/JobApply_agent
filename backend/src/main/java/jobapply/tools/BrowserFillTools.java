@@ -73,19 +73,16 @@ public final class BrowserFillTools {
     // ---- 开始时的页面 ----
 
     /**
-     * 本次启动是否先不打开 Chrome 页面（C021）：刚开工作台、上传区还没有简历、没有已认领的标签页、且开场提示要求先在
-     * 工作台里匹配简历。
+     * 本次启动是否先不打开 Chrome 页面（C021）：这次申请开始时要先在工作台里排简历（{@link AgentRun#resumeFirst()}）、
+     * 刚开工作台、上传区还没有简历、没有已认领的标签页、也还没有选定简历。
      */
     public boolean deferred() {
         AgentRun run = bench.run();
-        if (!bench.fresh() || !bench.files().isEmpty() || browser.ownsTab(run.job())) {
+        if (!Boolean.TRUE.equals(run.resumeFirst()) || !bench.fresh() || !bench.files().isEmpty() || browser.ownsTab(run.job())) {
             return false;
         }
-        if (bench.jobs().exists(run.project(), run.job())
-                && bench.resumes().current(bench.jobs().load(run.project(), run.job()))) {
-            return false;
-        }
-        return run.conversation().stream().anyMatch(turn -> turn.text() != null && turn.text().contains("匹配简历"));
+        return !(bench.jobs().exists(run.project(), run.job())
+                && bench.resumes().current(bench.jobs().load(run.project(), run.job())));
     }
 
     /**

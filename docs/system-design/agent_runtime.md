@@ -130,6 +130,11 @@
   5. `Tracking`：台账、轮次、复盘、门户查状态建议、手动结局记录；
   6. `Memory`：直接读写资料/站点/公司记忆与经验检索（`remember`、`search_experience`）。
 - **外置 Mode 规格（`resources/modes/*.md`）**：以声明式 Markdown 定义各 Mode（如 `session`、`apply`、`followup` 及各 Subagent Mode）的系统角色、启用 Plugin、约束与工作流策略，不把提示词和工具装配写死在 Java 分支里。
+- **P-003 装配与插件收口**：
+  - **唯一入口 `AgentLauncher`**（`jobapply.agents`）：Job 线程（投递段、后续段、查状态）和 Session 都经它起运行；每次运行取当前主模型，进程内第一次运行前补预置 skill，给浏览器留一次重连；OpenCode 对话 id 由 `BaseAgent.run` 统一带上（`jobapply-<mode>-<运行 id>`）。
+  - **Mode frontmatter 新增**：`needs-job: true`（交给它时必须有 Job，替代代码里的名单）；`templates:`（业务文字模板，`{名字}` 占位）——`apply` 的三段开场白 `opening-chosen` / `opening-skipped` / `opening-resume-first`、`portal-check` 的 `task`、`session` / `apply` 的压缩摘要提示词 `compaction`。用户 storage 里的旧 Mode 缺这些段时用内置同名 Mode 的。
+  - **收尾合一 `EndingPlugin`**：每次运行自动接上（不写进 `plugins:`，旧名 `conversation-ending` / `limit-note` 认得但跳过）：到上限加 `limit-note`；结束时对话类 Mode 写回复、子运行不补、申请 Mode 由 `ApplicationStatePlugin` 写进申请状态。用量只由 `UsagePlugin` 读，申请工作台的计数经它回调。
+  - **先排简历是结构化标志**：`AgentRun.resumeFirst`（开始时没选简历也没说不用排）决定投递段开始时先不开页，不再按开场白文字判断。
 
 ### 9.2 统一 Job Thread（单线程 Mode 切换）
 

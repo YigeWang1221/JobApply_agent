@@ -7,7 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 工具调用上限（C018）：申请 Agent 一次运行、对话 Agent 每条消息最多几次工具调用，0 = 不限。用户在设置页自己定，
+ * 工具调用上限（C018）：投递段一次运行、 Session 对话每条消息最多几次工具调用，0 = 不限。用户在设置页自己定，
  * 存进 {@code settings/tool-calls.yaml}；没有这个文件时用 {@link HarnessProperties} 的默认值。
  * <p>
  * 两个 Runner 共用一份。循环每次调模型之前都读当前值，所以改了以后下一次检查就用新值（在跑的也是）。
@@ -33,12 +33,12 @@ public final class ToolCallLimits {
         this.perMessage = initial.perMessage();
     }
 
-    /** 申请 Agent 一次运行最多几次工具调用；0 = 不限。 */
+    /** 投递段一次运行最多几次工具调用；0 = 不限。 */
     public int perRun() {
         return perRun;
     }
 
-    /** 对话 Agent 每条消息最多几次工具调用；0 = 不限。 */
+    /** Session 对话每条消息最多几次工具调用；0 = 不限。 */
     public int perMessage() {
         return perMessage;
     }

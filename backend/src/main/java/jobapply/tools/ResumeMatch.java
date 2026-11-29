@@ -112,8 +112,8 @@ public final class ResumeMatch {
     }
 
     /**
-     * 一份文件的文字（C 级的值已去掉，太长时截断并说明）。对话 Agent 的 read_resume 和申请 Agent 的 read_resume
-     * 共用（C006-fix-real-run 第 8 条：申请 Agent 填项目、实习、描述时要读简历原文）。
+     * 一份文件的文字（C 级的值已去掉，太长时截断并说明）。Session 对话的 read_resume 和投递段的 read_resume
+     * 共用（C006-fix-real-run 第 8 条：投递段填项目、实习、描述时要读简历原文）。
      */
     static String fileText(Path file, String name) {
         String text;
@@ -285,7 +285,7 @@ public final class ResumeMatch {
         return job.id() + "：记下了，拟用 " + label + "，比较了 " + ranking.size()
                 + " 份、建议 " + suggestions.size() + " 条。"
                 + (sent.isEmpty() ? "" : SENT_NOTE)
-                + "申请开始时这份会放进上传区（文件 1），申请 Agent 直接上传。";
+                + "申请开始时这份会放进上传区（文件 1），工作台填表时直接上传。";
     }
 
     private static AttachmentStore.Stored attachment(AttachmentStore files, String id) {

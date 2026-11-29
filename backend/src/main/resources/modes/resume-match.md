@@ -3,7 +3,8 @@ name: resume-match
 description: 简历匹配的子任务：读一个岗位的 JD 和本 Project 的全部简历，交回匹配度排名表和针对这个 JD 的修改建议
 tools: [followup, experience]
 allow-tools: [read_jd, list_resumes, read_resume, search_experience, read_skill]
-plugins: [limit-note]
+plugins: []
+needs-job: true
 drop-reply-when-stopped: false
 tool-call-limit: per-message
 limit-note: 系统：这个子任务已经用了 {calls} 次工具调用，到了上限。不要再调用工具，用已经读到的交回排名和建议。

@@ -17,7 +17,7 @@
 | `Evidence.java` / `EvidenceTier.java` | `applied` 阶段必填证据（`isComplete()`）及实证分级校验 `requireKnownClaims` |
 | `Job.java` / `JobPosting.java` / `JobEvent.java` | Job 主记录（`checkDue`）、岗位信息与状态变更事件流水 |
 | `HiringRound.java` | 笔试/面试轮次模型（`phaseOf`、`effectiveResult`、`withReview`、`toMap`/`fromMap`） |
-| `AgentRun.java` / `ApplicationState.java` | 运行记录（`Turn`、`LastPage`、`ApprovedClick`、`Question`、`FileSlot`）与填表阶段状态 |
+| `AgentRun.java` / `ApplicationState.java` | 运行记录（`Turn`、`LastPage`、`ApprovedClick`、`Question`、`FileSlot`；`resumeFirst` 标出开始时先排简历、不开页，P-003）与填表阶段状态 |
 | `SubRun.java` / `LiveRuns.java` / `Inbox.java` / `SessionRecord.java` | 子 Agent 运行记录、进程内活跃运行追踪（`interrupted`）、线程级收件箱与 Session 记录 |
 | `Fact.java` / `FactClass.java` | 个人事实条目（单值/双语、`unsetOf`、`withClaim`）与 A/B/C 敏感分级 |
 | `Placeholder.java` / `PersonalKey.java` | `{KEY}` 占位符解析校验与 `PRESETS` 敏感字段预设键表（`sensitive.*`） |

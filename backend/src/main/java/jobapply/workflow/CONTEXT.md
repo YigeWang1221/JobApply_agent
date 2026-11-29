@@ -26,6 +26,7 @@
 
 ## 关键不变量与注意事项
 
+- **经 `AgentLauncher` 起运行（P-003）**：`JobThreadService`（投递段、后续段、查状态共用一份 `AgentServices`）与 `SessionRunner` 各持有一个 `agents.AgentLauncher`，不再自己拼 `AgentServices` / `BaseAgent` / `OpenCodeSession`；开场白取 `apply` Mode 的 `templates.opening-*`（先排简历时 `AgentRun.start(..., resumeFirst=true)`），查状态任务取 `portal-check` Mode 的 `templates.task`。
 - **Phase 决定 Mode 与内存态判活**：`JobThreadService` 只依据 `job.md` 的 `phase`（`JobStatus#applySegment` / `followupOpen`）选择 `apply` 或 `followup`；`running` / `queued` 仅以内存运行表为准，文件记录 `running` 而内存无记录时对外返回 `interrupted`。
 - **并发配额与锁顺序**：投递段同时最多 `workerLimit`（上限 `MAX_WORKERS = 6`）、同站点最多 `perSiteLimit`（持久化于 `settings/workers.yaml`），后续段不占配额；`StatusCheckBatch` 共用同套限流数值但独立计数；锁顺序严格遵守先 `StatusCheckBatch`（或 `SessionRunner`）再 `JobThreadService`。
 - **校验前置与 C 级硬拒绝**：所有抛出 `ApplicationException` 的请求均在写盘或改状态前拒绝；`applyReply` 拒绝回答 `fieldClass == "C"` 的问题；投递段运行中 `Inbox` 插话只接收纯文本消息。
