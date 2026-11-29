@@ -1,0 +1,773 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JobApply 架构总览</title>
+<style>
+/* ==== SUITE SHARED BEGIN ==== */
+/* JobApply 架构可视化套件的共用样式：各页原样复制这一整段，不在页内改。说明见同目录 README.md。 */
+
+/* ---------- 1. 颜色与尺寸 ---------- */
+:root {
+  --bg: #FAF9F5;
+  --surface: #FFFFFF;
+  --ink: #17251F;
+  --muted: #526159;
+  --border: #C5D0C8;
+  --border-light: #DCE3DD;
+  --soft: #F1F4F1;
+  --forest: #21634B;
+  --forest-wash: #EDF3EE;
+  --slate: #2F4A60;
+  --slate-wash: #EBF0F4;
+  --ochre: #8A6A2E;
+  --ochre-wash: #F6EFDF;
+  --risk: #9B3B2E;
+  --risk-wash: #F7E9E6;
+  --shadow: 0 1px 2px rgba(23, 37, 31, .06), 0 4px 12px rgba(23, 37, 31, .05);
+  --radius: 8px;
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121815; --surface: #1A221E; --ink: #E3EAE5; --muted: #9DB0A5;
+    --border: #3A4A42; --border-light: #2C3832; --soft: #212B26;
+    --forest: #5FB08E; --forest-wash: #1E3329;
+    --slate: #8CB0CF; --slate-wash: #1F2C38;
+    --ochre: #D2AE67; --ochre-wash: #352C1A;
+    --risk: #E08B7C; --risk-wash: #3A2320;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 12px rgba(0, 0, 0, .25);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121815; --surface: #1A221E; --ink: #E3EAE5; --muted: #9DB0A5;
+  --border: #3A4A42; --border-light: #2C3832; --soft: #212B26;
+  --forest: #5FB08E; --forest-wash: #1E3329;
+  --slate: #8CB0CF; --slate-wash: #1F2C38;
+  --ochre: #D2AE67; --ochre-wash: #352C1A;
+  --risk: #E08B7C; --risk-wash: #3A2320;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 12px rgba(0, 0, 0, .25);
+  color-scheme: dark;
+}
+
+/* 色调类：给节点、徽章、卡片设置 --fc（前景）和 --fw（底色） */
+.tone-forest { --fc: var(--forest); --fw: var(--forest-wash); }
+.tone-slate  { --fc: var(--slate);  --fw: var(--slate-wash); }
+.tone-ochre  { --fc: var(--ochre);  --fw: var(--ochre-wash); }
+.tone-ink    { --fc: var(--ink);    --fw: var(--soft); }
+.tone-muted  { --fc: var(--muted);  --fw: var(--soft); }
+.tone-risk   { --fc: var(--risk);   --fw: var(--risk-wash); }
+
+/* ---------- 2. 基础 ---------- */
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 15px/1.65 var(--font);
+}
+a { color: var(--slate); }
+code, .path { font-family: var(--mono); font-size: .86em; }
+code { background: var(--soft); border: 1px solid var(--border-light); border-radius: 4px; padding: 0 .3em; }
+.path { color: var(--forest); word-break: break-all; }
+.wrap { max-width: 1320px; margin: 0 auto; padding: 0 24px 64px; }
+h1, h2, h3 { line-height: 1.3; margin: 0; }
+h2 { font-size: 1.2rem; margin: 28px 0 12px; }
+h3 { font-size: 1rem; margin: 18px 0 8px; }
+p { margin: 0 0 10px; }
+.muted { color: var(--muted); }
+
+/* ---------- 3. 顶部：套件导航 + 页头 ---------- */
+.suite-nav {
+  position: sticky; top: 0; z-index: 20;
+  background: var(--surface); border-bottom: 1px solid var(--border-light);
+}
+.suite-nav .inner {
+  max-width: 1320px; margin: 0 auto; padding: 0 24px;
+  display: flex; align-items: center; gap: 4px; overflow-x: auto;
+}
+.suite-nav .brand { font-weight: 700; margin-right: 12px; white-space: nowrap; }
+.suite-nav a {
+  padding: 12px 10px; color: var(--muted); text-decoration: none; white-space: nowrap;
+  border-bottom: 2px solid transparent; font-size: .92rem;
+}
+.suite-nav a:hover { color: var(--ink); }
+.suite-nav a[aria-current="page"] { color: var(--forest); border-bottom-color: var(--forest); font-weight: 600; }
+.suite-nav .spacer { flex: 1; }
+.btn {
+  font: inherit; font-size: .85rem; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer; white-space: nowrap;
+}
+.btn:hover { background: var(--soft); }
+.btn:focus-visible, .tabs a:focus-visible, .suite-nav a:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
+
+header.page-head { padding: 28px 0 8px; }
+header.page-head h1 { font-size: 1.6rem; }
+header.page-head .sub { color: var(--muted); max-width: 860px; margin-top: 8px; }
+
+/* ---------- 4. 页内 tabs ---------- */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 18px 0 20px; overflow-x: auto; }
+.tabs a {
+  padding: 8px 14px; color: var(--muted); text-decoration: none; white-space: nowrap;
+  border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; margin-bottom: -1px;
+}
+.tabs a:hover { color: var(--ink); }
+.tabs a[aria-selected="true"] { color: var(--ink); background: var(--surface); border-color: var(--border); font-weight: 600; }
+.tab-panel { display: none; }
+.tab-panel.active { display: block; }
+
+/* ---------- 5. 左图右详情 ---------- */
+.split { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 20px; align-items: start; }
+.diagram-box {
+  background: var(--surface); border: 1px solid var(--border-light); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 12px;
+}
+.diagram-box .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--muted); font-size: .85rem; }
+.diagram-box svg { display: block; width: 100%; height: auto; }
+.detail {
+  position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--border-light); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 18px 20px; font-size: .92rem;
+}
+.detail .kick { display: flex; align-items: center; gap: 8px; color: var(--fc, var(--muted)); font-size: .78rem; font-weight: 600; letter-spacing: .04em; }
+.detail .kick i { width: 10px; height: 10px; border-radius: 2px; background: var(--fc, var(--muted)); }
+.detail h2 { margin: 6px 0 6px; font-size: 1.15rem; }
+.detail .paths { margin: 0 0 10px; padding: 0; list-style: none; }
+.detail .paths li { margin: 2px 0; }
+.detail .one { background: var(--fw, var(--soft)); border-left: 3px solid var(--fc, var(--border)); padding: 8px 10px; border-radius: 4px; }
+.detail h3 { font-size: .85rem; color: var(--muted); margin: 14px 0 6px; }
+.detail ul { margin: 0; padding-left: 18px; }
+.detail li { margin: 3px 0; }
+.io { display: grid; grid-template-columns: max-content 1fr; gap: 4px 10px; }
+.io b { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.io > div { min-width: 0; }
+/* 长代码路径和标识符在面板与表格里允许任意处断行，不撑破容器 */
+.detail code, .detail .path, .data-table code, .data-table .path { overflow-wrap: anywhere; }
+.step-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--border-light); color: var(--muted); font-size: .82rem; }
+
+/* ---------- 6. SVG 图元素（颜色全走变量，暗色自动跟随） ---------- */
+.dg-node { cursor: pointer; outline: none; transition: opacity .15s; }
+.dg-node .card { fill: var(--surface); stroke: var(--border); stroke-width: 1.2; }
+.dg-node .stripe { fill: var(--fc, var(--muted)); }
+.dg-node .title { fill: var(--ink); font: 600 16px var(--font); }
+.dg-node .subtitle { fill: var(--muted); font: 12.5px var(--font); }
+.dg-node .chip rect { fill: var(--fw, var(--soft)); stroke: none; }
+.dg-node .chip text { fill: var(--fc, var(--muted)); font: 11.5px var(--mono); }
+.dg-node:hover .card, .dg-node:focus-visible .card { stroke: var(--fc); stroke-width: 2; }
+.dg-node.sel .card { stroke: var(--fc); stroke-width: 2.4; }
+.dg-edge path { fill: none; stroke: var(--border); stroke-width: 1.6; transition: opacity .15s; }
+.dg-edge.dashed path { stroke-dasharray: 5 4; }
+.dg-edge .elabel rect { fill: var(--bg); stroke: var(--border-light); }
+.dg-edge .elabel text { fill: var(--muted); font: 12px var(--font); }
+.dg-edge.hl path { stroke: var(--forest); stroke-width: 2.2; }
+.dg-edge.hl .elabel text { fill: var(--ink); }
+.dg-group rect { fill: none; stroke: var(--border); stroke-dasharray: 4 4; }
+.dg-group text { fill: var(--muted); font: 600 11px var(--font); letter-spacing: .05em; }
+.arrow-head { fill: var(--border); }
+.arrow-head.hl { fill: var(--forest); }
+.dim { opacity: .22; }
+
+/* ---------- 7. 图例 ---------- */
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .82rem; color: var(--muted); margin: 0 0 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 14px; height: 10px; border-radius: 2px; background: var(--fc, var(--muted)); }
+.legend i.line { height: 0; border-top: 2px solid var(--border); background: none; width: 22px; }
+.legend i.line.dashed { border-top-style: dashed; }
+
+/* ---------- 8. 卡片、表格、徽章 ---------- */
+.section-card {
+  background: var(--surface); border: 1px solid var(--border-light); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 16px 20px; margin: 0 0 16px;
+}
+.section-card > h3:first-child, .section-card > h2:first-child { margin-top: 0; }
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+a.section-card { display: block; color: inherit; text-decoration: none; border-top: 3px solid var(--fc, var(--border)); }
+a.section-card:hover { border-color: var(--fc, var(--border)); }
+a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
+
+.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border-light); border-radius: var(--radius); box-shadow: var(--shadow); }
+.data-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.data-table th, .data-table td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--border-light); }
+.data-table th { background: var(--soft); color: var(--muted); font-weight: 600; white-space: nowrap; }
+.data-table tr:last-child td { border-bottom: none; }
+.data-table tr.highlight-row td { background: var(--forest-wash); }
+.data-table tr.fail-row td { background: var(--risk-wash); }
+
+.badge { display: inline-block; font-size: .75rem; font-weight: 600; line-height: 1.6; padding: 0 8px; border-radius: 10px; color: var(--fc); background: var(--fw); white-space: nowrap; }
+.badge.done { --fc: var(--forest); --fw: var(--forest-wash); }
+.badge.open { --fc: var(--slate); --fw: var(--slate-wash); }
+.badge.deferred { --fc: var(--muted); --fw: var(--soft); }
+.badge.risk { --fc: var(--risk); --fw: var(--risk-wash); }
+
+/* 演进卡：试过什么 / 坏在哪 / 怎么解决 */
+.roadmap-card { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; padding: 0; overflow: hidden; }
+.roadmap-card > div { padding: 12px 16px; border-right: 1px solid var(--border-light); }
+.roadmap-card > div:last-child { border-right: none; }
+.roadmap-card .tried b { color: var(--slate); }
+.roadmap-card .broke b { color: var(--risk); }
+.roadmap-card .solved b { color: var(--forest); }
+.roadmap-card .head { grid-column: 1 / -1; padding: 10px 16px; border-bottom: 1px solid var(--border-light); border-right: none; font-weight: 600; background: var(--soft); }
+
+/* 问题卡：现象 / 根因 / 修正 */
+.fault-card { border-left: 4px solid var(--fc, var(--risk)); }
+.fault-card dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0 0; }
+.fault-card dt { color: var(--muted); font-weight: 600; }
+.fault-card dd { margin: 0; }
+
+/* ---------- 9. 窄屏 ---------- */
+@media (max-width: 960px) {
+  .split { grid-template-columns: 1fr; }
+  .detail { position: static; max-height: none; }
+  .roadmap-card { grid-template-columns: 1fr; }
+  .roadmap-card > div { border-right: none; border-bottom: 1px solid var(--border-light); }
+}
+@media (max-width: 600px) {
+  .wrap, .suite-nav .inner { padding-left: 16px; padding-right: 16px; }
+  header.page-head h1 { font-size: 1.35rem; }
+  .io, .fault-card dl { grid-template-columns: 1fr; }
+}
+/* ==== SUITE SHARED END ==== */
+</style>
+</head>
+<body>
+<nav class="suite-nav" data-page="index.html"></nav>
+
+<main class="wrap">
+  <header class="page-head">
+    <h1>系统总览</h1>
+    <p class="sub">JobApply 全部跑在用户自己的电脑上：React 前端通过 REST 和一条 SSE 事件流跟 Spring Boot 后端说话；后端调用模型、搜索和读网页，并起一个 Playwright MCP 子进程，经 CDP 操作用户正在用的 Chrome。数据都是 <code>storage/</code> 下的文件，没有数据库。最终提交永远由用户在 Chrome 里亲手点。</p>
+  </header>
+
+  <nav class="tabs">
+    <a data-tab="diagram">交互图</a>
+    <a data-tab="components">组件清单</a>
+    <a data-tab="pages">页面导航</a>
+  </nav>
+
+  <!-- 交互图 -->
+  <section class="tab-panel" id="tab-diagram">
+    <div class="legend">
+      <span class="tone-forest"><i></i>本机进程</span>
+      <span class="tone-ochre"><i></i>用户与用户的 Chrome</span>
+      <span class="tone-slate"><i></i>外部服务</span>
+      <span class="tone-muted"><i></i>本地文件</span>
+      <span><i class="line"></i>请求 / 调用</span>
+      <span><i class="line dashed"></i>推送 / 启动</span>
+    </div>
+    <div class="split">
+      <div class="diagram-box">
+        <div class="toolbar">
+          <span>悬停看上下游链路，点击看详情</span>
+          <button class="btn" type="button" data-reset="map">复位</button>
+        </div>
+        <svg id="map" aria-label="JobApply 进程与外部依赖关系图"></svg>
+      </div>
+      <aside class="detail" id="detail" aria-live="polite"></aside>
+    </div>
+  </section>
+
+  <!-- 组件清单 -->
+  <section class="tab-panel" id="tab-components">
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>组件</th><th>技术</th><th>入口文件</th><th>通信方式</th></tr></thead>
+        <tbody>
+          <tr><td>前端界面</td><td>React 19 + Vite（TypeScript）</td><td><span class="path">frontend/src/main.tsx</span><br><span class="path">frontend/src/api.ts</span></td><td>REST <code>/api/*</code>；SSE <code>GET /api/events</code>（全局、<code>?session=</code>、<code>?job=</code>）</td></tr>
+          <tr class="highlight-row"><td>后端</td><td>Spring Boot（Java 25），只监听 127.0.0.1</td><td><span class="path">backend/src/main/java/jobapply/JobApplyApplication.java</span><br><span class="path">backend/src/main/resources/application.yml</span></td><td>对前端：HTTP + SSE；对外：HTTPS；对浏览器：MCP</td></tr>
+          <tr><td>本机请求守卫</td><td>Servlet 过滤器</td><td><span class="path">backend/src/main/java/jobapply/api/LocalRequestGuard.java</span></td><td>带 Origin 的请求只放行本机前端地址，写请求要求 JSON</td></tr>
+          <tr><td>事件流</td><td>SSE（内存环形缓冲 + Last-Event-ID 补发）</td><td><span class="path">backend/src/main/java/jobapply/api/EventController.java</span><br><span class="path">backend/src/main/java/jobapply/workflow/RuntimeEvents.java</span></td><td>后端 → 前端推送「什么变了」，前端再读 REST</td></tr>
+          <tr class="highlight-row"><td>Playwright MCP 服务进程</td><td>开发版 <code>npx -y @playwright/mcp@0.0.83</code>；打包版用自带的 node 跑 <code>@playwright/mcp/cli.js</code>；全应用一个</td><td><span class="path">backend/src/main/java/jobapply/tools/PlaywrightMcpClient.java</span><br><span class="path">backend/src/main/java/jobapply/tools/BrowserSession.java</span><br><span class="path">backend/src/main/java/jobapply/tools/BrowserLaunch.java</span></td><td>后端 → MCP：Streamable HTTP（127.0.0.1 随机端口，一个使用者一个会话）</td></tr>
+          <tr><td>用户的 Chrome</td><td>用户自己的 profile 和登录状态</td><td>启动参数见 <span class="path">backend/src/main/resources/application.yml</span>（<code>jobapply.browser.mcp</code>）</td><td>MCP → Chrome：CDP <code>ws://127.0.0.1:9222/devtools/browser</code></td></tr>
+          <tr><td>模型提供方</td><td>三种接口格式：openai、anthropic、chatgpt</td><td><span class="path">backend/src/main/java/jobapply/config/ModelFactory.java</span><br><span class="path">backend/src/main/java/jobapply/config/ModelRegistry.java</span><br><span class="path">backend/src/main/java/jobapply/config/ChatGptResponsesChatModel.java</span></td><td>HTTPS，主循环走流式</td></tr>
+          <tr><td>搜索与读网页</td><td>DuckDuckGo、SearXNG（配了地址）、Brave（有 key）；后端直接读页</td><td><span class="path">backend/src/main/java/jobapply/tools/WebSearch.java</span><br><span class="path">backend/src/main/java/jobapply/tools/WebFetch.java</span></td><td>HTTPS；每次请求和重定向先过 <code>WebUrlPolicy</code></td></tr>
+          <tr><td>文件存储</td><td>Markdown + YAML frontmatter、JSONL、JSON、CSV</td><td><span class="path">backend/src/main/java/jobapply/persistence/StorageLayout.java</span><br><span class="path">backend/src/main/java/jobapply/persistence/AtomicFiles.java</span></td><td>后端进程内读写 <code>storage/</code></td></tr>
+          <tr><td>macOS 外壳</td><td>Swift + WKWebView</td><td><span class="path">appbuild/macos/JobApply/main.swift</span><br><span class="path">backend/src/main/resources/application-macapp.yml</span></td><td>启动自带的 Java 后端；窗口加载 <code>http://127.0.0.1:8088/</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="muted">端口：开发时后端用 Spring Boot 默认 8080，Vite 开发服务器 5173 把 <code>/api</code> 代理过去（<span class="path">frontend/vite.config.ts</span>）；打包后（<code>macapp</code> / <code>desktop</code> profile）后端在 8088，并直接提供 <code>frontend/dist</code> 静态页面。</p>
+  </section>
+
+  <!-- 页面导航 -->
+  <section class="tab-panel" id="tab-pages">
+    <div class="card-grid" id="page-cards"></div>
+  </section>
+</main>
+
+<script>
+/* ==== SUITE SHARED BEGIN ==== */
+/* JobApply 架构可视化套件的共用行为：各页原样复制这一整段，不在页内改。页面只在下面的 PAGE DATA 段声明数据，
+ * 这里负责导航、tabs、画图和交互。不依赖任何框架和外部资源。说明见同目录 README.md。 */
+(function () {
+  "use strict";
+
+  /* ---------- 1. 页面清单：套件导航从这里生成，加页面只改这一处 ---------- */
+  var PAGES = [
+    { file: "index.html",          name: "总览",       desc: "进程、外部依赖和它们之间的通信方式" },
+    { file: "backend_layers.html", name: "后端分层",   desc: "api 到 domain 各层的主要类与文件路径" },
+    { file: "agent_runtime.html",  name: "Agent 运行时", desc: "AgentLoopEngine 循环、插件、Mode、工具、Skill 与提交守卫" },
+    { file: "flows.html",          name: "端到端流程", desc: "找岗位到查状态，每一步经过哪些类" },
+    { file: "state_and_data.html", name: "状态与数据", desc: "申请状态机、storage 目录、Job.extra" },
+    { file: "issues.html",         name: "问题与分歧", desc: "文档与代码分歧、已知坑、未关闭任务" }
+  ];
+
+  var SVGNS = "http://www.w3.org/2000/svg";
+  var diagrams = [];
+
+  function el(tag, attrs, parent) {
+    var n = document.createElementNS(SVGNS, tag);
+    for (var k in attrs) if (attrs[k] !== undefined && attrs[k] !== null) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+
+  // 估算文字宽度（不量 DOM）：中日韩字符按一个字号宽，其它按 0.6 个
+  function textWidth(s, size) {
+    var w = 0;
+    for (var i = 0; i < s.length; i++) w += s.charCodeAt(i) > 0x2E80 ? size : size * 0.6;
+    return w;
+  }
+
+  /* ---------- 2. 主题：跟随系统 / 浅色 / 深色，记在本机浏览器 ---------- */
+  var THEMES = ["auto", "light", "dark"];
+  var THEME_LABEL = { auto: "主题：跟随系统", light: "主题：浅色", dark: "主题：深色" };
+  function readTheme() { try { return localStorage.getItem("jobapply-suite-theme") || "auto"; } catch (e) { return "auto"; } }
+  function applyTheme(t) {
+    if (t === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", t);
+    try { localStorage.setItem("jobapply-suite-theme", t); } catch (e) { /* 存不了就只对本次生效 */ }
+    var b = document.getElementById("theme-toggle");
+    if (b) b.textContent = THEME_LABEL[t];
+  }
+  applyTheme(readTheme());
+
+  /* ---------- 3. 套件导航：<nav class="suite-nav" data-page="index.html"></nav> ---------- */
+  function renderNav() {
+    var nav = document.querySelector("nav.suite-nav");
+    if (!nav) return;
+    var current = nav.getAttribute("data-page");
+    var html = '<div class="inner"><span class="brand">JobApply 架构</span>';
+    PAGES.forEach(function (p) {
+      html += '<a href="' + p.file + '"' + (p.file === current ? ' aria-current="page"' : "") + ' title="' + p.desc + '">' + p.name + "</a>";
+    });
+    html += '<span class="spacer"></span><button class="btn" id="theme-toggle" type="button"></button></div>';
+    nav.innerHTML = html;
+    var btn = document.getElementById("theme-toggle");
+    btn.addEventListener("click", function () {
+      var t = THEMES[(THEMES.indexOf(readTheme()) + 1) % THEMES.length];
+      applyTheme(t);
+    });
+    applyTheme(readTheme());
+  }
+
+  /* ---------- 4. 页内 tabs：<nav class="tabs"><a data-tab="x"> 对应 <section class="tab-panel" id="tab-x">；hash 深链 #x 或 #x/节点id ---------- */
+  function tabLinks() { return Array.prototype.slice.call(document.querySelectorAll("nav.tabs a[data-tab]")); }
+  function setTab(name) {
+    var links = tabLinks();
+    if (!links.length) return;
+    if (!document.getElementById("tab-" + name)) name = links[0].getAttribute("data-tab");
+    links.forEach(function (a) {
+      var on = a.getAttribute("data-tab") === name;
+      a.setAttribute("aria-selected", on ? "true" : "false");
+      var panel = document.getElementById("tab-" + a.getAttribute("data-tab"));
+      if (panel) panel.classList.toggle("active", on);
+    });
+  }
+  function currentTab() {
+    var a = document.querySelector('nav.tabs a[aria-selected="true"]');
+    return a ? a.getAttribute("data-tab") : "";
+  }
+  function initTabs() {
+    var links = tabLinks();
+    links.forEach(function (a) {
+      a.setAttribute("role", "tab");
+      a.setAttribute("href", "#" + a.getAttribute("data-tab"));
+      a.addEventListener("click", function (e) {
+        e.preventDefault();
+        setTab(a.getAttribute("data-tab"));
+        history.replaceState(null, "", "#" + a.getAttribute("data-tab"));
+      });
+    });
+    setTab(location.hash.slice(1).split("/")[0]);
+  }
+  function hashNode() { return decodeURIComponent(location.hash.slice(1).split("/")[1] || ""); }
+
+  /* ---------- 5. 交互图 ---------- */
+  var SIDES = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
+
+  function anchor(n, side, shift) {
+    var cx = n.x + n.w / 2, cy = n.y + n.h / 2;
+    shift = shift || 0;
+    if (side === "left") return [n.x, cy + shift];
+    if (side === "right") return [n.x + n.w, cy + shift];
+    if (side === "top") return [cx + shift, n.y];
+    return [cx + shift, n.y + n.h];
+  }
+
+  // 一条连线的路径和标签位置。没写 fromSide/toSide 时按两节点相对位置自动选边
+  function edgeGeometry(e, a, b) {
+    if (e.d) return { d: e.d, lx: e.lx, ly: e.ly };
+    var dx = (b.x + b.w / 2) - (a.x + a.w / 2), dy = (b.y + b.h / 2) - (a.y + a.h / 2);
+    var horiz = Math.abs(dx) >= Math.abs(dy);
+    var fs = e.fromSide || (horiz ? (dx > 0 ? "right" : "left") : (dy > 0 ? "bottom" : "top"));
+    var ts = e.toSide || (horiz ? (dx > 0 ? "left" : "right") : (dy > 0 ? "top" : "bottom"));
+    var off = e.offset || 0;
+    var p1 = anchor(a, fs, e.fromShift !== undefined ? e.fromShift : off);
+    var p2 = anchor(b, ts, e.toShift !== undefined ? e.toShift : off);
+    var k = Math.max(20, Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) * 0.4);
+    var c1 = [p1[0] + SIDES[fs][0] * k, p1[1] + SIDES[fs][1] * k];
+    var c2 = [p2[0] + SIDES[ts][0] * k, p2[1] + SIDES[ts][1] * k];
+    var r = function (v) { return Math.round(v * 10) / 10; };
+    return {
+      d: "M" + r(p1[0]) + "," + r(p1[1]) + " C" + r(c1[0]) + "," + r(c1[1]) + " " + r(c2[0]) + "," + r(c2[1]) + " " + r(p2[0]) + "," + r(p2[1]),
+      lx: e.lx !== undefined ? e.lx : 0.125 * p1[0] + 0.375 * c1[0] + 0.375 * c2[0] + 0.125 * p2[0],
+      ly: e.ly !== undefined ? e.ly : 0.125 * p1[1] + 0.375 * c1[1] + 0.375 * c2[1] + 0.125 * p2[1]
+    };
+  }
+
+  function drawNode(svg, n) {
+    var g = el("g", {
+      "class": "dg-node tone-" + (n.tone || "muted"), "data-id": n.id, transform: "translate(" + n.x + "," + n.y + ")",
+      tabindex: 0, role: "button", "aria-label": n.title
+    }, svg);
+    el("rect", { "class": "card", width: n.w, height: n.h, rx: 8 }, g);
+    el("path", { "class": "stripe", d: "M0 6 Q0 0 6 0 H" + (n.w - 6) + " Q" + n.w + " 0 " + n.w + " 6 Z" }, g);
+    el("text", { "class": "title", x: 14, y: 32 }, g).textContent = n.title;
+    var y = 32;
+    if (n.sub) { y = 52; el("text", { "class": "subtitle", x: 14, y: y }, g).textContent = n.sub; }
+    var cx = 14, cy = y + 10;
+    (n.chips || []).forEach(function (c) {
+      var w = textWidth(c, 11.5) + 12;
+      if (cx + w > n.w - 10 && cx > 14) { cx = 14; cy += 22; }
+      var chip = el("g", { "class": "chip", transform: "translate(" + cx + "," + cy + ")" }, g);
+      el("rect", { width: w, height: 18, rx: 4 }, chip);
+      el("text", { x: 6, y: 13 }, chip).textContent = c;
+      cx += w + 6;
+    });
+    return g;
+  }
+
+  function drawEdge(svg, e, a, b, ids) {
+    var geo = edgeGeometry(e, a, b);
+    var g = el("g", { "class": "dg-edge" + (e.dashed ? " dashed" : "") }, svg);
+    var p = el("path", { d: geo.d, "marker-end": "url(#" + ids.ar + ")" }, g);
+    if (e.both) p.setAttribute("marker-start", "url(#" + ids.ar + ")");
+    if (e.label) {
+      var w = textWidth(e.label, 12) + 14;
+      var lab = el("g", { "class": "elabel", transform: "translate(" + (geo.lx - w / 2) + "," + (geo.ly - 10) + ")" }, g);
+      el("rect", { width: w, height: 20, rx: 10 }, lab);
+      el("text", { x: 7, y: 14 }, lab).textContent = e.label;
+    }
+    return { g: g, path: p };
+  }
+
+  function Diagram(cfg) {
+    var self = this;
+    this.cfg = cfg;
+    this.svg = document.getElementById(cfg.svg);
+    this.panel = document.getElementById(cfg.panel);
+    this.info = cfg.info || {};
+    this.nodes = {};
+    this.tour = cfg.tour || cfg.nodes.map(function (n) { return n.id; });
+    this.selected = null;
+    var svg = this.svg;
+    svg.setAttribute("viewBox", "0 0 " + cfg.width + " " + cfg.height);
+    svg.setAttribute("role", "img");
+    svg.innerHTML = "";
+    var ids = { ar: cfg.svg + "-ar", arh: cfg.svg + "-arh" };
+    this.ids = ids;
+    var defs = el("defs", {}, svg);
+    [[ids.ar, "arrow-head"], [ids.arh, "arrow-head hl"]].forEach(function (m) {
+      var mk = el("marker", { id: m[0], viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 8, markerHeight: 8, markerUnits: "userSpaceOnUse", orient: "auto-start-reverse" }, defs);
+      el("path", { d: "M0,0 L10,5 L0,10 z", "class": m[1] }, mk);
+    });
+    (cfg.groups || []).forEach(function (gr) {
+      var g = el("g", { "class": "dg-group" }, svg);
+      el("rect", { x: gr.x, y: gr.y, width: gr.w, height: gr.h, rx: 10 }, g);
+      el("text", { x: gr.x + 12, y: gr.y + 18 }, g).textContent = gr.label;
+    });
+    cfg.nodes.forEach(function (n) {
+      n.w = n.w || 190; n.h = n.h || 100;
+      self.nodes[n.id] = n;
+    });
+    this.edges = (cfg.edges || []).map(function (e) {
+      var a = self.nodes[e.from], b = self.nodes[e.to];
+      if (!a || !b) throw new Error("连线引用了不存在的节点：" + e.from + " -> " + e.to);
+      var r = drawEdge(svg, e, a, b, ids);
+      return { from: e.from, to: e.to, g: r.g, path: r.path };
+    });
+    cfg.nodes.forEach(function (n) { n.g = drawNode(svg, n); });
+
+    svg.addEventListener("mouseover", function (ev) {
+      var t = ev.target.closest(".dg-node");
+      if (t) self.highlight(t.getAttribute("data-id"));
+    });
+    svg.addEventListener("mouseleave", function () { self.highlight(self.selected); });
+    svg.addEventListener("click", function (ev) {
+      var t = ev.target.closest(".dg-node");
+      if (t) self.select(t.getAttribute("data-id"), true);
+    });
+    svg.addEventListener("keydown", function (ev) {
+      var t = ev.target.closest(".dg-node");
+      if (t && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); self.select(t.getAttribute("data-id"), true); }
+    });
+    svg.addEventListener("focusin", function (ev) {
+      var t = ev.target.closest(".dg-node");
+      if (t) self.highlight(t.getAttribute("data-id"));
+    });
+    document.querySelectorAll('[data-reset="' + cfg.svg + '"]').forEach(function (b) {
+      b.addEventListener("click", function () { self.select(cfg.start || self.tour[0], true); });
+    });
+  }
+
+  // 上游：沿连线反向走到底；下游：沿连线正向走到底。链上的节点和连线高亮，其余变淡
+  Diagram.prototype.chain = function (id) {
+    var nodes = {}, edges = [];
+    nodes[id] = true;
+    [["from", "to"], ["to", "from"]].forEach(function (dir) {
+      var seen = {}, queue = [id];
+      seen[id] = true;
+      while (queue.length) {
+        var cur = queue.shift();
+        this.edges.forEach(function (e) {
+          if (e[dir[0]] !== cur) return;
+          if (edges.indexOf(e) < 0) edges.push(e);
+          var nxt = e[dir[1]];
+          nodes[nxt] = true;
+          if (!seen[nxt]) { seen[nxt] = true; queue.push(nxt); }
+        });
+      }
+    }, this);
+    return { nodes: nodes, edges: edges };
+  };
+
+  Diagram.prototype.highlight = function (id) {
+    var self = this;
+    var c = id && this.nodes[id] ? this.chain(id) : null;
+    Object.keys(this.nodes).forEach(function (k) {
+      self.nodes[k].g.classList.toggle("dim", !!c && !c.nodes[k]);
+    });
+    this.edges.forEach(function (e) {
+      var on = !!c && c.edges.indexOf(e) >= 0;
+      e.g.classList.toggle("hl", on);
+      e.g.classList.toggle("dim", !!c && !on);
+      e.path.setAttribute("marker-end", "url(#" + (on ? self.ids.arh : self.ids.ar) + ")");
+      if (e.path.hasAttribute("marker-start")) e.path.setAttribute("marker-start", "url(#" + (on ? self.ids.arh : self.ids.ar) + ")");
+    });
+  };
+
+  Diagram.prototype.select = function (id, updateHash) {
+    var self = this;
+    if (!this.nodes[id] && !this.info[id]) return;
+    this.selected = id;
+    Object.keys(this.nodes).forEach(function (k) { self.nodes[k].g.classList.toggle("sel", k === id); });
+    this.highlight(id);
+    this.renderPanel(id);
+    if (updateHash && currentTab()) history.replaceState(null, "", "#" + currentTab() + "/" + encodeURIComponent(id));
+  };
+
+  Diagram.prototype.step = function (delta) {
+    var i = this.tour.indexOf(this.selected);
+    var n = this.tour.length;
+    this.select(this.tour[i < 0 ? 0 : (i + delta + n) % n], true);
+  };
+
+  function titleOf(d, id) {
+    var i = d.info[id], n = d.nodes[id];
+    return (i && i.title) || (n && n.title) || id;
+  }
+
+  // 详情面板。INFO 里的字段都可省；值是页面作者写的 HTML 片段
+  Diagram.prototype.renderPanel = function (id) {
+    if (!this.panel) return;
+    var self = this;
+    var d = this.info[id] || {}, n = this.nodes[id] || {};
+    var tone = d.tone || n.tone || "muted";
+    var paths = d.paths || [];
+    var h = '<div class="kick"><i></i>' + (d.kicker || "") + "</div><h2>" + titleOf(this, id) + "</h2>";
+    if (paths.length) h += '<ul class="paths">' + paths.map(function (p) { return '<li><span class="path">' + p + "</span></li>"; }).join("") + "</ul>";
+    if (d.one) h += '<p class="one">' + d.one + "</p>";
+    if (d.io && d.io.length) h += '<h3>输入 / 输出</h3><div class="io">' + d.io.map(function (r) { return "<b>" + r[0] + "</b><div>" + r[1] + "</div>"; }).join("") + "</div>";
+    if (d.points && d.points.length) h += "<h3>要点</h3><ul>" + d.points.map(function (x) { return "<li>" + x + "</li>"; }).join("") + "</ul>";
+    if (d.verify && d.verify.length) h += "<h3>验证 / 定位</h3><ul>" + d.verify.map(function (x) { return "<li>" + x + "</li>"; }).join("") + "</ul>";
+    var i = this.tour.indexOf(id), len = this.tour.length;
+    if (len > 1) {
+      var prev = this.tour[i < 0 ? len - 1 : (i - 1 + len) % len], next = this.tour[i < 0 ? 0 : (i + 1) % len];
+      h += '<div class="step-nav"><button class="btn" type="button" data-step="-1" title="' + titleOf(this, prev) + '">← 上一个</button>' +
+        "<span>" + (i < 0 ? "-" : i + 1) + " / " + len + "　←/→ 键切换</span>" +
+        '<button class="btn" type="button" data-step="1" title="' + titleOf(this, next) + '">下一个 →</button></div>';
+    }
+    this.panel.className = "detail tone-" + tone;
+    this.panel.innerHTML = h;
+    this.panel.querySelectorAll("[data-step]").forEach(function (b) {
+      b.addEventListener("click", function () { self.step(+b.getAttribute("data-step")); });
+    });
+  };
+
+  function visible(node) { return !!(node && node.getClientRects().length); }
+
+  document.addEventListener("keydown", function (ev) {
+    var tag = (ev.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select" || ev.altKey || ev.metaKey || ev.ctrlKey) return;
+    if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+    for (var i = 0; i < diagrams.length; i++) {
+      if (visible(diagrams[i].svg)) {
+        ev.preventDefault();
+        diagrams[i].step(ev.key === "ArrowRight" ? 1 : -1);
+        return;
+      }
+    }
+  });
+
+  /* ---------- 6. 对外接口 ---------- */
+  function diagram(cfg) {
+    var d = new Diagram(cfg);
+    diagrams.push(d);
+    var target = hashNode();
+    d.select(target && (d.nodes[target] || d.info[target]) ? target : (cfg.start || d.tour[0]), false);
+    return d;
+  }
+
+  // 同一页里改 hash（地址栏，或页内 <a href="#tab/节点id">）时切 tab 并选中节点。
+  // 点击节点和 tab 用 replaceState 改地址，不会触发这里。节点优先在当前可见的图里找
+  window.addEventListener("hashchange", function () {
+    setTab(location.hash.slice(1).split("/")[0]);
+    var target = hashNode();
+    if (!target) return;
+    var has = function (d) { return !!(d.nodes[target] || d.info[target]); };
+    var hit = diagrams.filter(function (d) { return has(d) && visible(d.svg); });
+    if (!hit.length) hit = diagrams.filter(has).slice(0, 1);
+    hit.forEach(function (d) { d.select(target, false); });
+  });
+
+  renderNav();
+  initTabs();
+
+  window.Suite = { PAGES: PAGES, diagram: diagram, setTab: setTab };
+})();
+/* ==== SUITE SHARED END ==== */
+
+/* ==== PAGE DATA BEGIN ==== */
+/* 本页数据：节点、连线、详情、巡检顺序，以及本页专用的小段脚本。格式见 README.md */
+var NODES = [
+  { id: "mac",    x: 20,  y: 20,   title: "macOS 外壳",      sub: "打包版才有", tone: "forest", chips: ["Swift", "WKWebView"] },
+  { id: "user",   x: 20,  y: 180, title: "用户",            sub: "看进度、回答问题", tone: "ochre", chips: ["亲手提交"] },
+  { id: "chrome", x: 20,  y: 340, title: "用户的 Chrome",   sub: "自己的 profile 与登录", tone: "ochre", chips: ["CDP :9222"] },
+  { id: "sites",  x: 20,  y: 500, title: "招聘网站",        sub: "职位页、申请表、门户", tone: "slate", chips: ["ATS", "门户"] },
+  { id: "fe",     x: 300, y: 180, title: "前端",            sub: "frontend/src", tone: "forest", chips: ["React 19", "Vite"] },
+  { id: "mcp",    x: 300, y: 340, title: "Playwright MCP",  sub: "后端起的子进程", tone: "forest", chips: ["@playwright/mcp"] },
+  { id: "be",     x: 620, y: 168, w: 220, h: 124, title: "Spring Boot 后端", sub: "127.0.0.1，Agent 循环在这里", tone: "forest", chips: ["Java 25", "api", "harness", "tools"] },
+  { id: "llm",    x: 940, y: 20,  w: 230,  title: "模型提供方",      sub: "设置页里配置", tone: "slate", chips: ["openai", "anthropic", "chatgpt"] },
+  { id: "search", x: 940, y: 180, w: 230, title: "搜索与网页",      sub: "WebSearch / WebFetch", tone: "slate", chips: ["DuckDuckGo", "SearXNG", "Brave"] },
+  { id: "store",  x: 940, y: 340, w: 230, title: "文件存储",        sub: "storage/，没有数据库", tone: "muted", chips: ["md", "jsonl", "json"] }
+];
+
+var EDGES = [
+  { from: "mac",  to: "be",  label: "启动 / 重启 Java 后端", dashed: true, fromShift: -18, toSide: "top" },
+  { from: "mac",  to: "fe",  label: "WKWebView 加载 :8088", fromShift: 18, toSide: "top" },
+  { from: "user", to: "fe",  label: "操作界面" },
+  { from: "fe",   to: "be",  label: "REST /api/*", offset: -18 },
+  { from: "be",   to: "fe",  label: "SSE /api/events", dashed: true, offset: 18 },
+  { from: "be",   to: "mcp", label: "MCP · Streamable HTTP", fromSide: "bottom", toSide: "right" },
+  { from: "mcp",  to: "chrome", label: "CDP" },
+  { from: "user", to: "chrome", label: "亲手点最终提交" },
+  { from: "chrome", to: "sites", label: "浏览 / 填表" },
+  { from: "be",   to: "llm",    label: "HTTPS 流式", fromShift: -34 },
+  { from: "be",   to: "search", label: "HTTPS" },
+  { from: "be",   to: "store",  label: "读写文件", fromShift: 34 }
+];
+
+var INFO = {
+  mac: {
+    kicker: "本机进程 · 打包版", title: "macOS 外壳",
+    paths: ["appbuild/macos/JobApply/main.swift", "appbuild/macos/build.sh", "backend/src/main/resources/application-macapp.yml"],
+    one: "一个 WKWebView 窗口：负责启动、重启、关闭自带的 Java 后端，再加载 <code>http://127.0.0.1:8088/</code> 显示界面。",
+    io: [["输入", "App 内打包的 JRE、<code>jobapply.jar</code>、<code>frontend/dist</code>（复制为 <code>web/</code>）"], ["输出", "后端进程（<code>--spring.profiles.active=macapp</code>）和一个界面窗口"]],
+    points: ["8088 被占用时直接报错（多半是开发版后端在跑），不抢端口。", "<code>macapp</code> profile 让 Spring Boot 直接提供 <code>web/</code> 静态页面，所以不需要 Vite。", "给网页一个小桥：选文件夹、重启后端、在 Finder 中显示。"],
+    verify: ["后端日志：<code>~/Library/Logs/JobApply/backend.log</code>。", "Windows / Linux 没有外壳，由 <code>config/OpenBrowser.java</code> 打开系统默认浏览器。"]
+  },
+  user: {
+    kicker: "用户", title: "用户",
+    one: "在界面里提需求、看进度、回答 Agent 的问题；在自己的 Chrome 里亲手点最终提交。",
+    points: ["程序永远不替用户点最终提交：硬提交词按钮、文本框回车、<code>submit: true</code> 都被拦截（见 <code>dev-limit.md</code>）。", "Agent 卡住时会把标签页转交给用户，用户处理完再交回。"],
+    verify: ["提交拦截在 <span class=\"path\">backend/src/main/java/jobapply/harness/policies/SubmitGuard.java</span>。"]
+  },
+  chrome: {
+    kicker: "用户的 Chrome", title: "用户的 Chrome",
+    paths: ["backend/src/main/resources/application.yml"],
+    one: "Agent 就在用户正在用的 Chrome 里干活：用户自己的 profile、Google 账号、登录状态和同步，不另起空白浏览器。",
+    io: [["连接", "Playwright MCP 直连 <code>ws://127.0.0.1:9222/devtools/browser</code>"], ["前提", "在 <code>chrome://inspect/#remote-debugging</code> 打开远程调试开关；第一次连接时 Chrome 弹一次允许"]],
+    points: ["写 127.0.0.1 不写 localhost：Chrome 只监听 IPv4。", "不用 <code>--cdp-endpoint chrome</code>：那样要读 Chrome 资料夹里的文件，打包后会被 macOS 拦下。", "所有申请共用一条 CDP 连接，每个申请各自开标签页。"],
+    verify: ["连不上时的提示文字在 <span class=\"path\">backend/src/main/java/jobapply/tools/PlaywrightMcpClient.java</span>（「127.0.0.1:9222 没有在监听」）。", "界面上的「重新连接」调用 <code>POST /api/browser/reconnect</code>（<span class=\"path\">backend/src/main/java/jobapply/api/BrowserController.java</span>）。"]
+  },
+  sites: {
+    kicker: "外部服务", title: "招聘网站",
+    one: "职位页、申请表和投递后的门户。Agent 通过 Chrome 打开和填写；公开的职位接口和静态页面也可以由后端直接读。",
+    points: ["遇到什么页面由模型随机应变，代码里不写按站点的固定流程。", "后端直接读页走 <code>WebFetch</code>，同一主机两次请求之间有间隔。"],
+    verify: ["浏览器侧动作都经过 <span class=\"path\">backend/src/main/java/jobapply/harness/policies/BrowserToolPolicy.java</span>。"]
+  },
+  fe: {
+    kicker: "本机进程", title: "前端",
+    paths: ["frontend/src/main.tsx", "frontend/src/api.ts", "frontend/src/chat/eventStream.ts", "frontend/src/chat/useLiveUpdates.ts", "frontend/vite.config.ts"],
+    one: "React 19 + Vite 的单页界面。所有读写走 <code>api.ts</code> 里的 REST 调用；变化靠一条 SSE 事件流通知。",
+    io: [["请求", "REST <code>/api/*</code>（JSON；上传原件和附件用 multipart）"], ["推送", "<code>GET /api/events</code>、<code>?session=</code>、<code>?job=</code>；同一个地址只开一条 EventSource"]],
+    points: ["<code>useLiveUpdates</code> 收到事件后去抖 250ms 再重读，运行中另有 30 秒保底轮询。", "<code>delta</code> 事件不触发重读，直接拼进流式气泡。", "开发时 Vite 在 5173，把 <code>/api</code> 代理到 127.0.0.1:8080。"],
+    verify: ["模块地图：<span class=\"path\">frontend/src/CONTEXT.md</span>。", "浏览器开发者工具 Network 里看 <code>/api/events</code> 是否一直挂着。"]
+  },
+  mcp: {
+    kicker: "本机进程 · 子进程", title: "Playwright MCP 服务进程",
+    paths: ["backend/src/main/java/jobapply/tools/PlaywrightMcpClient.java", "backend/src/main/java/jobapply/tools/BrowserSession.java", "backend/src/main/java/jobapply/tools/OwnerBrowser.java", "backend/src/main/java/jobapply/tools/BrowserLaunch.java", "backend/src/main/java/jobapply/config/BrowserMcpProperties.java"],
+    one: "后端起一个 Playwright MCP 服务进程（全应用一个；开发版用 <code>npx -y @playwright/mcp@0.0.83</code>，打包版用 App 自带的 node），它持有到 Chrome 的唯一一条 CDP 连接；后端每个使用者开一个 MCP 会话。",
+    io: [["后端 → MCP", "Streamable HTTP，<code>--port &lt;随机&gt; --host 127.0.0.1 --shared-browser-context</code>"], ["MCP → Chrome", "CDP，参数见 <code>jobapply.browser.mcp.args</code>"]],
+    points: ["<code>BrowserSession</code>：全局唯一的连接和状态，另有一个空闲的保活会话，连接不会自己断。", "<code>OwnerBrowser</code>：一个申请或一次调研的会话，有自己的当前标签页，锁按使用者。", "子进程只拿到 PATH 和 HOME 两个环境变量；日志只记工具名和耗时，不记返回内容。", "普通调用 30 秒没回话算卡住，不算断开；建立连接最多等 60 秒（等用户点允许）。"],
+    verify: ["每次调用先过 <code>BrowserToolPolicy</code>，被拒的调用不会发出。", "MCP 输出目录：<code>storage/cache/playwright-mcp/</code>，建立连接和关闭时清空。", "启动命令按 profile 不同：<code>application.yml</code>、<code>application-macapp.yml</code>、<code>application-desktop.yml</code>。"]
+  },
+  be: {
+    kicker: "本机进程", title: "Spring Boot 后端",
+    paths: ["backend/src/main/java/jobapply/JobApplyApplication.java", "backend/src/main/java/jobapply/api/LocalRequestGuard.java", "backend/src/main/java/jobapply/api/EventController.java", "backend/src/main/java/jobapply/workflow/RuntimeEvents.java", "backend/src/main/resources/application.yml"],
+    one: "整个系统的中枢：提供 REST 和 SSE，跑 Agent 循环（模型主持、工具执行），管浏览器连接，读写 <code>storage/</code>。",
+    io: [["输入", "前端的 REST 请求；模型返回的工具调用"], ["输出", "SSE 事件、模型请求、MCP 调用、文件写入"]],
+    points: ["<code>server.address: 127.0.0.1</code>，只监听本机。", "<code>LocalRequestGuard</code>：带 Origin 的请求只放行本机前端地址，写请求必须是 JSON（上传例外）。", "<code>RuntimeEvents</code> 只说「什么变了」，真相在文件里；SSE 断线带 Last-Event-ID 补发。", "分层：api → workflow → agents → harness → tools / memory → persistence → domain（domain 在最底层，persistence 依赖 domain），见「后端分层」页。"],
+    verify: ["<code>cd backend && mvn -B clean verify</code>（需先设 <code>JAVA_HOME</code> 为 openjdk@25）。", "各包的 <code>CONTEXT.md</code> 是模块地图。"]
+  },
+  llm: {
+    kicker: "外部服务", title: "模型提供方",
+    paths: ["backend/src/main/java/jobapply/config/ModelFactory.java", "backend/src/main/java/jobapply/config/ModelRegistry.java", "backend/src/main/java/jobapply/config/ChatGptResponsesChatModel.java", "backend/src/main/java/jobapply/config/ModelPresets.java"],
+    one: "按接口格式（openai / anthropic / chatgpt）、Base URL、模型名和 Key 创建模型；设置保存后热替换，不用重启。",
+    io: [["openai 格式", "OpenAI 以及 Gemini、DeepSeek、通义、Kimi、智谱、OpenRouter、Ollama 等兼容接口"], ["anthropic 格式", "Anthropic Messages API"], ["chatgpt 格式", "用 ChatGPT 套餐额度，走 Responses API（<code>ChatGptResponsesChatModel</code>）"]],
+    points: ["Base URL 和 Key 一律显式传入，不让 SDK 去读进程环境变量。", "只把工具定义交给模型，工具调用由 Agent 循环自己执行。", "没有配置时明确报错，不猜默认值。"],
+    verify: ["设置页的连接测试：<span class=\"path\">backend/src/main/java/jobapply/config/ConnectionTester.java</span>。"]
+  },
+  search: {
+    kicker: "外部服务", title: "搜索与网页读取",
+    paths: ["backend/src/main/java/jobapply/tools/WebSearch.java", "backend/src/main/java/jobapply/tools/WebFetch.java", "backend/src/main/java/jobapply/harness/policies/WebUrlPolicy.java", "backend/src/main/java/jobapply/config/SearchProperties.java"],
+    one: "<code>WebSearch</code> 依次试 DuckDuckGo（不要 key）、本机 SearXNG（配了地址才有）、Brave（有 key 才有）；<code>WebFetch</code> 由后端直接读网页并转成文字。",
+    points: ["模型可以点名用哪个来源；不点名时免费的优先，失败就换下一个，都不行时把每个的原因告诉模型。", "同一查询缓存 20 分钟。", "<code>WebFetch</code> 每次请求和重定向前过 <code>WebUrlPolicy</code>；长页面全文存到 <code>storage/cache/web/</code>。", "内容太少（要渲染的单页应用）时改用浏览器读。"],
+    verify: ["SearXNG 地址：<code>application.yml</code> 的 <code>jobapply.search.searxng-url</code>（默认空）。"]
+  },
+  store: {
+    kicker: "本地文件", title: "文件存储",
+    paths: ["backend/src/main/java/jobapply/persistence/StorageLayout.java", "backend/src/main/java/jobapply/persistence/AtomicFiles.java", "backend/src/main/java/jobapply/persistence/EventLog.java"],
+    one: "所有数据都是 <code>storage/</code> 下的文件：Markdown + YAML frontmatter、JSONL 事件、JSON 运行状态、CSV 导出。没有数据库，不进 git。",
+    points: ["<code>StorageLayout</code> 是所有路径的唯一来源，拼路径前先校验 ID。", "<code>events.jsonl</code> 和 <code>transcript.jsonl</code> 只追加。", "密钥文件（<code>storage/settings/</code> 下的 <code>.env</code> 类文件）代理不读不改，见 <code>dev-limit.md</code>。", "目录与状态细节见「状态与数据」页。"],
+    verify: ["模块地图：<span class=\"path\">backend/src/main/java/jobapply/persistence/CONTEXT.md</span>。"]
+  }
+};
+
+var TOUR = ["user", "fe", "be", "llm", "search", "store", "mcp", "chrome", "sites", "mac"];
+
+Suite.diagram({ svg: "map", panel: "detail", width: 1190, height: 620, nodes: NODES, edges: EDGES, info: INFO, tour: TOUR, start: "be" });
+
+/* 页面导航卡片：从套件的页面清单生成，和顶部导航保持一致 */
+var TONES = ["forest", "slate", "ochre", "forest", "slate", "ochre"];
+document.getElementById("page-cards").innerHTML = Suite.PAGES.filter(function (p) { return p.file !== "index.html"; }).map(function (p, i) {
+  return '<a class="section-card tone-' + TONES[i] + '" href="' + p.file + '"><h3>' + p.name + '</h3><p class="muted">' + p.desc + '</p><span class="path">' + p.file + '</span></a>';
+}).join("");
+/* ==== PAGE DATA END ==== */
+</script>
+</body>
+</html>

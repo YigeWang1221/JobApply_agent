@@ -1,0 +1,1149 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JobApply 状态与数据</title>
+<style>
+/* ==== SUITE SHARED BEGIN ==== */
+/* JobApply 架构可视化套件的共用样式：各页原样复制这一整段，不在页内改。说明见同目录 README.md。 */
+
+/* ---------- 1. 颜色与尺寸 ---------- */
+:root {
+  --bg: #FAF9F5;
+  --surface: #FFFFFF;
+  --ink: #17251F;
+  --muted: #526159;
+  --border: #C5D0C8;
+  --border-light: #DCE3DD;
+  --soft: #F1F4F1;
+  --forest: #21634B;
+  --forest-wash: #EDF3EE;
+  --slate: #2F4A60;
+  --slate-wash: #EBF0F4;
+  --ochre: #8A6A2E;
+  --ochre-wash: #F6EFDF;
+  --risk: #9B3B2E;
+  --risk-wash: #F7E9E6;
+  --shadow: 0 1px 2px rgba(23, 37, 31, .06), 0 4px 12px rgba(23, 37, 31, .05);
+  --radius: 8px;
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121815; --surface: #1A221E; --ink: #E3EAE5; --muted: #9DB0A5;
+    --border: #3A4A42; --border-light: #2C3832; --soft: #212B26;
+    --forest: #5FB08E; --forest-wash: #1E3329;
+    --slate: #8CB0CF; --slate-wash: #1F2C38;
+    --ochre: #D2AE67; --ochre-wash: #352C1A;
+    --risk: #E08B7C; --risk-wash: #3A2320;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 12px rgba(0, 0, 0, .25);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121815; --surface: #1A221E; --ink: #E3EAE5; --muted: #9DB0A5;
+  --border: #3A4A42; --border-light: #2C3832; --soft: #212B26;
+  --forest: #5FB08E; --forest-wash: #1E3329;
+  --slate: #8CB0CF; --slate-wash: #1F2C38;
+  --ochre: #D2AE67; --ochre-wash: #352C1A;
+  --risk: #E08B7C; --risk-wash: #3A2320;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 12px rgba(0, 0, 0, .25);
+  color-scheme: dark;
+}
+
+/* 色调类：给节点、徽章、卡片设置 --fc（前景）和 --fw（底色） */
+.tone-forest { --fc: var(--forest); --fw: var(--forest-wash); }
+.tone-slate  { --fc: var(--slate);  --fw: var(--slate-wash); }
+.tone-ochre  { --fc: var(--ochre);  --fw: var(--ochre-wash); }
+.tone-ink    { --fc: var(--ink);    --fw: var(--soft); }
+.tone-muted  { --fc: var(--muted);  --fw: var(--soft); }
+.tone-risk   { --fc: var(--risk);   --fw: var(--risk-wash); }
+
+/* ---------- 2. 基础 ---------- */
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 15px/1.65 var(--font);
+}
+a { color: var(--slate); }
+code, .path { font-family: var(--mono); font-size: .86em; }
+code { background: var(--soft); border: 1px solid var(--border-light); border-radius: 4px; padding: 0 .3em; }
+.path { color: var(--forest); word-break: break-all; }
+.wrap { max-width: 1320px; margin: 0 auto; padding: 0 24px 64px; }
+h1, h2, h3 { line-height: 1.3; margin: 0; }
+h2 { font-size: 1.2rem; margin: 28px 0 12px; }
+h3 { font-size: 1rem; margin: 18px 0 8px; }
+p { margin: 0 0 10px; }
+.muted { color: var(--muted); }
+
+/* ---------- 3. 顶部：套件导航 + 页头 ---------- */
+.suite-nav {
+  position: sticky; top: 0; z-index: 20;
+  background: var(--surface); border-bottom: 1px solid var(--border-light);
+}
+.suite-nav .inner {
+  max-width: 1320px; margin: 0 auto; padding: 0 24px;
+  display: flex; align-items: center; gap: 4px; overflow-x: auto;
+}
+.suite-nav .brand { font-weight: 700; margin-right: 12px; white-space: nowrap; }
+.suite-nav a {
+  padding: 12px 10px; color: var(--muted); text-decoration: none; white-space: nowrap;
+  border-bottom: 2px solid transparent; font-size: .92rem;
+}
+.suite-nav a:hover { color: var(--ink); }
+.suite-nav a[aria-current="page"] { color: var(--forest); border-bottom-color: var(--forest); font-weight: 600; }
+.suite-nav .spacer { flex: 1; }
+.btn {
+  font: inherit; font-size: .85rem; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer; white-space: nowrap;
+}
+.btn:hover { background: var(--soft); }
+.btn:focus-visible, .tabs a:focus-visible, .suite-nav a:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
+
+header.page-head { padding: 28px 0 8px; }
+header.page-head h1 { font-size: 1.6rem; }
+header.page-head .sub { color: var(--muted); max-width: 860px; margin-top: 8px; }
+
+/* ---------- 4. 页内 tabs ---------- */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 18px 0 20px; overflow-x: auto; }
+.tabs a {
+  padding: 8px 14px; color: var(--muted); text-decoration: none; white-space: nowrap;
+  border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; margin-bottom: -1px;
+}
+.tabs a:hover { color: var(--ink); }
+.tabs a[aria-selected="true"] { color: var(--ink); background: var(--surface); border-color: var(--border); font-weight: 600; }
+.tab-panel { display: none; }
+.tab-panel.active { display: block; }
+
+/* ---------- 5. 左图右详情 ---------- */
+.split { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 20px; align-items: start; }
+.diagram-box {
+  background: var(--surface); border: 1px solid var(--border-light); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 12px;
+}
+.diagram-box .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--muted); font-size: .85rem; }
+.diagram-box svg { display: block; width: 100%; height: auto; }
+.detail {
+  position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--border-light); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 18px 20px; font-size: .92rem;
+}
+.detail .kick { display: flex; align-items: center; gap: 8px; color: var(--fc, var(--muted)); font-size: .78rem; font-weight: 600; letter-spacing: .04em; }
+.detail .kick i { width: 10px; height: 10px; border-radius: 2px; background: var(--fc, var(--muted)); }
+.detail h2 { margin: 6px 0 6px; font-size: 1.15rem; }
+.detail .paths { margin: 0 0 10px; padding: 0; list-style: none; }
+.detail .paths li { margin: 2px 0; }
+.detail .one { background: var(--fw, var(--soft)); border-left: 3px solid var(--fc, var(--border)); padding: 8px 10px; border-radius: 4px; }
+.detail h3 { font-size: .85rem; color: var(--muted); margin: 14px 0 6px; }
+.detail ul { margin: 0; padding-left: 18px; }
+.detail li { margin: 3px 0; }
+.io { display: grid; grid-template-columns: max-content 1fr; gap: 4px 10px; }
+.io b { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.io > div { min-width: 0; }
+/* 长代码路径和标识符在面板与表格里允许任意处断行，不撑破容器 */
+.detail code, .detail .path, .data-table code, .data-table .path { overflow-wrap: anywhere; }
+.step-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--border-light); color: var(--muted); font-size: .82rem; }
+
+/* ---------- 6. SVG 图元素（颜色全走变量，暗色自动跟随） ---------- */
+.dg-node { cursor: pointer; outline: none; transition: opacity .15s; }
+.dg-node .card { fill: var(--surface); stroke: var(--border); stroke-width: 1.2; }
+.dg-node .stripe { fill: var(--fc, var(--muted)); }
+.dg-node .title { fill: var(--ink); font: 600 16px var(--font); }
+.dg-node .subtitle { fill: var(--muted); font: 12.5px var(--font); }
+.dg-node .chip rect { fill: var(--fw, var(--soft)); stroke: none; }
+.dg-node .chip text { fill: var(--fc, var(--muted)); font: 11.5px var(--mono); }
+.dg-node:hover .card, .dg-node:focus-visible .card { stroke: var(--fc); stroke-width: 2; }
+.dg-node.sel .card { stroke: var(--fc); stroke-width: 2.4; }
+.dg-edge path { fill: none; stroke: var(--border); stroke-width: 1.6; transition: opacity .15s; }
+.dg-edge.dashed path { stroke-dasharray: 5 4; }
+.dg-edge .elabel rect { fill: var(--bg); stroke: var(--border-light); }
+.dg-edge .elabel text { fill: var(--muted); font: 12px var(--font); }
+.dg-edge.hl path { stroke: var(--forest); stroke-width: 2.2; }
+.dg-edge.hl .elabel text { fill: var(--ink); }
+.dg-group rect { fill: none; stroke: var(--border); stroke-dasharray: 4 4; }
+.dg-group text { fill: var(--muted); font: 600 11px var(--font); letter-spacing: .05em; }
+.arrow-head { fill: var(--border); }
+.arrow-head.hl { fill: var(--forest); }
+.dim { opacity: .22; }
+
+/* ---------- 7. 图例 ---------- */
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .82rem; color: var(--muted); margin: 0 0 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 14px; height: 10px; border-radius: 2px; background: var(--fc, var(--muted)); }
+.legend i.line { height: 0; border-top: 2px solid var(--border); background: none; width: 22px; }
+.legend i.line.dashed { border-top-style: dashed; }
+
+/* ---------- 8. 卡片、表格、徽章 ---------- */
+.section-card {
+  background: var(--surface); border: 1px solid var(--border-light); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 16px 20px; margin: 0 0 16px;
+}
+.section-card > h3:first-child, .section-card > h2:first-child { margin-top: 0; }
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+a.section-card { display: block; color: inherit; text-decoration: none; border-top: 3px solid var(--fc, var(--border)); }
+a.section-card:hover { border-color: var(--fc, var(--border)); }
+a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
+
+.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border-light); border-radius: var(--radius); box-shadow: var(--shadow); }
+.data-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.data-table th, .data-table td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--border-light); }
+.data-table th { background: var(--soft); color: var(--muted); font-weight: 600; white-space: nowrap; }
+.data-table tr:last-child td { border-bottom: none; }
+.data-table tr.highlight-row td { background: var(--forest-wash); }
+.data-table tr.fail-row td { background: var(--risk-wash); }
+
+.badge { display: inline-block; font-size: .75rem; font-weight: 600; line-height: 1.6; padding: 0 8px; border-radius: 10px; color: var(--fc); background: var(--fw); white-space: nowrap; }
+.badge.done { --fc: var(--forest); --fw: var(--forest-wash); }
+.badge.open { --fc: var(--slate); --fw: var(--slate-wash); }
+.badge.deferred { --fc: var(--muted); --fw: var(--soft); }
+.badge.risk { --fc: var(--risk); --fw: var(--risk-wash); }
+
+/* 演进卡：试过什么 / 坏在哪 / 怎么解决 */
+.roadmap-card { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; padding: 0; overflow: hidden; }
+.roadmap-card > div { padding: 12px 16px; border-right: 1px solid var(--border-light); }
+.roadmap-card > div:last-child { border-right: none; }
+.roadmap-card .tried b { color: var(--slate); }
+.roadmap-card .broke b { color: var(--risk); }
+.roadmap-card .solved b { color: var(--forest); }
+.roadmap-card .head { grid-column: 1 / -1; padding: 10px 16px; border-bottom: 1px solid var(--border-light); border-right: none; font-weight: 600; background: var(--soft); }
+
+/* 问题卡：现象 / 根因 / 修正 */
+.fault-card { border-left: 4px solid var(--fc, var(--risk)); }
+.fault-card dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0 0; }
+.fault-card dt { color: var(--muted); font-weight: 600; }
+.fault-card dd { margin: 0; }
+
+/* ---------- 9. 窄屏 ---------- */
+@media (max-width: 960px) {
+  .split { grid-template-columns: 1fr; }
+  .detail { position: static; max-height: none; }
+  .roadmap-card { grid-template-columns: 1fr; }
+  .roadmap-card > div { border-right: none; border-bottom: 1px solid var(--border-light); }
+}
+@media (max-width: 600px) {
+  .wrap, .suite-nav .inner { padding-left: 16px; padding-right: 16px; }
+  header.page-head h1 { font-size: 1.35rem; }
+  .io, .fault-card dl { grid-template-columns: 1fr; }
+}
+/* ==== SUITE SHARED END ==== */
+</style>
+</head>
+<body>
+<nav class="suite-nav" data-page="state_and_data.html"></nav>
+
+<main class="wrap">
+  <header class="page-head">
+    <h1>状态与数据</h1>
+    <p class="sub">一个岗位从候选到结束的全部状态都写在它的 <code>job.md</code> frontmatter 里，每次变化都先过 <code>ApplicationStateMachine.next</code>，再由 <code>JobLedger</code> 写文件、追加 <code>events.jsonl</code>。运行中的状态（在跑、排队、浏览器连接）多数只在内存里。所有数据都是用户所选 storage 根目录下的文件，没有数据库。</p>
+  </header>
+
+  <nav class="tabs">
+    <a data-tab="machine">申请状态机</a>
+    <a data-tab="enums">其它状态枚举</a>
+    <a data-tab="storage">存储布局</a>
+    <a data-tab="extra">Job.extra</a>
+  </nav>
+
+  <!-- 申请状态机 -->
+  <section class="tab-panel" id="tab-machine">
+    <div class="legend">
+      <span class="tone-slate"><i></i>候选 lead_status</span>
+      <span class="tone-forest"><i></i>准备中 prep_state</span>
+      <span class="tone-ochre"><i></i>投递后的阶段</span>
+      <span class="tone-ink"><i></i>结束 outcome</span>
+      <span class="tone-muted"><i></i>归并节点（代表一组状态）</span>
+      <span><i class="line"></i>转移（标签：Transition · 谁触发）</span>
+      <span><i class="line dashed"></i>Reopen 撤销</span>
+    </div>
+    <div class="split">
+      <div class="diagram-box">
+        <div class="toolbar">
+          <span>prep 框内的连线都是 ChangePrepState，标签只写谁触发；悬停看上下游，点击看进入条件</span>
+          <button class="btn" type="button" data-reset="sm">复位</button>
+        </div>
+        <svg id="sm" aria-label="申请状态机：候选、准备中、投递后、结束各状态之间的合法转移"></svg>
+      </div>
+      <aside class="detail" id="sm-detail" aria-live="polite"></aside>
+    </div>
+
+    <h2>七种 Transition 一览</h2>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Transition</th><th>从</th><th>到</th><th>状态机里的条件</th><th>代码里谁调用（Actor）</th><th>事件 type</th></tr></thead>
+        <tbody>
+          <tr><td><code>MarkLead(to, reason)</code></td><td>new / shortlisted / closed（候选）</td><td>new、shortlisted、skipped、closed</td><td>按 <code>LEAD_EDGES</code>；不能标 converted；skipped 必须写原因</td><td>USER：<code>PATCH /api/jobs/{id}/lead</code>、<code>/posting-closed</code>（候选时）；AGENT：调研工具 <code>update_lead</code>（<span class="path">backend/src/main/java/jobapply/tools/ResearchTools.java</span>）</td><td><code>lead_status_changed</code></td></tr>
+          <tr><td><code>Convert()</code></td><td>new / shortlisted</td><td>prep:preparing</td><td>只有 new、shortlisted 能转</td><td>USER：开始申请（<code>JobThreadService.start</code>）；记为已投递、投递失败 / 不投了时候选先转</td><td><code>converted</code></td></tr>
+          <tr><td><code>ChangePrepState(to)</code></td><td>prep 的 5 个子状态</td><td>prep 的另一个子状态</td><td>按 <code>PREP_EDGES</code>；USER 可以从任一子状态直接到 paused</td><td>AGENT：运行结束 <code>settle</code> 推进到 needs_input / awaiting_review；SYSTEM：运行出错到 failed；USER：开始、回复、插话回到 preparing，「还没提交」到 paused</td><td><code>prep_state_changed</code></td></tr>
+          <tr class="highlight-row"><td><code>MarkApplied(evidence)</code></td><td>prep 任一子状态</td><td>applied</td><td>必须有完整证据 <code>Evidence.isComplete()</code></td><td>USER：<code>POST /api/jobs/{id}/submitted</code> 或工作台工具 <code>mark_submitted</code>（证据 kind 为 <code>user-reported</code>）</td><td><code>phase_changed</code></td></tr>
+          <tr><td><code>ChangePhase(to)</code></td><td>applied / screening / assessment / interview / offer</td><td>screening、assessment、interview、offer 中的另一个</td><td>不能到 applied、closed，不能原地不动；可以跳级、可以回退</td><td>USER：后续段 <code>record_status</code>、核准官网建议、按轮次推导（<code>RoundLedger</code>）</td><td><code>phase_changed</code></td></tr>
+          <tr><td><code>Close(outcome, reason)</code></td><td>prep 或投递后的阶段</td><td>closed:&lt;outcome&gt;</td><td>按结局限定来源阶段（见结束节点）；ghosted、apply_failed、gave_up 只能 USER；候选不能 Close</td><td>USER：所有代码路径都以 USER 记（工作台按钮、<code>record_outcome</code>、<code>record_status</code>、轮次挂了）</td><td><code>closed</code></td></tr>
+          <tr><td><code>Reopen(to, reason)</code></td><td>closed:apply_failed / closed:gave_up</td><td>job.md 里 <code>reopen_to</code> 记的状态</td><td>只能 USER；只撤这两种；能回到 lead:new / lead:shortlisted、prep:*、投递后的阶段</td><td>USER：<code>POST /api/jobs/{id}/reopen</code></td><td><code>reopened</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="muted">Actor 有三个值：<code>USER</code>、<code>AGENT</code>、<code>SYSTEM</code>（<span class="path">backend/src/main/java/jobapply/domain/Actor.java</span>）。状态机本身只在 ChangePrepState（USER 可直接到 paused）、Close（ghosted / apply_failed / gave_up）和 Reopen 三处检查 Actor；其余是否允许只看状态。</p>
+  </section>
+
+  <!-- 其它状态枚举 -->
+  <section class="tab-panel" id="tab-enums">
+    <h2>Job 状态（存在 job.md）</h2>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>枚举</th><th>值</th><th>定义文件</th><th>谁写 / 在哪用</th></tr></thead>
+        <tbody>
+          <tr><td><code>LeadStatus</code></td><td>new、shortlisted、skipped、closed、converted</td><td><span class="path">backend/src/main/java/jobapply/domain/LeadStatus.java</span></td><td>只经 <code>JobLedger</code> 写进 <code>job.md</code> 的 <code>lead_status</code>；converted 只能经 Convert 得到</td></tr>
+          <tr><td><code>Phase</code></td><td>prep、applied、screening、assessment、interview、offer、closed；<code>AFTER_APPLIED</code> = applied 到 offer</td><td><span class="path">backend/src/main/java/jobapply/domain/Phase.java</span></td><td><code>job.md</code> 的 <code>phase</code>（只在 converted 后有）；<code>Phase.applySegment</code> 决定 Job 线程用 <code>apply</code> 还是 <code>followup</code> Mode</td></tr>
+          <tr><td><code>PrepState</code></td><td>preparing、needs_input、awaiting_review、paused、failed</td><td><span class="path">backend/src/main/java/jobapply/domain/PrepState.java</span></td><td><code>job.md</code> 的 <code>prep_state</code>（只在 phase=prep 时有）；读旧值走 <code>fromStorage</code>（selected、needs_login、handoff_user、user_submitting、verification_pending、unconfirmed 映射到新值）</td></tr>
+          <tr><td><code>Outcome</code></td><td>accepted、declined、rejected、withdrawn、ghosted、not_submitted、posting_closed、apply_failed、gave_up</td><td><span class="path">backend/src/main/java/jobapply/domain/Outcome.java</span></td><td><code>job.md</code> 的 <code>outcome</code>（只在 phase=closed 时有）；<code>userMarked()</code> 为 apply_failed、gave_up</td></tr>
+          <tr><td><code>JobStatus</code>（record）</td><td>上面四项加 <code>skip_reason</code>、<code>evidence</code>；<code>label()</code> 如 <code>lead:new</code>、<code>prep:awaiting_review</code>、<code>closed:rejected</code></td><td><span class="path">backend/src/main/java/jobapply/domain/JobStatus.java</span></td><td>构造时检查字段组合（例如 prep_state 只在 phase=prep 时存在），非法组合造不出来；<code>label()</code> 写进事件的 from / to 和 <code>reopen_to</code></td></tr>
+          <tr><td><code>JobBucket</code></td><td>lead、preparing、waiting、ready、applied、closed</td><td><span class="path">backend/src/main/java/jobapply/domain/JobBucket.java</span></td><td>不存盘，服务器按 JobStatus 和申请线程状态现算（<code>JobBucket.of</code>），界面分组和 <code>list_jobs</code> 都读它</td></tr>
+          <tr><td><code>Actor</code></td><td>user、agent、system</td><td><span class="path">backend/src/main/java/jobapply/domain/Actor.java</span></td><td>每次转移和每条 <code>events.jsonl</code> 事件都带；system 目前只用于运行出错转 failed</td></tr>
+          <tr><td><code>JobEvent.Type</code></td><td>lead_created、lead_status_changed、converted、prep_state_changed、phase_changed、closed、status_checked、resume_chosen、round_recorded、review_saved、reopened</td><td><span class="path">backend/src/main/java/jobapply/domain/JobEvent.java</span></td><td><code>LedgerCore.appendEvent</code> 追加到 <code>events.jsonl</code></td></tr>
+          <tr><td><code>Evidence.KINDS</code></td><td>success-page、history-record、user-reported</td><td><span class="path">backend/src/main/java/jobapply/domain/Evidence.java</span></td><td><code>job.md</code> 的提交证据；进 applied 的关卡</td></tr>
+          <tr><td><code>HiringRound</code> 结果</td><td>pending、passed、failed、cancelled（另有算出来的 unknown：过期 7 天仍 pending）</td><td><span class="path">backend/src/main/java/jobapply/domain/HiringRound.java</span></td><td><code>RoundLedger</code> 写 <code>rounds</code>；<code>phaseOf</code> 由轮次推出阶段（最后一轮 failed → closed:rejected）</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>运行状态（运行记录与内存）</h2>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>枚举</th><th>值</th><th>定义文件</th><th>谁写 / 在哪用</th></tr></thead>
+        <tbody>
+          <tr class="highlight-row"><td><code>AgentRun.status</code>（存盘）</td><td>running、waiting_user、ready、failed</td><td><span class="path">backend/src/main/java/jobapply/domain/AgentRun.java</span></td><td>投递段运行记录 <code>runs/&lt;job&gt;.json</code>（<code>JobThreadStore</code>）；运行结束时 <code>JobThreadService.settle</code> 据它推进 prep_state</td></tr>
+          <tr class="highlight-row"><td><code>AgentRun.status</code>（只对外）</td><td>queued、interrupted、done</td><td><span class="path">backend/src/main/java/jobapply/domain/AgentRun.java</span></td><td>不写文件：<code>JobThreadService.status</code> 现算。queued = 运行表里在排队；interrupted = 文件写着 running、运行表里没有；done = 用户已定下（已投递、结束）且不在跑</td></tr>
+          <tr><td><code>AgentRun.ToolResult.status</code></td><td>done、failed、rejected</td><td><span class="path">backend/src/main/java/jobapply/domain/AgentRun.java</span></td><td>产生结果时定下（<code>ToolOutcome</code>）；rejected = 被守卫拒绝或没执行（<code>AgentLoopEngine</code>）</td></tr>
+          <tr><td><code>ApplicationState</code> 字段 / 计划</td><td>字段：todo、filled、verified、needs_user、skipped；计划步骤：todo、doing、done、blocked</td><td><span class="path">backend/src/main/java/jobapply/domain/ApplicationState.java</span></td><td>存在运行记录的 <code>state</code> 里；模型用 <code>update_state</code> 改，填写工具结果出来时系统自动记</td></tr>
+          <tr><td><code>SubRun.status</code></td><td>running、done、stopped、failed</td><td><span class="path">backend/src/main/java/jobapply/domain/SubRun.java</span></td><td><code>SubagentExecutor</code> 写 <code>subruns/&lt;subId&gt;.json</code>（<code>SubRunStore</code>）</td></tr>
+          <tr><td><code>SessionRunner.Status</code></td><td>running、idle、interrupted</td><td><span class="path">backend/src/main/java/jobapply/workflow/SessionRunner.java</span></td><td>对话 Session 的状态，按运行表和 transcript 现算</td></tr>
+          <tr><td><code>RunTable.State</code></td><td>QUEUED、RUNNING</td><td><span class="path">backend/src/main/java/jobapply/workflow/RunTable.java</span></td><td>只在内存。三张表：<code>JobThreadService</code>（lane <code>apply</code> / <code>followup</code>）、<code>SessionRunner</code>（lane <code>session</code>）、<code>StatusCheckBatch</code>（lane <code>batch</code> / <code>single</code>）；<code>dispatch</code> 按 lane 数名额和同站限流</td></tr>
+          <tr><td><code>BrowserState.state</code></td><td>not_connected、connecting、connected、stalled、disconnected</td><td><span class="path">backend/src/main/java/jobapply/tools/BrowserState.java</span></td><td>全应用一份，只在内存，由 <code>BrowserSession.moveTo</code> 改；<code>generation</code> 每次连上加一</td></tr>
+          <tr><td><code>LoopEvent</code></td><td>Started、PageShown、Heard、RoundDone、LimitReached、Finished</td><td><span class="path">backend/src/main/java/jobapply/harness/runtime/LoopEvent.java</span></td><td><code>AgentLoopEngine</code> 发出，插件链 <code>PluginChain</code> 监听；不存盘</td></tr>
+          <tr><td><code>LoopEnd</code></td><td>Answered、Stopped、Ended(Ending)、Summarized</td><td><span class="path">backend/src/main/java/jobapply/harness/runtime/LoopEnd.java</span></td><td>一次循环怎么结束；<code>Ending</code> 有 AskUser、Finish、Disconnected、Waiting（<span class="path">backend/src/main/java/jobapply/tools/Ending.java</span>）</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>资料与导入</h2>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>枚举</th><th>值</th><th>定义文件</th><th>谁写 / 在哪用</th></tr></thead>
+        <tbody>
+          <tr class="highlight-row"><td><code>FactClass</code></td><td>A、B、C</td><td><span class="path">backend/src/main/java/jobapply/domain/FactClass.java</span></td><td><code>FactsFile</code> 写进事实条目的 <code>class</code>；C 级值只能是 <code>{KEY}</code> 占位符，真实值在 <code>settings/personal.env</code>（代理不读）</td></tr>
+          <tr><td><code>EvidenceTier</code></td><td>BASIC、EDUCATION、EXPERIENCE、PROJECTS、SKILLS、OUTCOMES、METRICS</td><td><span class="path">backend/src/main/java/jobapply/domain/EvidenceTier.java</span></td><td>按事实键前缀分组显示，不是门槛</td></tr>
+          <tr><td><code>ImportRun.Status</code></td><td>estimated、running、reviewing、done、failed</td><td><span class="path">backend/src/main/java/jobapply/domain/ImportRun.java</span></td><td><code>ImportRunStore</code> 写 <code>base/import-runs/&lt;id&gt;.json</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 存储布局 -->
+  <section class="tab-panel" id="tab-storage">
+    <p class="muted">根目录由用户选：环境变量 <code>JOBAPPLY_STORAGE_ROOT</code> → storage 外面的 <code>app.yaml</code>（<code>storageRoot</code>）→ <code>application.yml</code> 默认 <code>../storage</code>（<span class="path">backend/src/main/java/jobapply/config/StorageLocation.java</span>）。换位置只写 <code>app.yaml</code>，重启后生效。所有路径的唯一来源是 <span class="path">backend/src/main/java/jobapply/persistence/StorageLayout.java</span>。下面的目录只按代码描述布局，不含任何真实内容。</p>
+    <div class="legend">
+      <span class="tone-forest"><i></i>岗位与申请</span>
+      <span class="tone-slate"><i></i>对话与运行记录</span>
+      <span class="tone-ochre"><i></i>个人资料、设置、流程记忆</span>
+      <span class="tone-muted"><i></i>生成文件、缓存、备份</span>
+      <span><i class="line"></i>包含</span>
+      <span><i class="line dashed"></i>对应 / 生成</span>
+    </div>
+    <div class="split">
+      <div class="diagram-box">
+        <div class="toolbar">
+          <span>点击目录看里面的文件、格式和读写类</span>
+          <button class="btn" type="button" data-reset="fs">复位</button>
+        </div>
+        <svg id="fs" aria-label="storage 目录结构"></svg>
+      </div>
+      <aside class="detail" id="fs-detail" aria-live="polite"></aside>
+    </div>
+
+    <h2>写入规则</h2>
+    <div class="card-grid">
+      <div class="section-card">
+        <h3>一把进程级写锁</h3>
+        <p><code>StorageLock.WRITES</code> 是全进程共用的锁：<code>job.md</code>、<code>events.jsonl</code>、<code>session.md</code>、<code>transcript.jsonl</code>、<code>.trash/</code> 的并发写都在它里面。<code>LedgerCore.write</code> 包住一次台账操作，出锁后才通知上层。</p>
+        <span class="path">backend/src/main/java/jobapply/persistence/StorageLock.java</span>
+      </div>
+      <div class="section-card">
+        <h3>原子替换</h3>
+        <p><code>AtomicFiles.write</code> 先写同目录临时文件再替换，写到一半崩溃不会留下半个文件。jsonl 只追加。</p>
+        <span class="path">backend/src/main/java/jobapply/persistence/AtomicFiles.java</span>
+      </div>
+      <div class="section-card">
+        <h3>派生文件去抖</h3>
+        <p><code>session.md</code> 的 tags / jobs、<code>tracker/*</code>、<code>jobs-index.md</code>、<code>exports/applications.csv</code>、复盘汇总，由 <code>DerivedFiles</code> 在后台线程去抖 300 ms 生成；读和渲染在锁外，只在写文件时进锁。<code>JobLedger.awaitDerivedFiles()</code> 等它写完。</p>
+        <span class="path">backend/src/main/java/jobapply/persistence/DerivedFiles.java</span>
+      </div>
+      <div class="section-card">
+        <h3>一次性迁移</h3>
+        <p>启动时、选好数据位置以后跑 <code>StorageMigration</code>：旧 <code>plan</code> → <code>state.steps</code>、note 补 <code>kind</code>、工具结果补 <code>status</code>、补 <code>lastPage.showsSubmitted</code>、只有 md 的填写报告生成 json。幂等；改前备份到 <code>.migrations/p003-&lt;时间&gt;/</code>，回收站里的不动。</p>
+        <span class="path">backend/src/main/java/jobapply/persistence/StorageMigration.java</span>
+      </div>
+      <div class="section-card">
+        <h3>状态变化的写入顺序</h3>
+        <p><code>JobLedger.transition</code>：拿锁 → 读 <code>job.md</code> → <code>ApplicationStateMachine.next</code> → 写 <code>job.md</code> → 追加 <code>events.jsonl</code> → 登记派生文件 → 出锁通知（SSE）。状态机拒绝时什么都不写。</p>
+        <span class="path">backend/src/main/java/jobapply/persistence/JobLedger.java</span>
+      </div>
+      <div class="section-card">
+        <h3>密钥文件</h3>
+        <p><code>settings/.env</code>、<code>settings/personal.env</code>、<code>chatgpt-auth.json</code> 权限 600，值不进异常和日志；开发代理不读不改（见 <code>dev-limit.md</code>）。</p>
+        <span class="path">backend/src/main/java/jobapply/persistence/EnvFile.java</span>
+      </div>
+    </div>
+
+    <h2>文件清单</h2>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>路径（相对 storage 根）</th><th>格式</th><th>写</th><th>读</th></tr></thead>
+        <tbody>
+          <tr class="highlight-row"><td><code>projects/&lt;p&gt;/jobs/&lt;id&gt;/job.md</code></td><td>md + YAML frontmatter</td><td><code>JobLedger</code> → <code>JobRepository</code>；<code>JobAnswers</code>、<code>JobMaterials</code> 改正文 / materials</td><td><code>JobRepository</code>（各工具、工作流、API）</td></tr>
+          <tr class="highlight-row"><td><code>…/jobs/&lt;id&gt;/events.jsonl</code></td><td>jsonl，只追加</td><td><code>LedgerCore.appendEvent</code>（<code>EventLog</code>）</td><td><code>JobLedger.events</code>、<code>TrackerWriter</code>、<code>SessionRepository</code></td></tr>
+          <tr><td><code>…/jobs/&lt;id&gt;/run-log.jsonl</code></td><td>jsonl</td><td><code>RunLog</code>（<code>Workbench</code>、<code>JobThreadService</code>）</td><td><code>ReflectTools</code>（reflect 子 Agent）</td></tr>
+          <tr><td><code>…/jobs/&lt;id&gt;/fill-report.json</code> / <code>.md</code></td><td>json（结构化）+ md（渲染）</td><td><code>FillReportWriter</code></td><td><code>FillReportWriter</code>（恢复填写读 json）</td></tr>
+          <tr><td><code>…/jobs/&lt;id&gt;/compactions.jsonl</code></td><td>jsonl，只追加</td><td><code>SessionCompactions</code>（<code>CompactionPlugin</code>）</td><td><code>SessionCompactions</code></td></tr>
+          <tr><td><code>…/jobs/&lt;id&gt;/rounds/&lt;seq&gt;-&lt;type&gt;.md</code></td><td>md</td><td><code>RoundLedger</code></td><td><code>ReviewWriter</code>、<code>JobController</code></td></tr>
+          <tr><td><code>…/jobs/&lt;id&gt;/followup/</code>（<code>transcript.jsonl</code>、<code>followup.md</code>、<code>attachments/</code>）</td><td>jsonl + md</td><td><code>JobThreadStore</code></td><td><code>JobThreadStore</code>、<code>FollowupController</code></td></tr>
+          <tr><td><code>runs/&lt;job-id&gt;.json</code></td><td>json（<code>AgentRun</code>）</td><td><code>JobThreadStore.saveRun</code></td><td><code>JobThreadStore.findRun</code></td></tr>
+          <tr><td><code>projects/&lt;p&gt;/sessions/&lt;id&gt;/session.md</code></td><td>md + frontmatter</td><td><code>SessionRepository</code>；tags / jobs 由 <code>DerivedFiles</code></td><td><code>SessionRepository</code></td></tr>
+          <tr><td><code>…/sessions/&lt;id&gt;/transcript.jsonl</code></td><td>jsonl，只追加</td><td><code>SessionRepository</code></td><td><code>SessionRepository</code></td></tr>
+          <tr><td><code>…/sessions/&lt;id&gt;/compactions.jsonl</code></td><td>jsonl，只追加</td><td><code>SessionCompactions</code></td><td><code>SessionCompactions</code></td></tr>
+          <tr><td><code>…/sessions/&lt;id&gt;/pages/</code>、<code>attachments/</code></td><td>文本 / 原文件</td><td><code>SessionPages</code>、<code>AttachmentStore</code></td><td>同左</td></tr>
+          <tr><td><code>projects/&lt;p&gt;/subruns/&lt;subId&gt;.json</code></td><td>json（<code>SubRun</code>）</td><td><code>SubRunStore</code>（<code>SubagentExecutor</code>）</td><td><code>SubRunStore</code>（<code>SubRunController</code>）</td></tr>
+          <tr><td><code>projects/&lt;p&gt;/tracker/</code>（leads / applications / rounds 各 md + csv）</td><td>md + csv，生成文件</td><td><code>TrackerWriter</code>（经 <code>DerivedFiles</code>）</td><td>用户（Obsidian 等）</td></tr>
+          <tr><td><code>projects/&lt;p&gt;/project.md</code>、<code>overrides.md</code>、<code>preferences.md</code></td><td>md + frontmatter</td><td><code>ProjectRepository</code>；overrides 也由 <code>MemoryWriter</code></td><td><code>ProjectRepository</code>、<code>ProfileResolver</code>、<code>CheckCycles</code></td></tr>
+          <tr><td><code>usage/YYYY-MM.jsonl</code></td><td>jsonl，每次调模型一行</td><td><code>UsageLog</code>（<code>UsagePlugin</code>）</td><td><code>UsageStats</code>（<code>UsageController</code>）</td></tr>
+          <tr><td><code>jobs-index.md</code>、<code>exports/applications.csv</code></td><td>md、csv，生成文件</td><td><code>TrackerWriter</code>（经 <code>DerivedFiles</code>）</td><td>用户</td></tr>
+          <tr><td><code>base/facts.md</code> 等</td><td>md</td><td><code>FactsFile</code>（<code>FactWriter</code>）、<code>AssetRegistry</code>、<code>LedgerFile</code> 等</td><td><code>ProfileResolver</code> 等</td></tr>
+          <tr><td><code>base/import-runs/&lt;id&gt;.json</code></td><td>json</td><td><code>ImportRunStore</code></td><td><code>ImportRunStore</code></td></tr>
+          <tr><td><code>settings/*.yaml</code></td><td>yaml</td><td><code>ModelSettingsFile</code>、<code>WorkerSettingsFile</code>、<code>CheckSettingsFile</code>、<code>ToolCallsFile</code></td><td>同左</td></tr>
+          <tr class="fail-row"><td><code>settings/.env</code>、<code>settings/personal.env</code>、<code>settings/chatgpt-*.json</code></td><td>env / json，权限 600</td><td><code>EnvFile</code>、<code>PersonalEnv</code>、<code>ChatGptTokenStore</code></td><td>同左（开发代理不读）</td></tr>
+          <tr><td><code>playbook/skills/**/SKILL.md</code></td><td>md + frontmatter</td><td><code>PlaybookSeeder</code>（预置）、<code>MemoryWriter</code></td><td><code>SkillCatalog</code>、<code>SkillLibrary</code></td></tr>
+          <tr><td><code>playbook/sites/&lt;host&gt;.md</code>、<code>companies/&lt;company&gt;.md</code>、<code>review/lessons.md</code></td><td>md</td><td><code>SiteNotes</code>、<code>MemoryNotes</code></td><td><code>MemoryNotes</code>、上下文插件</td></tr>
+          <tr><td><code>review/questions.md</code>、<code>review/companies/</code></td><td>md，生成文件</td><td><code>ReviewWriter</code></td><td><code>ExperienceSources</code>、<code>FollowupContextPlugin</code></td></tr>
+          <tr><td><code>modes/&lt;name&gt;.md</code></td><td>md</td><td>用户手写</td><td><code>Modes</code>（同名覆盖内置 <code>classpath:modes/</code>）</td></tr>
+          <tr><td><code>browser/sites.md</code></td><td>md</td><td><code>SiteRegistry</code></td><td><code>SiteRegistry</code></td></tr>
+          <tr><td><code>uploads/&lt;job-id&gt;/</code></td><td>原文件副本</td><td><code>UploadArea</code>（复核 SHA-256）</td><td>浏览器 MCP（上传）</td></tr>
+          <tr><td><code>cache/</code>（<code>web/</code>、<code>playwright-mcp/</code>、<code>rag/</code>、<code>lead-groups.json</code>）</td><td>可随时删</td><td><code>WebFetch</code>、MCP 进程、经验检索</td><td>同左</td></tr>
+          <tr><td><code>.migrations/p003-&lt;时间&gt;/</code></td><td>迁移前原文件</td><td><code>StorageMigration</code></td><td>人工恢复</td></tr>
+          <tr><td><code>.trash/&lt;时间&gt;-&lt;类型&gt;-&lt;id&gt;/</code></td><td>原样目录 + <code>RESTORE.md</code></td><td><code>Trash</code></td><td><code>StorageLayout.trashedSession</code> 等</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Job.extra -->
+  <section class="tab-panel" id="tab-extra">
+    <p class="muted"><code>job.md</code> frontmatter 里除了状态之外的键都在 <code>Job.extra()</code> 这张 Map 里。其中一组核心键经强类型值对象读写（<span class="path">backend/src/main/java/jobapply/domain/JobExtra.java</span>）：<code>Job.schedule()</code> 等读出值对象，<code>Job.with(JobExtra)</code> 写回。落盘键名和结构不变；值为 null 时原来有这个键就写成空值，原来没有就不新增。没建模的键（例如 <code>materials</code>、用户手工加的键）原样保留。</p>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>job.md 键</th><th>值对象 / 访问器</th><th>字段</th><th>谁写</th></tr></thead>
+        <tbody>
+          <tr><td><code>applied_at</code>、<code>last_checked_at</code>、<code>next_check_at</code>、<code>next_check_pinned</code></td><td><code>CheckSchedule</code> / <code>job.schedule()</code><br><span class="path">backend/src/main/java/jobapply/domain/CheckSchedule.java</span></td><td>appliedAt、lastCheckedAt、nextCheckAt、pinned</td><td><code>JobLedger.markSubmitted</code>、<code>recordStatus</code>、<code>CheckCycles</code>（改间隔时重排）</td></tr>
+          <tr><td><code>outcome_reason</code>、<code>closed_at</code>、<code>reopen_to</code></td><td><code>Closure</code> / <code>job.closure()</code><br><span class="path">backend/src/main/java/jobapply/domain/Closure.java</span></td><td>outcomeReason、closedAt、reopenTo；<code>Closure.NONE</code> 清空</td><td>Close 时 <code>closed(...)</code>；<code>recordOutcome</code> 另记 <code>reopen_to</code>；<code>reopen</code> 清空</td></tr>
+          <tr><td><code>portal_check</code>、<code>status_proposal</code>、<code>portal_stage</code></td><td><code>PortalState</code> / <code>job.portal()</code><br><span class="path">backend/src/main/java/jobapply/domain/PortalState.java</span></td><td>Check（result、stage、quote、url、checkedAt）；Proposal（stage、quote、url、at、phase、outcome、round）；stage</td><td><code>PortalLedger</code>（查状态子 Agent 记结果；用户核准 / 驳回建议）</td></tr>
+          <tr><td><code>verified</code>、<code>official_url</code>、<code>lead_note</code></td><td><code>LeadNotes</code> / <code>job.leadNotes()</code><br><span class="path">backend/src/main/java/jobapply/domain/LeadNotes.java</span></td><td>verified、officialUrl、note；<code>merge</code> 只覆盖不为 null 的</td><td><code>JobLedger.annotate</code>（调研工具 <code>update_lead</code>）</td></tr>
+          <tr><td><code>resume_choice</code></td><td><code>ResumeChoice</code> / <code>job.resumeChoice()</code><br><span class="path">backend/src/main/java/jobapply/domain/ResumeChoice.java</span></td><td>asset、attachment、file、source、ranking（Rank：key、file、rank、reason、gap）、suggestions、skipped、at、session</td><td><code>ResumeLedger</code>（经 <code>JobLedger.chooseResume</code>）</td></tr>
+          <tr><td><code>rounds</code>、<code>next_event</code></td><td><code>Rounds</code> / <code>job.rounds()</code><br><span class="path">backend/src/main/java/jobapply/domain/Rounds.java</span></td><td>list（<code>HiringRound</code>）、next（NextEvent：what、at）</td><td><code>RoundLedger</code>（经 <code>JobLedger.recordRound</code>）；可能顺带 ChangePhase / Close</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h2>状态键（不在 extra 里）</h2>
+    <p><code>lead_status</code>、<code>skip_reason</code>、<code>phase</code>、<code>prep_state</code>、<code>outcome</code>、<code>evidence</code> 组成 <code>JobStatus</code>，由 <code>Job.status()</code> / <code>Job.withStatus</code> 读写，只能经状态机改（<span class="path">backend/src/main/java/jobapply/domain/Job.java</span>）。</p>
+  </section>
+</main>
+
+<script>
+/* ==== SUITE SHARED BEGIN ==== */
+/* JobApply 架构可视化套件的共用行为：各页原样复制这一整段，不在页内改。页面只在下面的 PAGE DATA 段声明数据，
+ * 这里负责导航、tabs、画图和交互。不依赖任何框架和外部资源。说明见同目录 README.md。 */
+(function () {
+  "use strict";
+
+  /* ---------- 1. 页面清单：套件导航从这里生成，加页面只改这一处 ---------- */
+  var PAGES = [
+    { file: "index.html",          name: "总览",       desc: "进程、外部依赖和它们之间的通信方式" },
+    { file: "backend_layers.html", name: "后端分层",   desc: "api 到 domain 各层的主要类与文件路径" },
+    { file: "agent_runtime.html",  name: "Agent 运行时", desc: "AgentLoopEngine 循环、插件、Mode、工具、Skill 与提交守卫" },
+    { file: "flows.html",          name: "端到端流程", desc: "找岗位到查状态，每一步经过哪些类" },
+    { file: "state_and_data.html", name: "状态与数据", desc: "申请状态机、storage 目录、Job.extra" },
+    { file: "issues.html",         name: "问题与分歧", desc: "文档与代码分歧、已知坑、未关闭任务" }
+  ];
+
+  var SVGNS = "http://www.w3.org/2000/svg";
+  var diagrams = [];
+
+  function el(tag, attrs, parent) {
+    var n = document.createElementNS(SVGNS, tag);
+    for (var k in attrs) if (attrs[k] !== undefined && attrs[k] !== null) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+
+  // 估算文字宽度（不量 DOM）：中日韩字符按一个字号宽，其它按 0.6 个
+  function textWidth(s, size) {
+    var w = 0;
+    for (var i = 0; i < s.length; i++) w += s.charCodeAt(i) > 0x2E80 ? size : size * 0.6;
+    return w;
+  }
+
+  /* ---------- 2. 主题：跟随系统 / 浅色 / 深色，记在本机浏览器 ---------- */
+  var THEMES = ["auto", "light", "dark"];
+  var THEME_LABEL = { auto: "主题：跟随系统", light: "主题：浅色", dark: "主题：深色" };
+  function readTheme() { try { return localStorage.getItem("jobapply-suite-theme") || "auto"; } catch (e) { return "auto"; } }
+  function applyTheme(t) {
+    if (t === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", t);
+    try { localStorage.setItem("jobapply-suite-theme", t); } catch (e) { /* 存不了就只对本次生效 */ }
+    var b = document.getElementById("theme-toggle");
+    if (b) b.textContent = THEME_LABEL[t];
+  }
+  applyTheme(readTheme());
+
+  /* ---------- 3. 套件导航：<nav class="suite-nav" data-page="index.html"></nav> ---------- */
+  function renderNav() {
+    var nav = document.querySelector("nav.suite-nav");
+    if (!nav) return;
+    var current = nav.getAttribute("data-page");
+    var html = '<div class="inner"><span class="brand">JobApply 架构</span>';
+    PAGES.forEach(function (p) {
+      html += '<a href="' + p.file + '"' + (p.file === current ? ' aria-current="page"' : "") + ' title="' + p.desc + '">' + p.name + "</a>";
+    });
+    html += '<span class="spacer"></span><button class="btn" id="theme-toggle" type="button"></button></div>';
+    nav.innerHTML = html;
+    var btn = document.getElementById("theme-toggle");
+    btn.addEventListener("click", function () {
+      var t = THEMES[(THEMES.indexOf(readTheme()) + 1) % THEMES.length];
+      applyTheme(t);
+    });
+    applyTheme(readTheme());
+  }
+
+  /* ---------- 4. 页内 tabs：<nav class="tabs"><a data-tab="x"> 对应 <section class="tab-panel" id="tab-x">；hash 深链 #x 或 #x/节点id ---------- */
+  function tabLinks() { return Array.prototype.slice.call(document.querySelectorAll("nav.tabs a[data-tab]")); }
+  function setTab(name) {
+    var links = tabLinks();
+    if (!links.length) return;
+    if (!document.getElementById("tab-" + name)) name = links[0].getAttribute("data-tab");
+    links.forEach(function (a) {
+      var on = a.getAttribute("data-tab") === name;
+      a.setAttribute("aria-selected", on ? "true" : "false");
+      var panel = document.getElementById("tab-" + a.getAttribute("data-tab"));
+      if (panel) panel.classList.toggle("active", on);
+    });
+  }
+  function currentTab() {
+    var a = document.querySelector('nav.tabs a[aria-selected="true"]');
+    return a ? a.getAttribute("data-tab") : "";
+  }
+  function initTabs() {
+    var links = tabLinks();
+    links.forEach(function (a) {
+      a.setAttribute("role", "tab");
+      a.setAttribute("href", "#" + a.getAttribute("data-tab"));
+      a.addEventListener("click", function (e) {
+        e.preventDefault();
+        setTab(a.getAttribute("data-tab"));
+        history.replaceState(null, "", "#" + a.getAttribute("data-tab"));
+      });
+    });
+    setTab(location.hash.slice(1).split("/")[0]);
+  }
+  function hashNode() { return decodeURIComponent(location.hash.slice(1).split("/")[1] || ""); }
+
+  /* ---------- 5. 交互图 ---------- */
+  var SIDES = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
+
+  function anchor(n, side, shift) {
+    var cx = n.x + n.w / 2, cy = n.y + n.h / 2;
+    shift = shift || 0;
+    if (side === "left") return [n.x, cy + shift];
+    if (side === "right") return [n.x + n.w, cy + shift];
+    if (side === "top") return [cx + shift, n.y];
+    return [cx + shift, n.y + n.h];
+  }
+
+  // 一条连线的路径和标签位置。没写 fromSide/toSide 时按两节点相对位置自动选边
+  function edgeGeometry(e, a, b) {
+    if (e.d) return { d: e.d, lx: e.lx, ly: e.ly };
+    var dx = (b.x + b.w / 2) - (a.x + a.w / 2), dy = (b.y + b.h / 2) - (a.y + a.h / 2);
+    var horiz = Math.abs(dx) >= Math.abs(dy);
+    var fs = e.fromSide || (horiz ? (dx > 0 ? "right" : "left") : (dy > 0 ? "bottom" : "top"));
+    var ts = e.toSide || (horiz ? (dx > 0 ? "left" : "right") : (dy > 0 ? "top" : "bottom"));
+    var off = e.offset || 0;
+    var p1 = anchor(a, fs, e.fromShift !== undefined ? e.fromShift : off);
+    var p2 = anchor(b, ts, e.toShift !== undefined ? e.toShift : off);
+    var k = Math.max(20, Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) * 0.4);
+    var c1 = [p1[0] + SIDES[fs][0] * k, p1[1] + SIDES[fs][1] * k];
+    var c2 = [p2[0] + SIDES[ts][0] * k, p2[1] + SIDES[ts][1] * k];
+    var r = function (v) { return Math.round(v * 10) / 10; };
+    return {
+      d: "M" + r(p1[0]) + "," + r(p1[1]) + " C" + r(c1[0]) + "," + r(c1[1]) + " " + r(c2[0]) + "," + r(c2[1]) + " " + r(p2[0]) + "," + r(p2[1]),
+      lx: e.lx !== undefined ? e.lx : 0.125 * p1[0] + 0.375 * c1[0] + 0.375 * c2[0] + 0.125 * p2[0],
+      ly: e.ly !== undefined ? e.ly : 0.125 * p1[1] + 0.375 * c1[1] + 0.375 * c2[1] + 0.125 * p2[1]
+    };
+  }
+
+  function drawNode(svg, n) {
+    var g = el("g", {
+      "class": "dg-node tone-" + (n.tone || "muted"), "data-id": n.id, transform: "translate(" + n.x + "," + n.y + ")",
+      tabindex: 0, role: "button", "aria-label": n.title
+    }, svg);
+    el("rect", { "class": "card", width: n.w, height: n.h, rx: 8 }, g);
+    el("path", { "class": "stripe", d: "M0 6 Q0 0 6 0 H" + (n.w - 6) + " Q" + n.w + " 0 " + n.w + " 6 Z" }, g);
+    el("text", { "class": "title", x: 14, y: 32 }, g).textContent = n.title;
+    var y = 32;
+    if (n.sub) { y = 52; el("text", { "class": "subtitle", x: 14, y: y }, g).textContent = n.sub; }
+    var cx = 14, cy = y + 10;
+    (n.chips || []).forEach(function (c) {
+      var w = textWidth(c, 11.5) + 12;
+      if (cx + w > n.w - 10 && cx > 14) { cx = 14; cy += 22; }
+      var chip = el("g", { "class": "chip", transform: "translate(" + cx + "," + cy + ")" }, g);
+      el("rect", { width: w, height: 18, rx: 4 }, chip);
+      el("text", { x: 6, y: 13 }, chip).textContent = c;
+      cx += w + 6;
+    });
+    return g;
+  }
+
+  function drawEdge(svg, e, a, b, ids) {
+    var geo = edgeGeometry(e, a, b);
+    var g = el("g", { "class": "dg-edge" + (e.dashed ? " dashed" : "") }, svg);
+    var p = el("path", { d: geo.d, "marker-end": "url(#" + ids.ar + ")" }, g);
+    if (e.both) p.setAttribute("marker-start", "url(#" + ids.ar + ")");
+    if (e.label) {
+      var w = textWidth(e.label, 12) + 14;
+      var lab = el("g", { "class": "elabel", transform: "translate(" + (geo.lx - w / 2) + "," + (geo.ly - 10) + ")" }, g);
+      el("rect", { width: w, height: 20, rx: 10 }, lab);
+      el("text", { x: 7, y: 14 }, lab).textContent = e.label;
+    }
+    return { g: g, path: p };
+  }
+
+  function Diagram(cfg) {
+    var self = this;
+    this.cfg = cfg;
+    this.svg = document.getElementById(cfg.svg);
+    this.panel = document.getElementById(cfg.panel);
+    this.info = cfg.info || {};
+    this.nodes = {};
+    this.tour = cfg.tour || cfg.nodes.map(function (n) { return n.id; });
+    this.selected = null;
+    var svg = this.svg;
+    svg.setAttribute("viewBox", "0 0 " + cfg.width + " " + cfg.height);
+    svg.setAttribute("role", "img");
+    svg.innerHTML = "";
+    var ids = { ar: cfg.svg + "-ar", arh: cfg.svg + "-arh" };
+    this.ids = ids;
+    var defs = el("defs", {}, svg);
+    [[ids.ar, "arrow-head"], [ids.arh, "arrow-head hl"]].forEach(function (m) {
+      var mk = el("marker", { id: m[0], viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 8, markerHeight: 8, markerUnits: "userSpaceOnUse", orient: "auto-start-reverse" }, defs);
+      el("path", { d: "M0,0 L10,5 L0,10 z", "class": m[1] }, mk);
+    });
+    (cfg.groups || []).forEach(function (gr) {
+      var g = el("g", { "class": "dg-group" }, svg);
+      el("rect", { x: gr.x, y: gr.y, width: gr.w, height: gr.h, rx: 10 }, g);
+      el("text", { x: gr.x + 12, y: gr.y + 18 }, g).textContent = gr.label;
+    });
+    cfg.nodes.forEach(function (n) {
+      n.w = n.w || 190; n.h = n.h || 100;
+      self.nodes[n.id] = n;
+    });
+    this.edges = (cfg.edges || []).map(function (e) {
+      var a = self.nodes[e.from], b = self.nodes[e.to];
+      if (!a || !b) throw new Error("连线引用了不存在的节点：" + e.from + " -> " + e.to);
+      var r = drawEdge(svg, e, a, b, ids);
+      return { from: e.from, to: e.to, g: r.g, path: r.path };
+    });
+    cfg.nodes.forEach(function (n) { n.g = drawNode(svg, n); });
+
+    svg.addEventListener("mouseover", function (ev) {
+      var t = ev.target.closest(".dg-node");
+      if (t) self.highlight(t.getAttribute("data-id"));
+    });
+    svg.addEventListener("mouseleave", function () { self.highlight(self.selected); });
+    svg.addEventListener("click", function (ev) {
+      var t = ev.target.closest(".dg-node");
+      if (t) self.select(t.getAttribute("data-id"), true);
+    });
+    svg.addEventListener("keydown", function (ev) {
+      var t = ev.target.closest(".dg-node");
+      if (t && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); self.select(t.getAttribute("data-id"), true); }
+    });
+    svg.addEventListener("focusin", function (ev) {
+      var t = ev.target.closest(".dg-node");
+      if (t) self.highlight(t.getAttribute("data-id"));
+    });
+    document.querySelectorAll('[data-reset="' + cfg.svg + '"]').forEach(function (b) {
+      b.addEventListener("click", function () { self.select(cfg.start || self.tour[0], true); });
+    });
+  }
+
+  // 上游：沿连线反向走到底；下游：沿连线正向走到底。链上的节点和连线高亮，其余变淡
+  Diagram.prototype.chain = function (id) {
+    var nodes = {}, edges = [];
+    nodes[id] = true;
+    [["from", "to"], ["to", "from"]].forEach(function (dir) {
+      var seen = {}, queue = [id];
+      seen[id] = true;
+      while (queue.length) {
+        var cur = queue.shift();
+        this.edges.forEach(function (e) {
+          if (e[dir[0]] !== cur) return;
+          if (edges.indexOf(e) < 0) edges.push(e);
+          var nxt = e[dir[1]];
+          nodes[nxt] = true;
+          if (!seen[nxt]) { seen[nxt] = true; queue.push(nxt); }
+        });
+      }
+    }, this);
+    return { nodes: nodes, edges: edges };
+  };
+
+  Diagram.prototype.highlight = function (id) {
+    var self = this;
+    var c = id && this.nodes[id] ? this.chain(id) : null;
+    Object.keys(this.nodes).forEach(function (k) {
+      self.nodes[k].g.classList.toggle("dim", !!c && !c.nodes[k]);
+    });
+    this.edges.forEach(function (e) {
+      var on = !!c && c.edges.indexOf(e) >= 0;
+      e.g.classList.toggle("hl", on);
+      e.g.classList.toggle("dim", !!c && !on);
+      e.path.setAttribute("marker-end", "url(#" + (on ? self.ids.arh : self.ids.ar) + ")");
+      if (e.path.hasAttribute("marker-start")) e.path.setAttribute("marker-start", "url(#" + (on ? self.ids.arh : self.ids.ar) + ")");
+    });
+  };
+
+  Diagram.prototype.select = function (id, updateHash) {
+    var self = this;
+    if (!this.nodes[id] && !this.info[id]) return;
+    this.selected = id;
+    Object.keys(this.nodes).forEach(function (k) { self.nodes[k].g.classList.toggle("sel", k === id); });
+    this.highlight(id);
+    this.renderPanel(id);
+    if (updateHash && currentTab()) history.replaceState(null, "", "#" + currentTab() + "/" + encodeURIComponent(id));
+  };
+
+  Diagram.prototype.step = function (delta) {
+    var i = this.tour.indexOf(this.selected);
+    var n = this.tour.length;
+    this.select(this.tour[i < 0 ? 0 : (i + delta + n) % n], true);
+  };
+
+  function titleOf(d, id) {
+    var i = d.info[id], n = d.nodes[id];
+    return (i && i.title) || (n && n.title) || id;
+  }
+
+  // 详情面板。INFO 里的字段都可省；值是页面作者写的 HTML 片段
+  Diagram.prototype.renderPanel = function (id) {
+    if (!this.panel) return;
+    var self = this;
+    var d = this.info[id] || {}, n = this.nodes[id] || {};
+    var tone = d.tone || n.tone || "muted";
+    var paths = d.paths || [];
+    var h = '<div class="kick"><i></i>' + (d.kicker || "") + "</div><h2>" + titleOf(this, id) + "</h2>";
+    if (paths.length) h += '<ul class="paths">' + paths.map(function (p) { return '<li><span class="path">' + p + "</span></li>"; }).join("") + "</ul>";
+    if (d.one) h += '<p class="one">' + d.one + "</p>";
+    if (d.io && d.io.length) h += '<h3>输入 / 输出</h3><div class="io">' + d.io.map(function (r) { return "<b>" + r[0] + "</b><div>" + r[1] + "</div>"; }).join("") + "</div>";
+    if (d.points && d.points.length) h += "<h3>要点</h3><ul>" + d.points.map(function (x) { return "<li>" + x + "</li>"; }).join("") + "</ul>";
+    if (d.verify && d.verify.length) h += "<h3>验证 / 定位</h3><ul>" + d.verify.map(function (x) { return "<li>" + x + "</li>"; }).join("") + "</ul>";
+    var i = this.tour.indexOf(id), len = this.tour.length;
+    if (len > 1) {
+      var prev = this.tour[i < 0 ? len - 1 : (i - 1 + len) % len], next = this.tour[i < 0 ? 0 : (i + 1) % len];
+      h += '<div class="step-nav"><button class="btn" type="button" data-step="-1" title="' + titleOf(this, prev) + '">← 上一个</button>' +
+        "<span>" + (i < 0 ? "-" : i + 1) + " / " + len + "　←/→ 键切换</span>" +
+        '<button class="btn" type="button" data-step="1" title="' + titleOf(this, next) + '">下一个 →</button></div>';
+    }
+    this.panel.className = "detail tone-" + tone;
+    this.panel.innerHTML = h;
+    this.panel.querySelectorAll("[data-step]").forEach(function (b) {
+      b.addEventListener("click", function () { self.step(+b.getAttribute("data-step")); });
+    });
+  };
+
+  function visible(node) { return !!(node && node.getClientRects().length); }
+
+  document.addEventListener("keydown", function (ev) {
+    var tag = (ev.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select" || ev.altKey || ev.metaKey || ev.ctrlKey) return;
+    if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+    for (var i = 0; i < diagrams.length; i++) {
+      if (visible(diagrams[i].svg)) {
+        ev.preventDefault();
+        diagrams[i].step(ev.key === "ArrowRight" ? 1 : -1);
+        return;
+      }
+    }
+  });
+
+  /* ---------- 6. 对外接口 ---------- */
+  function diagram(cfg) {
+    var d = new Diagram(cfg);
+    diagrams.push(d);
+    var target = hashNode();
+    d.select(target && (d.nodes[target] || d.info[target]) ? target : (cfg.start || d.tour[0]), false);
+    return d;
+  }
+
+  // 同一页里改 hash（地址栏，或页内 <a href="#tab/节点id">）时切 tab 并选中节点。
+  // 点击节点和 tab 用 replaceState 改地址，不会触发这里。节点优先在当前可见的图里找
+  window.addEventListener("hashchange", function () {
+    setTab(location.hash.slice(1).split("/")[0]);
+    var target = hashNode();
+    if (!target) return;
+    var has = function (d) { return !!(d.nodes[target] || d.info[target]); };
+    var hit = diagrams.filter(function (d) { return has(d) && visible(d.svg); });
+    if (!hit.length) hit = diagrams.filter(has).slice(0, 1);
+    hit.forEach(function (d) { d.select(target, false); });
+  });
+
+  renderNav();
+  initTabs();
+
+  window.Suite = { PAGES: PAGES, diagram: diagram, setTab: setTab };
+})();
+/* ==== SUITE SHARED END ==== */
+
+/* ==== PAGE DATA BEGIN ==== */
+/* 本页数据：申请状态机图、storage 目录图。格式见 README.md */
+var SM = "backend/src/main/java/jobapply/domain/ApplicationStateMachine.java";
+var LEDGER = "backend/src/main/java/jobapply/persistence/JobLedger.java";
+var WRITE_JOB = "写进 <code>job.md</code> 的状态键，追加一条 <code>events.jsonl</code> 事件（经 <code>JobLedger</code>，在 <code>StorageLock.WRITES</code> 里）。";
+
+var SM_NODES = [
+  { id: "new",        x: 130,  y: 70,  w: 180, h: 84, title: "new",            sub: "lead:new · 新发现", tone: "slate", chips: ["LeadStatus"] },
+  { id: "shortlisted",x: 130,  y: 290, w: 180, h: 84, title: "shortlisted",    sub: "lead:shortlisted · 想投", tone: "slate", chips: ["LeadStatus"] },
+  { id: "skipped",    x: 40,   y: 560, w: 170, h: 84, title: "skipped",        sub: "不投（终点）", tone: "slate", chips: ["skip_reason"] },
+  { id: "leadclosed", x: 230,  y: 560, w: 170, h: 84, title: "closed（候选）", sub: "岗位下线", tone: "slate", chips: ["LeadStatus"] },
+
+  { id: "needs",      x: 470,  y: 70,  w: 180, h: 84, title: "needs_input",    sub: "要用户做事", tone: "forest", chips: ["PrepState"] },
+  { id: "review",     x: 700,  y: 70,  w: 180, h: 84, title: "awaiting_review", sub: "停在提交前", tone: "forest", chips: ["PrepState"] },
+  { id: "preparing",  x: 470,  y: 270, w: 180, h: 84, title: "preparing",      sub: "转为申请后的起点", tone: "forest", chips: ["PrepState"] },
+  { id: "paused",     x: 700,  y: 270, w: 180, h: 84, title: "paused",         sub: "先放着", tone: "forest", chips: ["PrepState"] },
+  { id: "failed",     x: 470,  y: 470, w: 180, h: 84, title: "failed",         sub: "Agent 出错，可重试", tone: "forest", chips: ["PrepState"] },
+  { id: "prepany",    x: 700,  y: 470, w: 180, h: 84, title: "prep 任一子状态", sub: "代表上面 5 个", tone: "muted", chips: ["phase=prep"] },
+
+  { id: "afterany",   x: 960,  y: 330, w: 180, h: 84, title: "投递后任一阶段", sub: "applied 到 offer", tone: "muted", chips: ["AFTER_APPLIED"] },
+  { id: "applied",    x: 1220, y: 60,  w: 180, h: 84, title: "applied",        sub: "有提交证据", tone: "ochre", chips: ["Phase"] },
+  { id: "screening",  x: 1220, y: 200, w: 180, h: 84, title: "screening",      sub: "简历筛选中", tone: "ochre", chips: ["Phase"] },
+  { id: "assessment", x: 1220, y: 340, w: 180, h: 84, title: "assessment",     sub: "笔试 / OA / 测评", tone: "ochre", chips: ["Phase"] },
+  { id: "interview",  x: 1220, y: 480, w: 180, h: 84, title: "interview",      sub: "面试中", tone: "ochre", chips: ["Phase"] },
+  { id: "offer",      x: 1220, y: 620, w: 180, h: 84, title: "offer",          sub: "Offer 阶段", tone: "ochre", chips: ["Phase"] },
+
+  { id: "cnotsub",    x: 440,  y: 810, w: 180, h: 84, title: "not_submitted",  sub: "只来自 prep（旧记录）", tone: "ink", chips: ["Outcome"] },
+  { id: "cuser",      x: 640,  y: 810, w: 180, h: 84, title: "apply_failed / gave_up", sub: "用户记，可撤销", tone: "risk", chips: ["userMarked"] },
+  { id: "cposting",   x: 840,  y: 810, w: 180, h: 84, title: "posting_closed", sub: "岗位下线", tone: "ink", chips: ["Outcome"] },
+  { id: "cafter",     x: 1040, y: 810, w: 180, h: 84, title: "rejected 等",    sub: "rejected / withdrawn / ghosted", tone: "ink", chips: ["Outcome"] },
+  { id: "coffer",     x: 1240, y: 810, w: 180, h: 84, title: "accepted / declined", sub: "只来自 offer", tone: "ink", chips: ["Outcome"] }
+];
+
+var SM_EDGES = [
+  { from: "new", to: "shortlisted", label: "MarkLead · USER/AGENT", both: true },
+  { from: "new", to: "skipped", label: "MarkLead · 须写原因", d: "M130,100 C60,100 40,330 70,560", lx: 62, ly: 240 },
+  { from: "shortlisted", to: "skipped", label: "MarkLead", fromShift: -40 },
+  { from: "new", to: "leadclosed", label: "MarkLead（双向）", both: true, d: "M310,130 C400,180 390,420 340,560", lx: 372, ly: 470 },
+  { from: "shortlisted", to: "leadclosed", fromShift: 40 },
+  { from: "new", to: "preparing", label: "Convert · USER", fromSide: "right", toSide: "left", toShift: -18 },
+  { from: "shortlisted", to: "preparing", label: "Convert · USER", fromSide: "right", toSide: "left", toShift: 18 },
+
+  { from: "preparing", to: "needs", label: "AGENT", offset: -30 },
+  { from: "needs", to: "preparing", label: "USER", offset: 30 },
+  { from: "preparing", to: "review", label: "AGENT", fromSide: "top", toSide: "left", fromShift: 60, toShift: 10 },
+  { from: "review", to: "preparing", label: "USER", fromSide: "bottom", toSide: "right", fromShift: -40, toShift: -20 },
+  { from: "preparing", to: "paused", label: "USER", both: true, toShift: 10, fromShift: 10 },
+  { from: "preparing", to: "failed", label: "SYSTEM", offset: -30 },
+  { from: "failed", to: "preparing", label: "USER", offset: 30 },
+  { from: "prepany", to: "paused", label: "USER 直接到 paused" },
+
+  { from: "prepany", to: "applied", label: "MarkApplied · USER", d: "M880,500 C1080,500 940,102 1220,102", lx: 1000, ly: 240 },
+  { from: "afterany", to: "screening", fromSide: "right", toSide: "left", fromShift: -24 },
+  { from: "afterany", to: "assessment", label: "ChangePhase · USER", fromSide: "right", toSide: "left", fromShift: -8, lx: 1180, ly: 300 },
+  { from: "afterany", to: "interview", fromSide: "right", toSide: "left", fromShift: 8 },
+  { from: "afterany", to: "offer", fromSide: "right", toSide: "left", fromShift: 24 },
+
+  { from: "prepany", to: "cnotsub", label: "Close" },
+  { from: "prepany", to: "cuser", label: "Close · 仅 USER", fromShift: -30, toShift: -20 },
+  { from: "prepany", to: "cposting", label: "Close", fromShift: 60 },
+  { from: "afterany", to: "cposting", label: "Close", fromShift: -40, toShift: 30 },
+  { from: "afterany", to: "cuser", label: "Close · 仅 USER", fromShift: -70, toShift: 60 },
+  { from: "afterany", to: "cafter", label: "Close", fromShift: 30 },
+  { from: "offer", to: "coffer", label: "Close" },
+
+  { from: "cuser", to: "prepany", label: "Reopen · 仅 USER", dashed: true, fromShift: 10, toShift: 20 },
+  { from: "cuser", to: "afterany", label: "Reopen", dashed: true, fromShift: 50, toShift: -60, lx: 900, ly: 640 },
+  { from: "cuser", to: "new", label: "Reopen 回 lead:new / shortlisted", dashed: true,
+    d: "M680,894 C680,912 640,912 600,912 L40,912 C20,912 18,892 18,870 L18,130 C18,100 60,100 130,100", lx: 260, ly: 912 }
+];
+
+var SM_INFO = {
+  "new": {
+    kicker: "候选 · lead_status", paths: ["backend/src/main/java/jobapply/domain/LeadStatus.java", SM],
+    one: "候选池里新发现的岗位。<code>JobLedger.addLead</code> 入池时就是 <code>JobStatus.newLead()</code>，此时没有 phase。",
+    io: [["进入", "入池（事件 <code>lead_created</code>，按 <code>dedupeKey</code> 去重）；shortlisted / closed 改回；Reopen 回 <code>lead:new</code>"], ["离开", "MarkLead 到 shortlisted、skipped、closed；Convert 到 prep:preparing"], ["写在哪", WRITE_JOB]],
+    points: ["MarkLead 由用户（<code>PATCH /api/jobs/{id}/lead</code>）或调研 Agent（工具 <code>update_lead</code>）发起，状态机不区分 Actor。", "不能用 MarkLead 标 converted，必须走 Convert。", "候选不能直接 Close：记「投递失败 / 不投了」或「已投递」时，<code>JobLedger</code> 先 Convert 再 Close / MarkApplied，两条事件。"],
+    verify: ["<code>LEAD_EDGES</code> 在 <span class=\"path\">" + SM + "</span> 的 static 块。"]
+  },
+  shortlisted: {
+    kicker: "候选 · lead_status", paths: ["backend/src/main/java/jobapply/domain/LeadStatus.java"],
+    one: "用户或调研 Agent 标为想投。",
+    io: [["进入", "从 new 经 MarkLead"], ["离开", "MarkLead 到 new、skipped、closed；Convert 到 prep:preparing"], ["写在哪", WRITE_JOB]],
+    points: ["开始申请（<code>JobThreadService.start</code>）对 new 和 shortlisted 都先 Convert（Actor USER）。"]
+  },
+  skipped: {
+    kicker: "候选 · 终点", paths: ["backend/src/main/java/jobapply/domain/LeadStatus.java", "backend/src/main/java/jobapply/domain/JobStatus.java"],
+    one: "不投。<code>LEAD_EDGES</code> 里 skipped 没有出边，状态机层面是终点。",
+    io: [["进入", "MarkLead(skipped, reason)，reason 不能为空"], ["写在哪", "<code>lead_status: skipped</code> + <code>skip_reason</code>；" + WRITE_JOB]],
+    points: ["<code>JobStatus</code> 构造时检查：skip_reason 只在 skipped 时存在且不能为空。", "Dashboard 的 Failures 池显示跳过的候选；JobBucket 归 closed。"]
+  },
+  leadclosed: {
+    kicker: "候选 · lead_status", title: "closed（候选）", paths: ["backend/src/main/java/jobapply/domain/LeadStatus.java", "backend/src/main/java/jobapply/api/JobController.java"],
+    one: "还没转为申请时岗位下线。和 phase=closed 是两回事。",
+    io: [["进入", "从 new / shortlisted 经 MarkLead(closed)；界面「岗位下线了」对候选走这条（<code>POST /posting-closed</code>）"], ["离开", "重新开放时 MarkLead 回 new（只能回 new）"], ["写在哪", WRITE_JOB]],
+    points: ["已转为申请的岗位下线时走 Close(posting_closed)，见结束节点。"]
+  },
+  preparing: {
+    kicker: "准备中 · prep_state", paths: ["backend/src/main/java/jobapply/domain/PrepState.java", "backend/src/main/java/jobapply/workflow/JobThreadService.java"],
+    one: "Convert 后的起点；申请线程开始、用户回复或插话时也回到这里。",
+    io: [["进入", "Convert；needs_input / failed / awaiting_review / paused 经 ChangePrepState 回来（USER：开始、回复、插话，<code>moveTo(..., USER)</code>）"], ["离开", "AGENT 到 needs_input、awaiting_review；SYSTEM 到 failed；USER 到 paused；任一时刻凭证据 MarkApplied"], ["写在哪", "<code>job.md</code> 的 <code>phase: prep</code> + <code>prep_state</code>；事件 <code>prep_state_changed</code>"]],
+    points: ["Agent 的推进走 <code>JobLedger.advancePrep</code>：状态已由用户定下（不在 prep，或 paused 且 Actor 不是 USER）时什么都不写。", "旧值 <code>selected</code> 读出来就是 preparing（<code>PrepState.fromStorage</code>）。"]
+  },
+  needs: {
+    kicker: "准备中 · prep_state", title: "needs_input", paths: ["backend/src/main/java/jobapply/workflow/JobThreadService.java"],
+    one: "申请线程停下来等用户：补信息、登录、验证码、接手。",
+    io: [["进入", "运行以 <code>waiting_user</code> 结束时 <code>settle</code> → <code>moveTo(NEEDS_INPUT, AGENT)</code>"], ["离开", "USER 回复 → preparing；USER → paused；MarkApplied"], ["写在哪", "<code>prep_state: needs_input</code>；JobBucket 归 waiting"]],
+    points: ["旧值 needs_login、handoff_user 读成 needs_input。"]
+  },
+  review: {
+    kicker: "准备中 · prep_state", title: "awaiting_review", paths: ["backend/src/main/java/jobapply/workflow/JobThreadService.java", "backend/src/main/java/jobapply/persistence/FillReportWriter.java"],
+    one: "填完、停在提交前，等用户审阅并亲手提交。",
+    io: [["进入", "运行以 <code>ready</code> 结束时 <code>settle</code>：填写报告定稿、清空上传区、<code>moveTo(AWAITING_REVIEW, AGENT)</code>"], ["离开", "用户要求修改 → preparing；USER → paused；用户确认已提交 → MarkApplied"], ["写在哪", "<code>prep_state: awaiting_review</code>；<code>fill-report.json</code> / <code>.md</code>；JobBucket 归 ready"]],
+    points: ["旧值 user_submitting、verification_pending、unconfirmed 读成 awaiting_review。"]
+  },
+  paused: {
+    kicker: "准备中 · prep_state", paths: ["backend/src/main/java/jobapply/api/JobController.java", LEDGER],
+    one: "先放着。用户说的事实优先：USER 可以从任一子状态直接到 paused。",
+    io: [["进入", "<code>POST /api/jobs/{id}/not-submitted</code>（先停下申请线程，再 ChangePrepState(PAUSED)，Actor USER）"], ["离开", "只有 USER 能接着做 → preparing；MarkApplied；Close"], ["写在哪", "<code>prep_state: paused</code>"]],
+    points: ["<code>JobLedger.userDecided</code>：paused 且 Actor 不是 USER 时，Agent 的 <code>advancePrep</code> 不改它。"]
+  },
+  failed: {
+    kicker: "准备中 · prep_state", paths: ["backend/src/main/java/jobapply/workflow/JobThreadService.java"],
+    one: "申请线程出错，可以重试。",
+    io: [["进入", "运行以 <code>failed</code> 结束：<code>moveTo(FAILED, SYSTEM, \"申请线程出错：…\")</code>"], ["离开", "USER 重新开始 → preparing；USER → paused；MarkApplied"], ["写在哪", "<code>prep_state: failed</code>；原因进事件 reason；JobBucket 归 waiting"]],
+    points: ["这是代码里唯一用 <code>Actor.SYSTEM</code> 的转移。", "和结局 apply_failed 无关：failed 是 Agent 跑错，apply_failed 是用户定下投不成。"]
+  },
+  prepany: {
+    kicker: "归并节点", title: "prep 任一子状态", paths: [SM, LEDGER],
+    one: "不是一个真实状态，代表 phase=prep 的 5 个子状态都适用的转移。",
+    points: ["MarkApplied：任一子状态凭完整证据进 applied（<code>requirePrep</code> + <code>Evidence.isComplete()</code>）。", "ChangePrepState(PAUSED)：Actor 为 USER 时任一子状态都可以。", "Close：not_submitted 只允许从 prep；posting_closed、apply_failed、gave_up 从 prep 和投递后都可以。", "<code>recordStatus</code> 对还在 prep 的只接受直接结束（outcome），不接受阶段反馈。"]
+  },
+  applied: {
+    kicker: "投递后 · phase", paths: [LEDGER, "backend/src/main/java/jobapply/domain/Evidence.java"],
+    one: "有提交证据。最终提交永远由用户在 Chrome 里亲手点，这里只是记下。",
+    io: [["进入", "MarkApplied：<code>POST /api/jobs/{id}/submitted</code> 或工作台工具 <code>mark_submitted</code> → <code>JobLedger.markSubmitted</code>（证据 kind <code>user-reported</code>，Actor USER）"], ["离开", "ChangePhase 到 screening / assessment / interview / offer；Close"], ["写在哪", "<code>phase: applied</code>、<code>evidence</code>、<code>applied_at</code>、<code>next_check_at</code>；事件 <code>phase_changed</code>"]],
+    points: ["可重放：已经在 applied 及以后的再调一次原样返回，不写文件。", "从 applied 起 Job 线程换用 <code>followup</code> Mode（<code>Phase.applySegment</code>）。"]
+  },
+  screening: { kicker: "投递后 · phase", paths: ["backend/src/main/java/jobapply/domain/Phase.java"], one: "简历筛选中。", io: [["进入", "ChangePhase，来自投递后任一其它阶段"], ["写在哪", "<code>phase: screening</code>"]] },
+  assessment: { kicker: "投递后 · phase", paths: ["backend/src/main/java/jobapply/domain/HiringRound.java"], one: "笔试 / OA / 测评。", io: [["进入", "ChangePhase；记轮次时最后一轮类型是 oa / written-test / assessment 会推导到这里"], ["写在哪", "<code>phase: assessment</code>"]] },
+  interview: { kicker: "投递后 · phase", paths: ["backend/src/main/java/jobapply/domain/HiringRound.java"], one: "面试中，不管第几轮。", io: [["进入", "ChangePhase；记轮次时其它类型推导到这里"], ["写在哪", "<code>phase: interview</code>"]] },
+  offer: {
+    kicker: "投递后 · phase", paths: ["backend/src/main/java/jobapply/persistence/RoundLedger.java"],
+    one: "Offer 阶段。只有这里能以 accepted / declined 结束。",
+    io: [["进入", "ChangePhase；记了 offer-call 类型的轮次时推导到这里"], ["离开", "Close(accepted / declined)；也可以 rejected 等；ChangePhase 回其它阶段"]],
+    points: ["<code>RoundLedger</code> 在已经是 offer 时不再按轮次改阶段（挂了仍会 Close(rejected)）。"]
+  },
+  afterany: {
+    kicker: "归并节点", title: "投递后任一阶段", paths: ["backend/src/main/java/jobapply/domain/Phase.java", SM],
+    one: "代表 <code>Phase.AFTER_APPLIED</code>：applied、screening、assessment、interview、offer。",
+    points: ["ChangePhase：从其中任一到 screening / assessment / interview / offer 中的另一个，可以跳级，也可以回退；不能到 applied（必须 MarkApplied），不能到 closed（必须 Close），不能原地不动。", "Close：rejected、withdrawn、ghosted、posting_closed、apply_failed、gave_up。", "代码里的调用方都以 USER 记：后续段工具 <code>record_status</code>、核准官网建议（<code>PortalLedger.approveProposal</code>）、记轮次（<code>RoundLedger</code>）。"],
+    verify: ["<code>recordStatus</code> 可重放：已经是同一 outcome，或同一 phase 且上一条事件是同一句话时不写。"]
+  },
+  cnotsub: {
+    kicker: "结束 · outcome", title: "closed:not_submitted", paths: ["backend/src/main/java/jobapply/domain/Outcome.java"],
+    one: "准备了但没投。状态机只允许从 prep 进入；新的「不投了」一律记 gave_up，这个值留给旧记录。",
+    io: [["进入", "Close(not_submitted)，phase 必须是 prep；<code>record_status</code> 对 prep 仍接受"], ["写在哪", "<code>phase: closed</code>、<code>outcome</code>、<code>outcome_reason</code>、<code>closed_at</code>"]]
+  },
+  cuser: {
+    kicker: "结束 · 用户记的", title: "closed:apply_failed / gave_up", paths: [LEDGER, "backend/src/main/java/jobapply/tools/WorkbenchTools.java", "backend/src/main/java/jobapply/api/JobController.java"],
+    one: "投递失败 / 不投了。只由用户定下，任何没结束的阶段都能记，原因必填，可以撤销。",
+    io: [["进入", "<code>POST /api/jobs/{id}/outcome</code> 或工作台工具 <code>record_outcome</code> → <code>JobLedger.recordOutcome</code>；候选先 Convert"], ["离开", "Reopen（只有 USER）回到 <code>reopen_to</code>：lead:new / lead:shortlisted、prep:*、投递后的阶段"], ["写在哪", "<code>outcome</code>、<code>outcome_reason</code>、<code>closed_at</code>、<code>reopen_to</code>（记之前的 <code>JobStatus.label()</code>），清掉 <code>next_check_at</code>；撤销时 <code>Closure.NONE</code>，事件 <code>reopened</code>"]],
+    points: ["状态机检查：<code>outcome.userMarked() &amp;&amp; actor != USER</code> 时拒绝。", "Agent 自己看到投不成时不能记，要用 ask_user 交给用户决定。"]
+  },
+  cposting: {
+    kicker: "结束 · outcome", title: "closed:posting_closed", paths: ["backend/src/main/java/jobapply/api/JobController.java"],
+    one: "已转为申请后岗位下线，prep 和投递后的阶段都可以。",
+    io: [["进入", "<code>POST /api/jobs/{id}/posting-closed</code>（已转为申请时先停下申请线程，再 Close）；<code>record_status</code>"], ["写在哪", "<code>outcome: posting_closed</code>、<code>closed_at</code>"]]
+  },
+  cafter: {
+    kicker: "结束 · outcome", title: "closed:rejected / withdrawn / ghosted", paths: [SM, "backend/src/main/java/jobapply/persistence/RoundLedger.java"],
+    one: "只允许从投递后的阶段进入。",
+    io: [["进入", "<code>record_status</code>；记轮次时最后一轮 failed → Close(rejected, \"挂在第 n 轮 …\")"], ["写在哪", "<code>outcome</code>、<code>outcome_reason</code>、<code>closed_at</code>"]],
+    points: ["ghosted 只能 USER（状态机检查）。", "这些结局不能 Reopen。"]
+  },
+  coffer: {
+    kicker: "结束 · outcome", title: "closed:accepted / declined", paths: [SM],
+    one: "接受或拒绝 Offer，phase 必须是 offer。",
+    io: [["写在哪", "<code>outcome</code>、<code>closed_at</code>"]],
+    points: ["phase=closed 是终态：除 Reopen 外的任何 Transition 都被拒（\"申请已经结束（closed），不能再变化\"）。"]
+  }
+};
+
+var SM_TOUR = ["new", "shortlisted", "skipped", "leadclosed", "preparing", "needs", "review", "paused", "failed", "prepany",
+  "applied", "afterany", "screening", "assessment", "interview", "offer", "cnotsub", "cuser", "cposting", "cafter", "coffer"];
+
+var SM_GROUPS = [
+  { x: 30,  y: 30,  w: 390,  h: 640, label: "候选 · phase 为空" },
+  { x: 450, y: 30,  w: 450,  h: 546, label: "phase=prep · prep_state" },
+  { x: 930, y: 30,  w: 490,  h: 700, label: "投递后 · Phase.AFTER_APPLIED" },
+  { x: 425, y: 778, w: 1010, h: 128, label: "phase=closed · outcome" }
+];
+
+Suite.diagram({ svg: "sm", panel: "sm-detail", width: 1440, height: 920, groups: SM_GROUPS, nodes: SM_NODES, edges: SM_EDGES, info: SM_INFO, tour: SM_TOUR, start: "preparing" });
+
+/* ---------- storage 目录图 ---------- */
+var PER = "backend/src/main/java/jobapply/persistence/";
+var FS_NODES = [
+  { id: "root",     x: 540,  y: 290, w: 220, h: 100, title: "storage 根目录", sub: "用户选的任意文件夹", tone: "ink", chips: ["StorageLayout"] },
+  { id: "base",     x: 200,  y: 20,  w: 220, title: "base/",           sub: "个人基础信息", tone: "ochre", chips: ["md", "json"] },
+  { id: "settings", x: 200,  y: 150, w: 220, title: "settings/",       sub: "设置与密钥文件", tone: "ochre", chips: ["yaml", "env"] },
+  { id: "playbook", x: 200,  y: 280, w: 220, title: "playbook/ + modes/", sub: "skill、站点记录、Mode", tone: "ochre", chips: ["SKILL.md"] },
+  { id: "review",   x: 200,  y: 410, w: 220, title: "review/ + companies/", sub: "复盘与公司记忆", tone: "ochre", chips: ["md"] },
+  { id: "backup",   x: 200,  y: 540, w: 220, title: ".migrations/ + .trash/", sub: "迁移备份、回收站", tone: "muted", chips: ["原样复制"] },
+  { id: "projects", x: 880,  y: 20,  w: 220, title: "projects/<p>/",   sub: "一个求职侧重", tone: "forest", chips: ["project.md"] },
+  { id: "runs",     x: 880,  y: 150, w: 220, title: "runs/<job>.json", sub: "投递段运行记录", tone: "slate", chips: ["AgentRun"] },
+  { id: "usage",    x: 880,  y: 280, w: 220, title: "usage/",          sub: "模型用量账本", tone: "slate", chips: ["YYYY-MM.jsonl"] },
+  { id: "index",    x: 880,  y: 410, w: 220, title: "jobs-index.md + exports/", sub: "全局台账（生成）", tone: "muted", chips: ["md", "csv"] },
+  { id: "cache",    x: 880,  y: 540, w: 220, title: "uploads/ cache/ …", sub: "暂存、缓存、模型", tone: "muted", chips: ["可删"] },
+  { id: "jobs",     x: 1150, y: 20,  w: 210, title: "jobs/<id>/",      sub: "一个岗位", tone: "forest", chips: ["job.md", "events"] },
+  { id: "sessions", x: 1150, y: 150, w: 210, title: "sessions/<id>/",  sub: "一次对话", tone: "slate", chips: ["transcript"] },
+  { id: "subruns",  x: 1150, y: 280, w: 210, title: "subruns/",        sub: "子 Agent 运行记录", tone: "slate", chips: ["SubRun"] },
+  { id: "tracker",  x: 1150, y: 410, w: 210, title: "tracker/",        sub: "Project 台账（生成）", tone: "muted", chips: ["md", "csv"] }
+];
+
+var FS_EDGES = [
+  { from: "root", to: "base" }, { from: "root", to: "settings" }, { from: "root", to: "playbook" },
+  { from: "root", to: "review" }, { from: "root", to: "backup" },
+  { from: "root", to: "projects" }, { from: "root", to: "runs" }, { from: "root", to: "usage" },
+  { from: "root", to: "index" }, { from: "root", to: "cache" },
+  { from: "projects", to: "jobs" }, { from: "projects", to: "sessions", fromSide: "right", toSide: "left" },
+  { from: "projects", to: "subruns", fromSide: "right", toSide: "left" }, { from: "projects", to: "tracker", fromSide: "right", toSide: "left" },
+  { from: "runs", to: "jobs", label: "按 job id 对应", dashed: true, fromSide: "top", toSide: "left", fromShift: 60, toShift: 20 },
+  { from: "jobs", to: "tracker", label: "DerivedFiles 生成", dashed: true, d: "M1360,62 C1400,62 1400,452 1360,452", lx: 1330, ly: 360 },
+  { from: "jobs", to: "index", label: "生成", dashed: true, d: "M1150,90 C1120,300 1130,452 1100,452", lx: 1120, ly: 520 }
+];
+
+var FS_INFO = {
+  root: {
+    kicker: "根目录", title: "storage 根目录",
+    paths: [PER + "StorageLayout.java", "backend/src/main/java/jobapply/config/StorageLocation.java", PER + "StorageInitializer.java"],
+    one: "所有数据都在这里：Markdown + YAML frontmatter、JSONL、JSON、YAML、CSV。没有数据库，不做版本控制，被主仓库 .gitignore 忽略。",
+    io: [["位置", "<code>JOBAPPLY_STORAGE_ROOT</code> → storage 外面的 <code>app.yaml</code> → <code>application.yml</code> 的 <code>jobapply.storage.root</code>（默认 <code>../storage</code>）"], ["骨架", "<code>StorageInitializer.initialize()</code> 幂等建 base、projects、exports 等"]],
+    points: ["<code>StorageLayout</code> 是所有路径的唯一来源；拼进路径的 id 先过 <code>Ids.require*</code>，主机名、公司名、轮次类型另有校验。", "启动时 <code>ApplicationConfiguration.storageLayout</code> 里跑 <code>StorageMigration</code>。"]
+  },
+  base: {
+    kicker: "个人资料", title: "base/",
+    paths: [PER + "FactsFile.java", PER + "AssetRegistry.java", PER + "LedgerFile.java", PER + "ImportRunStore.java"],
+    one: "所有 Project 继承的个人基础信息：事实、项目卡、画像、术语表、论断台账、证据卡、来源、原件。",
+    io: [["文件", "<code>facts.md</code>、<code>projects/&lt;slug&gt;.md</code>、<code>profile.md</code>、<code>glossary.md</code>、<code>ledger.md</code>、<code>evidence/&lt;key&gt;.md</code>、<code>sources.md</code>、<code>assets.md</code>、<code>originals/</code>、<code>conflicts.md</code>、<code>writing.md</code>、<code>import-runs/&lt;id&gt;.json</code>"], ["写", "<code>FactsFile</code>（<code>FactWriter</code>）、<code>ProjectCardFile</code>、<code>ProfileSummaryFile</code>、<code>GlossaryFile</code>、<code>LedgerFile</code>、<code>EvidenceCardFile</code>、<code>SourceRegistry</code>、<code>AssetRegistry</code>、<code>ConflictsFile</code>、<code>ImportRunStore</code>"], ["读", "<code>ProfileResolver</code>、导入流程、资料页 API"]],
+    points: ["事实条目带 <code>class</code>（A / B / C）；C 级只存 <code>{KEY}</code> 占位符，<code>FactsFile</code> 拒绝明文。"]
+  },
+  settings: {
+    kicker: "设置", title: "settings/",
+    paths: [PER + "ModelSettingsFile.java", PER + "WorkerSettingsFile.java", PER + "CheckSettingsFile.java", PER + "ToolCallsFile.java", PER + "EnvFile.java", PER + "PersonalEnv.java", PER + "ChatGptTokenStore.java"],
+    one: "应用设置与密钥文件。",
+    io: [["yaml", "<code>models.yaml</code>、<code>workers.yaml</code>（并发数）、<code>checks.yaml</code>（查状态间隔）、<code>tool-calls.yaml</code>（工具调用上限）"], ["密钥（600）", "<code>.env</code>（API key）、<code>personal.env</code>（C 级真实值）、<code>chatgpt-auth.json</code>；<code>chatgpt-client.json</code> 不是密钥"]],
+    points: ["密钥文件开发代理不读、不改、不建；验证只看变量名、行数或退出码（<code>dev-limit.md</code>）。"]
+  },
+  playbook: {
+    kicker: "流程记忆", title: "playbook/ + modes/",
+    paths: [PER + "PlaybookSeeder.java", "backend/src/main/java/jobapply/harness/context/SkillCatalog.java", "backend/src/main/java/jobapply/agents/Modes.java", PER + "SiteNotes.java"],
+    one: "跨 Project 共享的流程记忆：skill 按控件和流程特征组织，不按公司。",
+    io: [["文件", "<code>playbook/skills/**/SKILL.md</code>、<code>playbook/sites/&lt;host&gt;.md</code>、<code>modes/&lt;name&gt;.md</code>"], ["写", "<code>PlaybookSeeder.seed()</code> 复制预置 skill（只在缺失或内置 version 更高时）；<code>MemoryWriter</code>；站点记录 <code>SiteNotes</code> / <code>MemoryNotes</code>；modes 用户手写"], ["读", "<code>SkillCatalog</code>、<code>SkillLibrary</code>；<code>Modes</code> 每次运行开始时读，同名覆盖内置 <code>classpath:modes/</code>"]]
+  },
+  review: {
+    kicker: "复盘", title: "review/ + companies/",
+    paths: [PER + "ReviewWriter.java", PER + "MemoryNotes.java"],
+    one: "跨 Project 的复盘汇总和公司记忆。",
+    io: [["生成", "<code>review/questions.md</code>、<code>review/companies/&lt;slug&gt;.md</code>（<code>ReviewWriter</code>）"], ["Agent 直接写", "<code>review/lessons.md</code>、<code>companies/&lt;company&gt;.md</code>（<code>MemoryNotes</code>）"], ["读", "<code>ExperienceSources</code>、<code>FollowupContextPlugin</code>"]]
+  },
+  backup: {
+    kicker: "备份", title: ".migrations/ + .trash/",
+    paths: [PER + "StorageMigration.java", PER + "Trash.java"],
+    one: "迁移前的原文件和软删除的目录。",
+    io: [[".migrations", "<code>.migrations/p003-&lt;时间&gt;/</code>，按相对路径原样复制迁移前的文件"], [".trash", "<code>.trash/&lt;时间&gt;-session-&lt;id&gt;/projects/&lt;p&gt;/sessions/&lt;id&gt;/</code> 等，附 <code>RESTORE.md</code>；挪回去就恢复"]],
+    points: ["迁移幂等，跑第二次什么都不做；回收站里的不迁移。", "回收站里的 session / job id 不再分配给新对象（<code>trashedSessionIds</code>、<code>trashedJobIds</code>）。"]
+  },
+  projects: {
+    kicker: "岗位与申请", title: "projects/&lt;p&gt;/",
+    paths: [PER + "ProjectRepository.java"],
+    one: "一个求职侧重：继承 base，可以覆盖。",
+    io: [["文件", "<code>project.md</code>、<code>overrides.md</code>、<code>preferences.md</code>，以及 <code>jobs/</code>、<code>sessions/</code>、<code>subruns/</code>、<code>tracker/</code>"], ["写", "<code>ProjectRepository</code>；overrides 也由 <code>MemoryWriter</code>"], ["读", "<code>ProjectRepository</code>、<code>ProfileResolver</code>、<code>CheckCycles</code>（查看间隔）"]]
+  },
+  runs: {
+    kicker: "运行记录", title: "runs/&lt;job&gt;.json",
+    paths: [PER + "JobThreadStore.java", "backend/src/main/java/jobapply/domain/AgentRun.java"],
+    one: "投递段的运行记录（<code>AgentRun</code>）：对话、申请状态、给用户的话、用量、最后的页面。每轮后存一次，中断后接着做。",
+    io: [["写", "<code>JobThreadStore.saveRun</code>"], ["读", "<code>JobThreadStore.findRun</code>"], ["状态", "文件里只有 running / waiting_user / ready / failed；queued、interrupted、done 由 <code>JobThreadService.status</code> 现算"]],
+    points: ["放在根目录、按 job id 命名，不在 <code>jobs/&lt;id&gt;/</code> 里；后续段在 <code>jobs/&lt;id&gt;/followup/</code>，两段不合并。"]
+  },
+  usage: {
+    kicker: "运行记录", title: "usage/",
+    paths: [PER + "UsageLog.java", PER + "UsageStats.java"],
+    one: "<code>usage/YYYY-MM.jsonl</code>：每次调模型一行，只记 Token、缓存命中、模型、接口格式、Mode、Session / Job，不计价。",
+    io: [["写", "<code>UsageLog.append</code>（<code>UsagePlugin</code>）"], ["读", "<code>UsageStats.report</code>（<code>GET /api/usage</code>）"]],
+    points: ["在根目录，不按 Project 分。"]
+  },
+  index: {
+    kicker: "生成文件", title: "jobs-index.md + exports/",
+    paths: [PER + "TrackerWriter.java", PER + "DerivedFiles.java"],
+    one: "所有 Project 的岗位与申请总台账（防跨 Project 重复投递），以及 <code>exports/applications.csv</code>。",
+    io: [["写", "<code>TrackerWriter</code>，由 <code>DerivedFiles</code> 去抖 300 ms 后生成"], ["读", "用户"]],
+    points: ["生成文件，不要手改：下次 Job 变化时会被覆盖。"]
+  },
+  cache: {
+    kicker: "暂存与缓存", title: "uploads/ cache/ model/ browser/",
+    paths: [PER + "UploadArea.java", PER + "SiteRegistry.java", "backend/src/main/java/jobapply/config/BrowserMcpProperties.java"],
+    one: "上传暂存、可删的缓存、本地嵌入模型、站点登录登记。",
+    io: [["uploads/&lt;job&gt;/", "原件的等字节副本（<code>UploadArea</code> 复核 SHA-256），浏览器 MCP 只允许读这里；<code>attachments/</code> 是工作台附件"], ["cache/", "<code>web/</code>（<code>WebFetch</code>）、<code>playwright-mcp/</code>（每次连接和关闭时清空）、<code>rag/</code>、<code>lead-groups.json</code>"], ["其它", "<code>model/RAG/</code>（第一次用时下载）、<code>browser/sites.md</code>（<code>SiteRegistry</code>）"]]
+  },
+  jobs: {
+    kicker: "岗位与申请", title: "jobs/&lt;id&gt;/",
+    paths: [PER + "JobRepository.java", LEDGER, PER + "EventLog.java", PER + "RunLog.java", PER + "FillReportWriter.java"],
+    one: "一个岗位从候选到结束的全部记录。<code>job.md</code> frontmatter 是当前状态的单一事实来源。",
+    io: [["job.md", "frontmatter：状态键 + <code>Job.extra()</code>；正文：JD 快照、本次答案等。写经 <code>JobLedger</code> → <code>JobRepository</code>"], ["events.jsonl", "只追加，每条带 session、actor、type、from、to、reason（<code>LedgerCore.appendEvent</code>）"], ["其它", "<code>run-log.jsonl</code>（<code>RunLog</code>）、<code>fill-report.json</code> / <code>.md</code>（<code>FillReportWriter</code>）、<code>compactions.jsonl</code>（<code>SessionCompactions</code>）、<code>rounds/&lt;seq&gt;-&lt;type&gt;.md</code>（<code>RoundLedger</code>）、<code>followup/</code>（<code>JobThreadStore</code>）"]],
+    points: ["run-log 不记填进去的值和快照全文。", "Job id 形如 <code>YYYY-MM-DD-NNN</code>（<code>IdSequence</code>）。"]
+  },
+  sessions: {
+    kicker: "对话", title: "sessions/&lt;id&gt;/",
+    paths: [PER + "SessionRepository.java", PER + "SessionCompactions.java", PER + "SessionPages.java"],
+    one: "一次对话：调研、投递、复盘的任意组合。",
+    io: [["文件", "<code>session.md</code>、<code>transcript.jsonl</code>（原文不压缩）、<code>compactions.jsonl</code>（压缩断点，只追加）、<code>pages/</code>、<code>attachments/</code>"], ["写", "<code>SessionRepository</code>；<code>session.md</code> 的 tags / jobs 由 <code>DerivedFiles</code>；断点由 <code>CompactionPlugin</code>"]]
+  },
+  subruns: {
+    kicker: "运行记录", title: "subruns/",
+    paths: [PER + "SubRunStore.java", "backend/src/main/java/jobapply/agents/SubagentExecutor.java"],
+    one: "<code>subruns/&lt;subId&gt;.json</code>：子 Agent 一次运行一个文件，不进父运行的对话。",
+    io: [["写", "<code>SubagentExecutor</code> → <code>SubRunStore</code>"], ["读", "<code>SubRunController</code>"], ["状态", "running / done / stopped / failed"]]
+  },
+  tracker: {
+    kicker: "生成文件", title: "tracker/",
+    paths: [PER + "TrackerWriter.java", PER + "DerivedFiles.java"],
+    one: "<code>leads</code>、<code>applications</code>、<code>rounds</code> 各一份 md 和 csv。",
+    io: [["写", "<code>TrackerWriter</code>，由 <code>DerivedFiles</code> 在后台去抖生成"], ["读", "用户（storage 可以直接当 Obsidian vault 打开）"]]
+  }
+};
+
+var FS_TOUR = ["root", "projects", "jobs", "sessions", "subruns", "tracker", "runs", "usage", "index", "cache", "base", "settings", "playbook", "review", "backup"];
+
+Suite.diagram({ svg: "fs", panel: "fs-detail", width: 1400, height: 650, nodes: FS_NODES, edges: FS_EDGES, info: FS_INFO, tour: FS_TOUR, start: "jobs" });
+/* ==== PAGE DATA END ==== */
+</script>
+</body>
+</html>

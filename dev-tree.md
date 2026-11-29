@@ -138,3 +138,14 @@ ContextDoc: [harness](backend/src/main/java/jobapply/harness/CONTEXT.md) | [work
   Context: A–E 完成后跑总门禁，并由用户在本机 Chrome 真实投递从打开页面走到提交前。
   Code: docs/dev-plans/P-003-PluginSkillRefactor.md
   Verify: backend JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home mvn -B clean verify 与 frontend npm run build 退出码 0；真实投递跑通。
+
+## system-structure-html 系统架构可视化（长期维护）
+Design: [system-structure-html](docs/dev-plans/system-structure-html.md) | [architecture](docs/system-design/architecture.md) | [agent_runtime](docs/system-design/agent_runtime.md)
+ContextDoc: [harness](backend/src/main/java/jobapply/harness/CONTEXT.md) | [workflow](backend/src/main/java/jobapply/workflow/CONTEXT.md) | [tools](backend/src/main/java/jobapply/tools/CONTEXT.md) | [frontend](frontend/src/CONTEXT.md)
+
+### 1. 首版页面
+
+- [ ] **首版 6 页架构可视化 HTML 套件** <!-- id: SSH-T01 -->
+  Context: 在 docs/system-design/html/ 建 6 个独立单文件 HTML 页（总览、后端分层、Agent 运行时、端到端流程、状态与数据、问题与分歧），左图右详情面板，代码路径以当前代码为准；长期随代码更新。
+  Code: docs/dev-plans/system-structure-html.md, docs/system-design/html/
+  Verify: 浏览器打开各页导航/tabs/节点交互/暗色模式正常无报错；抽查代码路径真实存在；用户目测验收。

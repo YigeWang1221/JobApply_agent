@@ -1,0 +1,1391 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JobApply 端到端流程</title>
+<style>
+/* ==== SUITE SHARED BEGIN ==== */
+/* JobApply 架构可视化套件的共用样式：各页原样复制这一整段，不在页内改。说明见同目录 README.md。 */
+
+/* ---------- 1. 颜色与尺寸 ---------- */
+:root {
+  --bg: #FAF9F5;
+  --surface: #FFFFFF;
+  --ink: #17251F;
+  --muted: #526159;
+  --border: #C5D0C8;
+  --border-light: #DCE3DD;
+  --soft: #F1F4F1;
+  --forest: #21634B;
+  --forest-wash: #EDF3EE;
+  --slate: #2F4A60;
+  --slate-wash: #EBF0F4;
+  --ochre: #8A6A2E;
+  --ochre-wash: #F6EFDF;
+  --risk: #9B3B2E;
+  --risk-wash: #F7E9E6;
+  --shadow: 0 1px 2px rgba(23, 37, 31, .06), 0 4px 12px rgba(23, 37, 31, .05);
+  --radius: 8px;
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121815; --surface: #1A221E; --ink: #E3EAE5; --muted: #9DB0A5;
+    --border: #3A4A42; --border-light: #2C3832; --soft: #212B26;
+    --forest: #5FB08E; --forest-wash: #1E3329;
+    --slate: #8CB0CF; --slate-wash: #1F2C38;
+    --ochre: #D2AE67; --ochre-wash: #352C1A;
+    --risk: #E08B7C; --risk-wash: #3A2320;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 12px rgba(0, 0, 0, .25);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121815; --surface: #1A221E; --ink: #E3EAE5; --muted: #9DB0A5;
+  --border: #3A4A42; --border-light: #2C3832; --soft: #212B26;
+  --forest: #5FB08E; --forest-wash: #1E3329;
+  --slate: #8CB0CF; --slate-wash: #1F2C38;
+  --ochre: #D2AE67; --ochre-wash: #352C1A;
+  --risk: #E08B7C; --risk-wash: #3A2320;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 12px rgba(0, 0, 0, .25);
+  color-scheme: dark;
+}
+
+/* 色调类：给节点、徽章、卡片设置 --fc（前景）和 --fw（底色） */
+.tone-forest { --fc: var(--forest); --fw: var(--forest-wash); }
+.tone-slate  { --fc: var(--slate);  --fw: var(--slate-wash); }
+.tone-ochre  { --fc: var(--ochre);  --fw: var(--ochre-wash); }
+.tone-ink    { --fc: var(--ink);    --fw: var(--soft); }
+.tone-muted  { --fc: var(--muted);  --fw: var(--soft); }
+.tone-risk   { --fc: var(--risk);   --fw: var(--risk-wash); }
+
+/* ---------- 2. 基础 ---------- */
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 15px/1.65 var(--font);
+}
+a { color: var(--slate); }
+code, .path { font-family: var(--mono); font-size: .86em; }
+code { background: var(--soft); border: 1px solid var(--border-light); border-radius: 4px; padding: 0 .3em; }
+.path { color: var(--forest); word-break: break-all; }
+.wrap { max-width: 1320px; margin: 0 auto; padding: 0 24px 64px; }
+h1, h2, h3 { line-height: 1.3; margin: 0; }
+h2 { font-size: 1.2rem; margin: 28px 0 12px; }
+h3 { font-size: 1rem; margin: 18px 0 8px; }
+p { margin: 0 0 10px; }
+.muted { color: var(--muted); }
+
+/* ---------- 3. 顶部：套件导航 + 页头 ---------- */
+.suite-nav {
+  position: sticky; top: 0; z-index: 20;
+  background: var(--surface); border-bottom: 1px solid var(--border-light);
+}
+.suite-nav .inner {
+  max-width: 1320px; margin: 0 auto; padding: 0 24px;
+  display: flex; align-items: center; gap: 4px; overflow-x: auto;
+}
+.suite-nav .brand { font-weight: 700; margin-right: 12px; white-space: nowrap; }
+.suite-nav a {
+  padding: 12px 10px; color: var(--muted); text-decoration: none; white-space: nowrap;
+  border-bottom: 2px solid transparent; font-size: .92rem;
+}
+.suite-nav a:hover { color: var(--ink); }
+.suite-nav a[aria-current="page"] { color: var(--forest); border-bottom-color: var(--forest); font-weight: 600; }
+.suite-nav .spacer { flex: 1; }
+.btn {
+  font: inherit; font-size: .85rem; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer; white-space: nowrap;
+}
+.btn:hover { background: var(--soft); }
+.btn:focus-visible, .tabs a:focus-visible, .suite-nav a:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
+
+header.page-head { padding: 28px 0 8px; }
+header.page-head h1 { font-size: 1.6rem; }
+header.page-head .sub { color: var(--muted); max-width: 860px; margin-top: 8px; }
+
+/* ---------- 4. 页内 tabs ---------- */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 18px 0 20px; overflow-x: auto; }
+.tabs a {
+  padding: 8px 14px; color: var(--muted); text-decoration: none; white-space: nowrap;
+  border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; margin-bottom: -1px;
+}
+.tabs a:hover { color: var(--ink); }
+.tabs a[aria-selected="true"] { color: var(--ink); background: var(--surface); border-color: var(--border); font-weight: 600; }
+.tab-panel { display: none; }
+.tab-panel.active { display: block; }
+
+/* ---------- 5. 左图右详情 ---------- */
+.split { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 20px; align-items: start; }
+.diagram-box {
+  background: var(--surface); border: 1px solid var(--border-light); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 12px;
+}
+.diagram-box .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--muted); font-size: .85rem; }
+.diagram-box svg { display: block; width: 100%; height: auto; }
+.detail {
+  position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--border-light); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 18px 20px; font-size: .92rem;
+}
+.detail .kick { display: flex; align-items: center; gap: 8px; color: var(--fc, var(--muted)); font-size: .78rem; font-weight: 600; letter-spacing: .04em; }
+.detail .kick i { width: 10px; height: 10px; border-radius: 2px; background: var(--fc, var(--muted)); }
+.detail h2 { margin: 6px 0 6px; font-size: 1.15rem; }
+.detail .paths { margin: 0 0 10px; padding: 0; list-style: none; }
+.detail .paths li { margin: 2px 0; }
+.detail .one { background: var(--fw, var(--soft)); border-left: 3px solid var(--fc, var(--border)); padding: 8px 10px; border-radius: 4px; }
+.detail h3 { font-size: .85rem; color: var(--muted); margin: 14px 0 6px; }
+.detail ul { margin: 0; padding-left: 18px; }
+.detail li { margin: 3px 0; }
+.io { display: grid; grid-template-columns: max-content 1fr; gap: 4px 10px; }
+.io b { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.io > div { min-width: 0; }
+/* 长代码路径和标识符在面板与表格里允许任意处断行，不撑破容器 */
+.detail code, .detail .path, .data-table code, .data-table .path { overflow-wrap: anywhere; }
+.step-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--border-light); color: var(--muted); font-size: .82rem; }
+
+/* ---------- 6. SVG 图元素（颜色全走变量，暗色自动跟随） ---------- */
+.dg-node { cursor: pointer; outline: none; transition: opacity .15s; }
+.dg-node .card { fill: var(--surface); stroke: var(--border); stroke-width: 1.2; }
+.dg-node .stripe { fill: var(--fc, var(--muted)); }
+.dg-node .title { fill: var(--ink); font: 600 16px var(--font); }
+.dg-node .subtitle { fill: var(--muted); font: 12.5px var(--font); }
+.dg-node .chip rect { fill: var(--fw, var(--soft)); stroke: none; }
+.dg-node .chip text { fill: var(--fc, var(--muted)); font: 11.5px var(--mono); }
+.dg-node:hover .card, .dg-node:focus-visible .card { stroke: var(--fc); stroke-width: 2; }
+.dg-node.sel .card { stroke: var(--fc); stroke-width: 2.4; }
+.dg-edge path { fill: none; stroke: var(--border); stroke-width: 1.6; transition: opacity .15s; }
+.dg-edge.dashed path { stroke-dasharray: 5 4; }
+.dg-edge .elabel rect { fill: var(--bg); stroke: var(--border-light); }
+.dg-edge .elabel text { fill: var(--muted); font: 12px var(--font); }
+.dg-edge.hl path { stroke: var(--forest); stroke-width: 2.2; }
+.dg-edge.hl .elabel text { fill: var(--ink); }
+.dg-group rect { fill: none; stroke: var(--border); stroke-dasharray: 4 4; }
+.dg-group text { fill: var(--muted); font: 600 11px var(--font); letter-spacing: .05em; }
+.arrow-head { fill: var(--border); }
+.arrow-head.hl { fill: var(--forest); }
+.dim { opacity: .22; }
+
+/* ---------- 7. 图例 ---------- */
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .82rem; color: var(--muted); margin: 0 0 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 14px; height: 10px; border-radius: 2px; background: var(--fc, var(--muted)); }
+.legend i.line { height: 0; border-top: 2px solid var(--border); background: none; width: 22px; }
+.legend i.line.dashed { border-top-style: dashed; }
+
+/* ---------- 8. 卡片、表格、徽章 ---------- */
+.section-card {
+  background: var(--surface); border: 1px solid var(--border-light); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 16px 20px; margin: 0 0 16px;
+}
+.section-card > h3:first-child, .section-card > h2:first-child { margin-top: 0; }
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+a.section-card { display: block; color: inherit; text-decoration: none; border-top: 3px solid var(--fc, var(--border)); }
+a.section-card:hover { border-color: var(--fc, var(--border)); }
+a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
+
+.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border-light); border-radius: var(--radius); box-shadow: var(--shadow); }
+.data-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.data-table th, .data-table td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--border-light); }
+.data-table th { background: var(--soft); color: var(--muted); font-weight: 600; white-space: nowrap; }
+.data-table tr:last-child td { border-bottom: none; }
+.data-table tr.highlight-row td { background: var(--forest-wash); }
+.data-table tr.fail-row td { background: var(--risk-wash); }
+
+.badge { display: inline-block; font-size: .75rem; font-weight: 600; line-height: 1.6; padding: 0 8px; border-radius: 10px; color: var(--fc); background: var(--fw); white-space: nowrap; }
+.badge.done { --fc: var(--forest); --fw: var(--forest-wash); }
+.badge.open { --fc: var(--slate); --fw: var(--slate-wash); }
+.badge.deferred { --fc: var(--muted); --fw: var(--soft); }
+.badge.risk { --fc: var(--risk); --fw: var(--risk-wash); }
+
+/* 演进卡：试过什么 / 坏在哪 / 怎么解决 */
+.roadmap-card { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; padding: 0; overflow: hidden; }
+.roadmap-card > div { padding: 12px 16px; border-right: 1px solid var(--border-light); }
+.roadmap-card > div:last-child { border-right: none; }
+.roadmap-card .tried b { color: var(--slate); }
+.roadmap-card .broke b { color: var(--risk); }
+.roadmap-card .solved b { color: var(--forest); }
+.roadmap-card .head { grid-column: 1 / -1; padding: 10px 16px; border-bottom: 1px solid var(--border-light); border-right: none; font-weight: 600; background: var(--soft); }
+
+/* 问题卡：现象 / 根因 / 修正 */
+.fault-card { border-left: 4px solid var(--fc, var(--risk)); }
+.fault-card dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0 0; }
+.fault-card dt { color: var(--muted); font-weight: 600; }
+.fault-card dd { margin: 0; }
+
+/* ---------- 9. 窄屏 ---------- */
+@media (max-width: 960px) {
+  .split { grid-template-columns: 1fr; }
+  .detail { position: static; max-height: none; }
+  .roadmap-card { grid-template-columns: 1fr; }
+  .roadmap-card > div { border-right: none; border-bottom: 1px solid var(--border-light); }
+}
+@media (max-width: 600px) {
+  .wrap, .suite-nav .inner { padding-left: 16px; padding-right: 16px; }
+  header.page-head h1 { font-size: 1.35rem; }
+  .io, .fault-card dl { grid-template-columns: 1fr; }
+}
+/* ==== SUITE SHARED END ==== */
+</style>
+</head>
+<body>
+<nav class="suite-nav" data-page="flows.html"></nav>
+
+<main class="wrap">
+  <header class="page-head">
+    <h1>端到端流程</h1>
+    <p class="sub">一份申请从找到岗位到查官网状态，一共六步：找岗位、开始申请、填表、提交前停下、用户亲手提交（之后进入后续段）、查状态。每步一张泳道图，泳道从上到下是用户 / 前端、API、workflow、Agent 循环、工具 / 浏览器、存储；点节点看入口类和方法、接口或工具名、状态怎么变、写到哪里、推什么事件、出了问题先看哪里。</p>
+  </header>
+
+  <nav class="tabs">
+    <a data-tab="overview">总览</a>
+    <a data-tab="f1">1 找岗位</a>
+    <a data-tab="f2">2 开始申请</a>
+    <a data-tab="f3">3 填表</a>
+    <a data-tab="f4">4 提交前停下</a>
+    <a data-tab="f5">5 用户提交与后续</a>
+    <a data-tab="f6">6 查状态</a>
+    <a data-tab="steps">总表</a>
+    <a data-tab="api">接口表</a>
+    <a data-tab="sse">事件表</a>
+  </nav>
+
+  <!-- 总览 -->
+  <section class="tab-panel" id="tab-overview">
+    <div class="legend">
+      <span class="tone-forest"><i></i>Agent 在做</span>
+      <span class="tone-ochre"><i></i>用户在做</span>
+      <span class="tone-slate"><i></i>系统在做</span>
+      <span><i class="line"></i>下一步</span>
+      <span><i class="line dashed"></i>回到上一步</span>
+    </div>
+    <div class="split">
+      <div class="diagram-box">
+        <div class="toolbar">
+          <span>点击一步看摘要，面板里的链接打开这一步的泳道图</span>
+          <button class="btn" type="button" data-reset="ov">复位</button>
+        </div>
+        <svg id="ov" aria-label="六步流程总览"></svg>
+      </div>
+      <aside class="detail" id="ov-detail" aria-live="polite"></aside>
+    </div>
+    <p class="muted">一个 Job 只有一条线程（thread id 就是 job id）：投递段用 <code>apply</code> Mode，投递以后同一条线程换成 <code>followup</code> Mode。换哪个只看 <code>job.md</code> 里的阶段（<code>JobStatus#applySegment</code> / <code>JobThreadService.followupOpen</code>），代码里没有单独的「段切换」类。</p>
+  </section>
+
+  <!-- 1 找岗位 -->
+  <section class="tab-panel" id="tab-f1">
+    <div class="legend">
+      <span class="tone-ochre"><i></i>用户 / 前端</span>
+      <span class="tone-slate"><i></i>API · 工具</span>
+      <span class="tone-forest"><i></i>workflow</span>
+      <span class="tone-ink"><i></i>Agent 循环</span>
+      <span class="tone-muted"><i></i>存储</span>
+      <span><i class="line"></i>调用</span>
+      <span><i class="line dashed"></i>推送 / 等待</span>
+    </div>
+    <div class="split">
+      <div class="diagram-box">
+        <div class="toolbar"><span>用户在 Session 里说要找什么，Agent 搜索、读页、把岗位加进候选池</span>
+          <button class="btn" type="button" data-reset="m1">复位</button></div>
+        <svg id="m1" aria-label="找岗位泳道图"></svg>
+      </div>
+      <aside class="detail" id="d1" aria-live="polite"></aside>
+    </div>
+  </section>
+
+  <!-- 2 开始申请 -->
+  <section class="tab-panel" id="tab-f2">
+    <div class="legend">
+      <span class="tone-ochre"><i></i>用户 / 前端</span>
+      <span class="tone-slate"><i></i>API · 工具</span>
+      <span class="tone-forest"><i></i>workflow</span>
+      <span class="tone-ink"><i></i>Agent 循环</span>
+      <span class="tone-muted"><i></i>存储</span>
+      <span><i class="line"></i>调用</span>
+    </div>
+    <div class="split">
+      <div class="diagram-box">
+        <div class="toolbar"><span>两个入口（界面按钮、Session 里的 start_application）汇到同一个方法</span>
+          <button class="btn" type="button" data-reset="m2">复位</button></div>
+        <svg id="m2" aria-label="开始申请泳道图"></svg>
+      </div>
+      <aside class="detail" id="d2" aria-live="polite"></aside>
+    </div>
+  </section>
+
+  <!-- 3 填表 -->
+  <section class="tab-panel" id="tab-f3">
+    <div class="legend">
+      <span class="tone-ochre"><i></i>用户 / 前端</span>
+      <span class="tone-slate"><i></i>API · 工具</span>
+      <span class="tone-forest"><i></i>workflow</span>
+      <span class="tone-ink"><i></i>Agent 循环</span>
+      <span class="tone-risk"><i></i>硬守卫</span>
+      <span class="tone-muted"><i></i>存储</span>
+      <span><i class="line"></i>调用</span>
+      <span><i class="line dashed"></i>等用户 / 回到循环</span>
+    </div>
+    <div class="split">
+      <div class="diagram-box">
+        <div class="toolbar"><span>快照、填写、自动记录字段；缺信息时停下问用户，回复后接着跑</span>
+          <button class="btn" type="button" data-reset="m3">复位</button></div>
+        <svg id="m3" aria-label="填表泳道图"></svg>
+      </div>
+      <aside class="detail" id="d3" aria-live="polite"></aside>
+    </div>
+  </section>
+
+  <!-- 4 提交前停下 -->
+  <section class="tab-panel" id="tab-f4">
+    <div class="legend">
+      <span class="tone-ochre"><i></i>用户 / 前端</span>
+      <span class="tone-slate"><i></i>API · 工具</span>
+      <span class="tone-forest"><i></i>workflow</span>
+      <span class="tone-ink"><i></i>Agent 循环</span>
+      <span class="tone-muted"><i></i>存储</span>
+      <span><i class="line"></i>调用</span>
+      <span><i class="line dashed"></i>推送</span>
+    </div>
+    <div class="split">
+      <div class="diagram-box">
+        <div class="toolbar"><span>有摩擦先复盘，再 finish；系统定稿报告、留下填好的页、等用户审阅</span>
+          <button class="btn" type="button" data-reset="m4">复位</button></div>
+        <svg id="m4" aria-label="提交前停下泳道图"></svg>
+      </div>
+      <aside class="detail" id="d4" aria-live="polite"></aside>
+    </div>
+  </section>
+
+  <!-- 5 用户提交与后续 -->
+  <section class="tab-panel" id="tab-f5">
+    <div class="legend">
+      <span class="tone-ochre"><i></i>用户 / 前端</span>
+      <span class="tone-slate"><i></i>API · 工具</span>
+      <span class="tone-forest"><i></i>workflow</span>
+      <span class="tone-ink"><i></i>Agent 循环</span>
+      <span class="tone-muted"><i></i>存储</span>
+      <span><i class="line"></i>调用</span>
+    </div>
+    <div class="split">
+      <div class="diagram-box">
+        <div class="toolbar"><span>用户在 Chrome 里自己点提交，再用两种方式之一记为已投递；之后的对话进后续段</span>
+          <button class="btn" type="button" data-reset="m5">复位</button></div>
+        <svg id="m5" aria-label="用户提交与后续泳道图"></svg>
+      </div>
+      <aside class="detail" id="d5" aria-live="polite"></aside>
+    </div>
+  </section>
+
+  <!-- 6 查状态 -->
+  <section class="tab-panel" id="tab-f6">
+    <div class="legend">
+      <span class="tone-ochre"><i></i>用户 / 前端</span>
+      <span class="tone-slate"><i></i>API · 工具</span>
+      <span class="tone-forest"><i></i>workflow</span>
+      <span class="tone-ink"><i></i>Agent 循环</span>
+      <span class="tone-muted"><i></i>存储</span>
+      <span><i class="line"></i>调用</span>
+      <span><i class="line dashed"></i>推送</span>
+    </div>
+    <div class="split">
+      <div class="diagram-box">
+        <div class="toolbar"><span>只读子运行查官网，结果先当建议，用户核准才改阶段；要登录的进待处理列表</span>
+          <button class="btn" type="button" data-reset="m6">复位</button></div>
+        <svg id="m6" aria-label="查状态泳道图"></svg>
+      </div>
+      <aside class="detail" id="d6" aria-live="polite"></aside>
+    </div>
+  </section>
+
+  <!-- 总表 -->
+  <section class="tab-panel" id="tab-steps">
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>步骤</th><th>入口</th><th>状态变化</th><th>写到哪里</th><th>SSE 事件</th><th>出问题先看</th></tr></thead>
+        <tbody>
+          <tr><td>1 找岗位</td><td><code>POST /api/sessions/{id}/messages</code> → <code>SessionRunner.send</code></td><td>Session <code>idle → running → idle</code>；新 Job <code>lead_status: new</code></td><td><code>sessions/&lt;s&gt;/transcript.jsonl</code>、<code>session.md</code>、<code>jobs/&lt;id&gt;/job.md</code>、<code>events.jsonl</code>、<code>subruns/&lt;id&gt;.json</code></td><td><code>status</code> <code>activity</code> <code>step</code> <code>message</code> <code>delta</code> <code>changed</code> <code>subrun</code></td><td>Session 页的工具步骤；<code>session.md</code> 的 <code>error</code>；后端日志「Session … 的运行出错」</td></tr>
+          <tr><td>2 开始申请</td><td><code>POST /api/jobs/{jobId}/application</code> 或工具 <code>start_application</code> → <code>JobThreadService.start</code></td><td><code>new/shortlisted → converted</code>，<code>phase: prep</code>，<code>prep_state: PREPARING</code>；运行 <code>queued → running</code></td><td><code>runs/&lt;job&gt;.json</code>、<code>uploads/&lt;job&gt;/</code>、<code>jobs/&lt;id&gt;/job.md</code>、<code>events.jsonl</code></td><td><code>status</code>（queued / running）、<code>changed</code></td><td>409 原因文字；设置页的并发数（<code>settings/workers.yaml</code>）</td></tr>
+          <tr><td>3 填表</td><td><code>JobPagePlugin</code> 开局；回复走 <code>POST /api/jobs/{jobId}/application/reply</code></td><td>问用户时 <code>NEEDS_INPUT</code>，回复后回到 <code>PREPARING</code></td><td><code>jobs/&lt;id&gt;/fill-report.md</code> / <code>.json</code>（草稿）、<code>run-log.jsonl</code>、<code>runs/&lt;job&gt;.json</code></td><td><code>step</code> <code>message</code> <code>activity</code> <code>changed</code> <code>browser</code></td><td>工作台「进度」与报告草稿；<code>browser</code> 事件看连接状态</td></tr>
+          <tr><td>4 提交前停下</td><td>工具 <code>finish</code> → <code>JobThreadService.settle</code></td><td><code>AgentRun READY</code> → <code>prep_state: AWAITING_REVIEW</code></td><td><code>jobs/&lt;id&gt;/fill-report.md</code> / <code>.json</code>（定稿）；发起它的 Session 对话里多一条回报</td><td><code>status</code> <code>changed</code></td><td><code>GET /api/jobs/{jobId}/application/report</code>；后端日志「结束时更新台账出错」</td></tr>
+          <tr><td>5 用户提交与后续</td><td>工具 <code>mark_submitted</code> 或 <code>POST /api/jobs/{id}/submitted</code> → <code>JobLedger.markSubmitted</code></td><td><code>phase: applied</code>，证据 <code>user-reported</code>，排下次查看日期</td><td><code>jobs/&lt;id&gt;/job.md</code>、<code>events.jsonl</code>、<code>tracker/</code>；后续段 <code>jobs/&lt;id&gt;/followup/</code></td><td><code>changed</code>；后续段的 <code>status</code> <code>step</code> <code>message</code></td><td>Job 详情里的事件列表；<code>followup.md</code> 的 <code>error</code></td></tr>
+          <tr><td>6 查状态</td><td><code>POST /api/status-checks</code>（批量）或 <code>POST /api/jobs/{id}/followup/check</code>（单个）→ <code>StatusCheckBatch</code></td><td>阶段不变；写 <code>portal_check</code> 和 <code>status_proposal</code>；核准后才改阶段</td><td><code>jobs/&lt;id&gt;/job.md</code>、<code>events.jsonl</code>（<code>status_checked</code>）、<code>subruns/&lt;id&gt;.json</code></td><td><code>statusChecks</code>（全局）、<code>subrun</code>、<code>changed</code></td><td><code>GET /api/status-checks</code> 的 <code>attention</code> / <code>skipped</code>；对应的 <code>subruns/&lt;id&gt;.json</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="muted">「写到哪里」一列：<code>runs/</code>、<code>uploads/</code>、<code>settings/</code> 相对数据目录（默认 <code>storage/</code>，可在设置里换位置），其余相对 Project 目录 <code>projects/&lt;p&gt;/</code>。<code>&lt;p&gt;</code> 是 Project，<code>&lt;s&gt;</code> 是 Session，<code>&lt;id&gt;</code> / <code>&lt;job&gt;</code> 是 Job。目录布局以 <span class="path">backend/src/main/java/jobapply/persistence/StorageLayout.java</span> 为准。</p>
+  </section>
+
+  <!-- 接口表 -->
+  <section class="tab-panel" id="tab-api">
+    <p class="muted">和这六步有关的接口，按 Controller 上的注解核对过。写接口除上传外都要求 JSON（<span class="path">backend/src/main/java/jobapply/api/LocalRequestGuard.java</span>）；业务错误统一成 <code>{"error": "..."}</code>（<span class="path">backend/src/main/java/jobapply/api/ApiErrors.java</span>）。</p>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>方法与路径</th><th>Controller 方法</th><th>交给谁</th><th>属于哪步</th><th>返回</th></tr></thead>
+        <tbody>
+          <tr><td><code>POST /api/projects/{id}/sessions</code></td><td><code>ProjectController</code></td><td><code>SessionRunner.create</code></td><td>1 之前：新建 Session</td><td>201</td></tr>
+          <tr class="highlight-row"><td><code>POST /api/sessions/{id}/messages</code></td><td><code>SessionController.send</code></td><td><code>SessionRunner.send</code></td><td>1 找岗位</td><td>202，后台跑</td></tr>
+          <tr><td><code>POST /api/sessions/{id}/regenerate</code></td><td><code>SessionController.regenerate</code></td><td><code>SessionRunner.regenerate</code></td><td>1</td><td>202</td></tr>
+          <tr><td><code>POST /api/sessions/{id}/stop</code></td><td><code>SessionController.stop</code></td><td><code>SessionRunner.stop</code></td><td>1</td><td>200</td></tr>
+          <tr><td><code>GET /api/sessions/{id}/subruns</code></td><td><code>SubRunController</code></td><td><code>SubRunStore</code></td><td>1（web-research 子运行）</td><td>200</td></tr>
+          <tr><td><code>PATCH /api/jobs/{id}/lead</code></td><td><code>JobController.lead</code></td><td><code>JobLedger.transition</code>（<code>MarkLead</code>）</td><td>1 → 2 之间：想投 / 不投</td><td>200；转为申请要走「开始申请」</td></tr>
+          <tr class="highlight-row"><td><code>POST /api/jobs/{jobId}/application</code></td><td><code>ApplicationController.start</code></td><td><code>JobThreadService.start</code></td><td>2 开始申请</td><td>202；不能开始时 409</td></tr>
+          <tr><td><code>GET /api/jobs/{jobId}/application</code></td><td><code>ApplicationController.status</code></td><td><code>JobThreadService.status</code></td><td>2–4</td><td>200；没有申请线程 404</td></tr>
+          <tr class="highlight-row"><td><code>POST /api/jobs/{jobId}/application/reply</code></td><td><code>ApplicationController.reply</code></td><td><code>JobThreadService.reply</code></td><td>3 回答问题 / 4 要求修改 / 投递后进后续段</td><td>202；C 级问题 400</td></tr>
+          <tr><td><code>POST /api/jobs/{jobId}/application/attachments</code></td><td><code>ApplicationController.attach</code></td><td><code>AttachmentStore</code></td><td>3</td><td>201（multipart）</td></tr>
+          <tr><td><code>POST /api/jobs/{jobId}/application/stop</code></td><td><code>ApplicationController.stop</code></td><td><code>JobThreadService.stop</code></td><td>2–4</td><td>200</td></tr>
+          <tr><td><code>POST /api/jobs/{jobId}/application/tab</code></td><td><code>BrowserTabsController.handOver</code></td><td><code>BrowserSession.handOver</code></td><td>3：把用户自己开的标签页交给这个申请</td><td>200；已结束 409</td></tr>
+          <tr class="highlight-row"><td><code>GET /api/jobs/{jobId}/application/report</code></td><td><code>ApplicationController.report</code></td><td><code>JobThreadService.report</code></td><td>4 审阅填写报告</td><td>Markdown；没有报告 404</td></tr>
+          <tr><td><code>DELETE /api/jobs/{jobId}/workspace</code></td><td><code>ApplicationController.discardWorkspace</code></td><td><code>JobThreadService.discard</code></td><td>丢弃工作台（可连 Job 一起删）</td><td>200</td></tr>
+          <tr class="highlight-row"><td><code>POST /api/jobs/{id}/submitted</code></td><td><code>JobController.submitted</code></td><td><code>JobLedger.markSubmitted</code></td><td>5 用户说已提交</td><td>200</td></tr>
+          <tr><td><code>POST /api/jobs/{id}/not-submitted</code></td><td><code>JobController.notSubmitted</code></td><td><code>JobLedger.transition</code>（<code>PAUSED</code>）或 <code>outcome</code></td><td>5 还没提交 / 不投了</td><td>200</td></tr>
+          <tr><td><code>POST /api/jobs/{id}/outcome</code></td><td><code>JobController.outcome</code></td><td><code>JobLedger.recordOutcome</code></td><td>投递失败 / 不投了</td><td>200；原因必填</td></tr>
+          <tr><td><code>POST /api/jobs/{id}/reopen</code></td><td><code>JobController.reopen</code></td><td><code>JobLedger.reopen</code></td><td>撤销上一条</td><td>200</td></tr>
+          <tr><td><code>POST /api/jobs/{id}/posting-closed</code></td><td><code>JobController.postingClosed</code></td><td><code>JobLedger.transition</code></td><td>岗位下线</td><td>200</td></tr>
+          <tr><td><code>GET /api/jobs/{id}</code></td><td><code>JobController.get</code></td><td>台账 + 线程状态 + 对话</td><td>全部</td><td>200</td></tr>
+          <tr class="highlight-row"><td><code>POST /api/jobs/{id}/followup/messages</code></td><td><code>FollowupController.send</code></td><td><code>JobThreadService.reply</code></td><td>5 后续段对话</td><td>202</td></tr>
+          <tr><td><code>POST /api/jobs/{id}/followup/check</code></td><td><code>FollowupController.check</code></td><td><code>StatusCheckBatch.check</code></td><td>6 单个查状态</td><td>202；没投递 / 已结束 409</td></tr>
+          <tr><td><code>POST /api/jobs/{id}/followup/stop</code></td><td><code>FollowupController.stop</code></td><td><code>JobThreadService.stop</code></td><td>5</td><td>200</td></tr>
+          <tr><td><code>GET /api/jobs/{id}/subruns</code></td><td><code>SubRunController</code></td><td><code>SubRunStore</code></td><td>2–6（resume-match、reflect、portal-check 等）</td><td>200</td></tr>
+          <tr class="highlight-row"><td><code>POST /api/status-checks</code></td><td><code>StatusCheckController.start</code></td><td><code>StatusCheckBatch.checkMany</code></td><td>6 批量查状态</td><td>200，带当前进度</td></tr>
+          <tr><td><code>GET /api/status-checks</code></td><td><code>StatusCheckController.checks</code></td><td><code>StatusCheckBatch.checks</code></td><td>6</td><td>200</td></tr>
+          <tr><td><code>POST /api/status-checks/stop</code></td><td><code>StatusCheckController.stop</code></td><td><code>StatusCheckBatch.stopChecks</code></td><td>6</td><td>200</td></tr>
+          <tr><td><code>POST /api/status-checks/{jobId}/show</code></td><td><code>StatusCheckController.show</code></td><td><code>StatusCheckBatch.show</code> → <code>BrowserSession.showForUser</code></td><td>6 切到要登录的门户页</td><td>200 <code>{url}</code>；不在列表 404；浏览器出错 503</td></tr>
+          <tr><td><code>POST /api/status-proposals/approve</code></td><td><code>StatusCheckController.approve</code></td><td><code>JobLedger.approveProposal</code></td><td>6 核准建议</td><td>200</td></tr>
+          <tr><td><code>POST /api/status-proposals/reject</code></td><td><code>StatusCheckController.reject</code></td><td><code>JobLedger.rejectProposal</code></td><td>6 驳回建议</td><td>200</td></tr>
+          <tr class="highlight-row"><td><code>GET /api/events</code>（<code>?session=</code> / <code>?job=</code>）</td><td><code>EventController.events</code></td><td><code>RuntimeEvents.subscribe</code></td><td>全部：推送「什么变了」</td><td>SSE；<code>Last-Event-ID</code> 补发，25 秒心跳</td></tr>
+          <tr><td><code>GET /api/browser</code>、<code>POST /api/browser/reconnect</code></td><td><code>BrowserController</code></td><td><code>BrowserSession</code></td><td>3、6 浏览器断开时</td><td>200</td></tr>
+          <tr><td><code>GET</code> / <code>PUT /api/settings/workers</code></td><td><code>WorkerSettingsController</code></td><td><code>JobThreadService.setConcurrency</code></td><td>2、6 的并发上限</td><td>200</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 事件表 -->
+  <section class="tab-panel" id="tab-sse">
+    <p class="muted">后端只推「什么变了」，前端收到后再读 REST。所有事件都从 <span class="path">backend/src/main/java/jobapply/workflow/RuntimeEvents.java</span> 发出，经 <span class="path">backend/src/main/java/jobapply/api/EventController.java</span> 送到 <span class="path">frontend/src/chat/eventStream.ts</span> 和 <span class="path">frontend/src/chat/useLiveUpdates.ts</span>。</p>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>事件名</th><th>谁发</th><th>payload</th><th>范围</th><th>能补发吗</th></tr></thead>
+        <tbody>
+          <tr><td><code>status</code></td><td><code>started</code> / <code>finished</code>（SessionRunner、JobThreadService 开始和结束一次运行）</td><td>状态字符串：<code>running</code> <code>queued</code> <code>idle</code> <code>waiting_user</code> <code>ready</code> <code>failed</code> 等（<code>AgentRun</code> 常量）</td><td>带 session / job</td><td>能</td></tr>
+          <tr><td><code>activity</code></td><td>循环观察者：等模型、调工具；运行结束时发一次空的</td><td>活动；结束时为空</td><td>带 session / job</td><td>能</td></tr>
+          <tr><td><code>step</code></td><td>循环观察者：一次工具调用有了结果，或模型的思考</td><td><code>Step(call, result, thinking)</code></td><td>带 session / job</td><td>能</td></tr>
+          <tr><td><code>message</code></td><td>循环观察者：模型回了一段文字</td><td>文字</td><td>带 session / job</td><td>能</td></tr>
+          <tr class="highlight-row"><td><code>delta</code></td><td>循环观察者：流式增量</td><td><code>text</code> / <code>thinking</code> / <code>restart</code></td><td>带 session / job</td><td>不能：不进缓冲、不带 SSE id，重连不补发</td></tr>
+          <tr><td><code>changed</code></td><td>台账每次写（<code>JobLedger</code> 监听者）、每轮存盘、改名、附件、插话被看到</td><td>无</td><td>带 session / job</td><td>能</td></tr>
+          <tr><td><code>subrun</code></td><td>子运行开始和结束（<code>SubagentExecutor</code> → <code>SubRun.Listener</code>）</td><td>不带对话的 <code>SubRun</code></td><td>带子运行的 session / job</td><td>能</td></tr>
+          <tr><td><code>browser</code></td><td><code>BrowserSession</code> 连接状态变了</td><td><code>BrowserState</code></td><td>只进全局流</td><td>能</td></tr>
+          <tr class="highlight-row"><td><code>statusChecks</code></td><td><code>StatusCheckBatch.publish</code></td><td><code>Update(kind, jobId, result, checks)</code>，kind 为 started / checked / stopped / opened / finished</td><td>只进全局流</td><td>能</td></tr>
+          <tr><td><code>reset</code> / <code>caught_up</code></td><td><code>EventController</code>：纪元不对或太旧时先发 reset；补发完发 caught_up</td><td>—</td><td>每条连接</td><td>—</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="muted">缓冲最多 2,000 条（<code>RuntimeEvents.BUFFER</code>）；一个连接积压满时后端主动断开它，前端重连后整页重读。<code>?session=</code> 的流也包含这个 Session 发起的 Job 的事件。</p>
+  </section>
+</main>
+<script>
+/* ==== SUITE SHARED BEGIN ==== */
+/* JobApply 架构可视化套件的共用行为：各页原样复制这一整段，不在页内改。页面只在下面的 PAGE DATA 段声明数据，
+ * 这里负责导航、tabs、画图和交互。不依赖任何框架和外部资源。说明见同目录 README.md。 */
+(function () {
+  "use strict";
+
+  /* ---------- 1. 页面清单：套件导航从这里生成，加页面只改这一处 ---------- */
+  var PAGES = [
+    { file: "index.html",          name: "总览",       desc: "进程、外部依赖和它们之间的通信方式" },
+    { file: "backend_layers.html", name: "后端分层",   desc: "api 到 domain 各层的主要类与文件路径" },
+    { file: "agent_runtime.html",  name: "Agent 运行时", desc: "AgentLoopEngine 循环、插件、Mode、工具、Skill 与提交守卫" },
+    { file: "flows.html",          name: "端到端流程", desc: "找岗位到查状态，每一步经过哪些类" },
+    { file: "state_and_data.html", name: "状态与数据", desc: "申请状态机、storage 目录、Job.extra" },
+    { file: "issues.html",         name: "问题与分歧", desc: "文档与代码分歧、已知坑、未关闭任务" }
+  ];
+
+  var SVGNS = "http://www.w3.org/2000/svg";
+  var diagrams = [];
+
+  function el(tag, attrs, parent) {
+    var n = document.createElementNS(SVGNS, tag);
+    for (var k in attrs) if (attrs[k] !== undefined && attrs[k] !== null) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+
+  // 估算文字宽度（不量 DOM）：中日韩字符按一个字号宽，其它按 0.6 个
+  function textWidth(s, size) {
+    var w = 0;
+    for (var i = 0; i < s.length; i++) w += s.charCodeAt(i) > 0x2E80 ? size : size * 0.6;
+    return w;
+  }
+
+  /* ---------- 2. 主题：跟随系统 / 浅色 / 深色，记在本机浏览器 ---------- */
+  var THEMES = ["auto", "light", "dark"];
+  var THEME_LABEL = { auto: "主题：跟随系统", light: "主题：浅色", dark: "主题：深色" };
+  function readTheme() { try { return localStorage.getItem("jobapply-suite-theme") || "auto"; } catch (e) { return "auto"; } }
+  function applyTheme(t) {
+    if (t === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", t);
+    try { localStorage.setItem("jobapply-suite-theme", t); } catch (e) { /* 存不了就只对本次生效 */ }
+    var b = document.getElementById("theme-toggle");
+    if (b) b.textContent = THEME_LABEL[t];
+  }
+  applyTheme(readTheme());
+
+  /* ---------- 3. 套件导航：<nav class="suite-nav" data-page="index.html"></nav> ---------- */
+  function renderNav() {
+    var nav = document.querySelector("nav.suite-nav");
+    if (!nav) return;
+    var current = nav.getAttribute("data-page");
+    var html = '<div class="inner"><span class="brand">JobApply 架构</span>';
+    PAGES.forEach(function (p) {
+      html += '<a href="' + p.file + '"' + (p.file === current ? ' aria-current="page"' : "") + ' title="' + p.desc + '">' + p.name + "</a>";
+    });
+    html += '<span class="spacer"></span><button class="btn" id="theme-toggle" type="button"></button></div>';
+    nav.innerHTML = html;
+    var btn = document.getElementById("theme-toggle");
+    btn.addEventListener("click", function () {
+      var t = THEMES[(THEMES.indexOf(readTheme()) + 1) % THEMES.length];
+      applyTheme(t);
+    });
+    applyTheme(readTheme());
+  }
+
+  /* ---------- 4. 页内 tabs：<nav class="tabs"><a data-tab="x"> 对应 <section class="tab-panel" id="tab-x">；hash 深链 #x 或 #x/节点id ---------- */
+  function tabLinks() { return Array.prototype.slice.call(document.querySelectorAll("nav.tabs a[data-tab]")); }
+  function setTab(name) {
+    var links = tabLinks();
+    if (!links.length) return;
+    if (!document.getElementById("tab-" + name)) name = links[0].getAttribute("data-tab");
+    links.forEach(function (a) {
+      var on = a.getAttribute("data-tab") === name;
+      a.setAttribute("aria-selected", on ? "true" : "false");
+      var panel = document.getElementById("tab-" + a.getAttribute("data-tab"));
+      if (panel) panel.classList.toggle("active", on);
+    });
+  }
+  function currentTab() {
+    var a = document.querySelector('nav.tabs a[aria-selected="true"]');
+    return a ? a.getAttribute("data-tab") : "";
+  }
+  function initTabs() {
+    var links = tabLinks();
+    links.forEach(function (a) {
+      a.setAttribute("role", "tab");
+      a.setAttribute("href", "#" + a.getAttribute("data-tab"));
+      a.addEventListener("click", function (e) {
+        e.preventDefault();
+        setTab(a.getAttribute("data-tab"));
+        history.replaceState(null, "", "#" + a.getAttribute("data-tab"));
+      });
+    });
+    setTab(location.hash.slice(1).split("/")[0]);
+  }
+  function hashNode() { return decodeURIComponent(location.hash.slice(1).split("/")[1] || ""); }
+
+  /* ---------- 5. 交互图 ---------- */
+  var SIDES = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
+
+  function anchor(n, side, shift) {
+    var cx = n.x + n.w / 2, cy = n.y + n.h / 2;
+    shift = shift || 0;
+    if (side === "left") return [n.x, cy + shift];
+    if (side === "right") return [n.x + n.w, cy + shift];
+    if (side === "top") return [cx + shift, n.y];
+    return [cx + shift, n.y + n.h];
+  }
+
+  // 一条连线的路径和标签位置。没写 fromSide/toSide 时按两节点相对位置自动选边
+  function edgeGeometry(e, a, b) {
+    if (e.d) return { d: e.d, lx: e.lx, ly: e.ly };
+    var dx = (b.x + b.w / 2) - (a.x + a.w / 2), dy = (b.y + b.h / 2) - (a.y + a.h / 2);
+    var horiz = Math.abs(dx) >= Math.abs(dy);
+    var fs = e.fromSide || (horiz ? (dx > 0 ? "right" : "left") : (dy > 0 ? "bottom" : "top"));
+    var ts = e.toSide || (horiz ? (dx > 0 ? "left" : "right") : (dy > 0 ? "top" : "bottom"));
+    var off = e.offset || 0;
+    var p1 = anchor(a, fs, e.fromShift !== undefined ? e.fromShift : off);
+    var p2 = anchor(b, ts, e.toShift !== undefined ? e.toShift : off);
+    var k = Math.max(20, Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) * 0.4);
+    var c1 = [p1[0] + SIDES[fs][0] * k, p1[1] + SIDES[fs][1] * k];
+    var c2 = [p2[0] + SIDES[ts][0] * k, p2[1] + SIDES[ts][1] * k];
+    var r = function (v) { return Math.round(v * 10) / 10; };
+    return {
+      d: "M" + r(p1[0]) + "," + r(p1[1]) + " C" + r(c1[0]) + "," + r(c1[1]) + " " + r(c2[0]) + "," + r(c2[1]) + " " + r(p2[0]) + "," + r(p2[1]),
+      lx: e.lx !== undefined ? e.lx : 0.125 * p1[0] + 0.375 * c1[0] + 0.375 * c2[0] + 0.125 * p2[0],
+      ly: e.ly !== undefined ? e.ly : 0.125 * p1[1] + 0.375 * c1[1] + 0.375 * c2[1] + 0.125 * p2[1]
+    };
+  }
+
+  function drawNode(svg, n) {
+    var g = el("g", {
+      "class": "dg-node tone-" + (n.tone || "muted"), "data-id": n.id, transform: "translate(" + n.x + "," + n.y + ")",
+      tabindex: 0, role: "button", "aria-label": n.title
+    }, svg);
+    el("rect", { "class": "card", width: n.w, height: n.h, rx: 8 }, g);
+    el("path", { "class": "stripe", d: "M0 6 Q0 0 6 0 H" + (n.w - 6) + " Q" + n.w + " 0 " + n.w + " 6 Z" }, g);
+    el("text", { "class": "title", x: 14, y: 32 }, g).textContent = n.title;
+    var y = 32;
+    if (n.sub) { y = 52; el("text", { "class": "subtitle", x: 14, y: y }, g).textContent = n.sub; }
+    var cx = 14, cy = y + 10;
+    (n.chips || []).forEach(function (c) {
+      var w = textWidth(c, 11.5) + 12;
+      if (cx + w > n.w - 10 && cx > 14) { cx = 14; cy += 22; }
+      var chip = el("g", { "class": "chip", transform: "translate(" + cx + "," + cy + ")" }, g);
+      el("rect", { width: w, height: 18, rx: 4 }, chip);
+      el("text", { x: 6, y: 13 }, chip).textContent = c;
+      cx += w + 6;
+    });
+    return g;
+  }
+
+  function drawEdge(svg, e, a, b, ids) {
+    var geo = edgeGeometry(e, a, b);
+    var g = el("g", { "class": "dg-edge" + (e.dashed ? " dashed" : "") }, svg);
+    var p = el("path", { d: geo.d, "marker-end": "url(#" + ids.ar + ")" }, g);
+    if (e.both) p.setAttribute("marker-start", "url(#" + ids.ar + ")");
+    if (e.label) {
+      var w = textWidth(e.label, 12) + 14;
+      var lab = el("g", { "class": "elabel", transform: "translate(" + (geo.lx - w / 2) + "," + (geo.ly - 10) + ")" }, g);
+      el("rect", { width: w, height: 20, rx: 10 }, lab);
+      el("text", { x: 7, y: 14 }, lab).textContent = e.label;
+    }
+    return { g: g, path: p };
+  }
+
+  function Diagram(cfg) {
+    var self = this;
+    this.cfg = cfg;
+    this.svg = document.getElementById(cfg.svg);
+    this.panel = document.getElementById(cfg.panel);
+    this.info = cfg.info || {};
+    this.nodes = {};
+    this.tour = cfg.tour || cfg.nodes.map(function (n) { return n.id; });
+    this.selected = null;
+    var svg = this.svg;
+    svg.setAttribute("viewBox", "0 0 " + cfg.width + " " + cfg.height);
+    svg.setAttribute("role", "img");
+    svg.innerHTML = "";
+    var ids = { ar: cfg.svg + "-ar", arh: cfg.svg + "-arh" };
+    this.ids = ids;
+    var defs = el("defs", {}, svg);
+    [[ids.ar, "arrow-head"], [ids.arh, "arrow-head hl"]].forEach(function (m) {
+      var mk = el("marker", { id: m[0], viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 8, markerHeight: 8, markerUnits: "userSpaceOnUse", orient: "auto-start-reverse" }, defs);
+      el("path", { d: "M0,0 L10,5 L0,10 z", "class": m[1] }, mk);
+    });
+    (cfg.groups || []).forEach(function (gr) {
+      var g = el("g", { "class": "dg-group" }, svg);
+      el("rect", { x: gr.x, y: gr.y, width: gr.w, height: gr.h, rx: 10 }, g);
+      el("text", { x: gr.x + 12, y: gr.y + 18 }, g).textContent = gr.label;
+    });
+    cfg.nodes.forEach(function (n) {
+      n.w = n.w || 190; n.h = n.h || 100;
+      self.nodes[n.id] = n;
+    });
+    this.edges = (cfg.edges || []).map(function (e) {
+      var a = self.nodes[e.from], b = self.nodes[e.to];
+      if (!a || !b) throw new Error("连线引用了不存在的节点：" + e.from + " -> " + e.to);
+      var r = drawEdge(svg, e, a, b, ids);
+      return { from: e.from, to: e.to, g: r.g, path: r.path };
+    });
+    cfg.nodes.forEach(function (n) { n.g = drawNode(svg, n); });
+
+    svg.addEventListener("mouseover", function (ev) {
+      var t = ev.target.closest(".dg-node");
+      if (t) self.highlight(t.getAttribute("data-id"));
+    });
+    svg.addEventListener("mouseleave", function () { self.highlight(self.selected); });
+    svg.addEventListener("click", function (ev) {
+      var t = ev.target.closest(".dg-node");
+      if (t) self.select(t.getAttribute("data-id"), true);
+    });
+    svg.addEventListener("keydown", function (ev) {
+      var t = ev.target.closest(".dg-node");
+      if (t && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); self.select(t.getAttribute("data-id"), true); }
+    });
+    svg.addEventListener("focusin", function (ev) {
+      var t = ev.target.closest(".dg-node");
+      if (t) self.highlight(t.getAttribute("data-id"));
+    });
+    document.querySelectorAll('[data-reset="' + cfg.svg + '"]').forEach(function (b) {
+      b.addEventListener("click", function () { self.select(cfg.start || self.tour[0], true); });
+    });
+  }
+
+  // 上游：沿连线反向走到底；下游：沿连线正向走到底。链上的节点和连线高亮，其余变淡
+  Diagram.prototype.chain = function (id) {
+    var nodes = {}, edges = [];
+    nodes[id] = true;
+    [["from", "to"], ["to", "from"]].forEach(function (dir) {
+      var seen = {}, queue = [id];
+      seen[id] = true;
+      while (queue.length) {
+        var cur = queue.shift();
+        this.edges.forEach(function (e) {
+          if (e[dir[0]] !== cur) return;
+          if (edges.indexOf(e) < 0) edges.push(e);
+          var nxt = e[dir[1]];
+          nodes[nxt] = true;
+          if (!seen[nxt]) { seen[nxt] = true; queue.push(nxt); }
+        });
+      }
+    }, this);
+    return { nodes: nodes, edges: edges };
+  };
+
+  Diagram.prototype.highlight = function (id) {
+    var self = this;
+    var c = id && this.nodes[id] ? this.chain(id) : null;
+    Object.keys(this.nodes).forEach(function (k) {
+      self.nodes[k].g.classList.toggle("dim", !!c && !c.nodes[k]);
+    });
+    this.edges.forEach(function (e) {
+      var on = !!c && c.edges.indexOf(e) >= 0;
+      e.g.classList.toggle("hl", on);
+      e.g.classList.toggle("dim", !!c && !on);
+      e.path.setAttribute("marker-end", "url(#" + (on ? self.ids.arh : self.ids.ar) + ")");
+      if (e.path.hasAttribute("marker-start")) e.path.setAttribute("marker-start", "url(#" + (on ? self.ids.arh : self.ids.ar) + ")");
+    });
+  };
+
+  Diagram.prototype.select = function (id, updateHash) {
+    var self = this;
+    if (!this.nodes[id] && !this.info[id]) return;
+    this.selected = id;
+    Object.keys(this.nodes).forEach(function (k) { self.nodes[k].g.classList.toggle("sel", k === id); });
+    this.highlight(id);
+    this.renderPanel(id);
+    if (updateHash && currentTab()) history.replaceState(null, "", "#" + currentTab() + "/" + encodeURIComponent(id));
+  };
+
+  Diagram.prototype.step = function (delta) {
+    var i = this.tour.indexOf(this.selected);
+    var n = this.tour.length;
+    this.select(this.tour[i < 0 ? 0 : (i + delta + n) % n], true);
+  };
+
+  function titleOf(d, id) {
+    var i = d.info[id], n = d.nodes[id];
+    return (i && i.title) || (n && n.title) || id;
+  }
+
+  // 详情面板。INFO 里的字段都可省；值是页面作者写的 HTML 片段
+  Diagram.prototype.renderPanel = function (id) {
+    if (!this.panel) return;
+    var self = this;
+    var d = this.info[id] || {}, n = this.nodes[id] || {};
+    var tone = d.tone || n.tone || "muted";
+    var paths = d.paths || [];
+    var h = '<div class="kick"><i></i>' + (d.kicker || "") + "</div><h2>" + titleOf(this, id) + "</h2>";
+    if (paths.length) h += '<ul class="paths">' + paths.map(function (p) { return '<li><span class="path">' + p + "</span></li>"; }).join("") + "</ul>";
+    if (d.one) h += '<p class="one">' + d.one + "</p>";
+    if (d.io && d.io.length) h += '<h3>输入 / 输出</h3><div class="io">' + d.io.map(function (r) { return "<b>" + r[0] + "</b><div>" + r[1] + "</div>"; }).join("") + "</div>";
+    if (d.points && d.points.length) h += "<h3>要点</h3><ul>" + d.points.map(function (x) { return "<li>" + x + "</li>"; }).join("") + "</ul>";
+    if (d.verify && d.verify.length) h += "<h3>验证 / 定位</h3><ul>" + d.verify.map(function (x) { return "<li>" + x + "</li>"; }).join("") + "</ul>";
+    var i = this.tour.indexOf(id), len = this.tour.length;
+    if (len > 1) {
+      var prev = this.tour[i < 0 ? len - 1 : (i - 1 + len) % len], next = this.tour[i < 0 ? 0 : (i + 1) % len];
+      h += '<div class="step-nav"><button class="btn" type="button" data-step="-1" title="' + titleOf(this, prev) + '">← 上一个</button>' +
+        "<span>" + (i < 0 ? "-" : i + 1) + " / " + len + "　←/→ 键切换</span>" +
+        '<button class="btn" type="button" data-step="1" title="' + titleOf(this, next) + '">下一个 →</button></div>';
+    }
+    this.panel.className = "detail tone-" + tone;
+    this.panel.innerHTML = h;
+    this.panel.querySelectorAll("[data-step]").forEach(function (b) {
+      b.addEventListener("click", function () { self.step(+b.getAttribute("data-step")); });
+    });
+  };
+
+  function visible(node) { return !!(node && node.getClientRects().length); }
+
+  document.addEventListener("keydown", function (ev) {
+    var tag = (ev.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select" || ev.altKey || ev.metaKey || ev.ctrlKey) return;
+    if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+    for (var i = 0; i < diagrams.length; i++) {
+      if (visible(diagrams[i].svg)) {
+        ev.preventDefault();
+        diagrams[i].step(ev.key === "ArrowRight" ? 1 : -1);
+        return;
+      }
+    }
+  });
+
+  /* ---------- 6. 对外接口 ---------- */
+  function diagram(cfg) {
+    var d = new Diagram(cfg);
+    diagrams.push(d);
+    var target = hashNode();
+    d.select(target && (d.nodes[target] || d.info[target]) ? target : (cfg.start || d.tour[0]), false);
+    return d;
+  }
+
+  // 同一页里改 hash（地址栏，或页内 <a href="#tab/节点id">）时切 tab 并选中节点。
+  // 点击节点和 tab 用 replaceState 改地址，不会触发这里。节点优先在当前可见的图里找
+  window.addEventListener("hashchange", function () {
+    setTab(location.hash.slice(1).split("/")[0]);
+    var target = hashNode();
+    if (!target) return;
+    var has = function (d) { return !!(d.nodes[target] || d.info[target]); };
+    var hit = diagrams.filter(function (d) { return has(d) && visible(d.svg); });
+    if (!hit.length) hit = diagrams.filter(has).slice(0, 1);
+    hit.forEach(function (d) { d.select(target, false); });
+  });
+
+  renderNav();
+  initTabs();
+
+  window.Suite = { PAGES: PAGES, diagram: diagram, setTab: setTab };
+})();
+/* ==== SUITE SHARED END ==== */
+
+/* ==== PAGE DATA BEGIN ==== */
+/* 本页数据：一张总览图 + 六张泳道图（每步一张），以及本页专用的小段脚本。格式见 README.md */
+var J = "backend/src/main/java/jobapply/";
+var R = "backend/src/main/resources/";
+var FE = "frontend/src/";
+
+/* 泳道：六条横带，从上到下。节点按泳道取 y，按先后取 x */
+var LANES = ["用户 / 前端", "API", "workflow", "Agent 循环", "工具 / 浏览器", "存储"];
+var LANE_TONE = ["ochre", "slate", "forest", "ink", "slate", "muted"];
+var LANE_H = 116, W = 1200, H = 6 + LANES.length * LANE_H;
+function lanes() {
+  return LANES.map(function (l, i) { return { x: 6, y: 6 + i * LANE_H, w: W - 12, h: LANE_H - 6, label: l }; });
+}
+function N(id, lane, x, title, sub, chips, tone) {
+  return { id: id, x: x, y: 6 + lane * LANE_H + 24, w: 180, h: 82, title: title, sub: sub, chips: chips || [], tone: tone || LANE_TONE[lane] };
+}
+function midY(lane) { return 6 + lane * LANE_H + 24 + 41; }
+function topY(lane) { return 6 + lane * LANE_H + 24; }
+function go(svg, panel, nodes, edges, info, start) {
+  Suite.diagram({ svg: svg, panel: panel, width: W, height: H, groups: lanes(),
+                  nodes: nodes, edges: edges, info: info, start: start });
+}
+
+/* ---------- 总览 ---------- */
+var OV_NODES = [
+  { id: "o1", x: 30,  y: 40,  w: 280, h: 110, title: "1 找岗位", sub: "Session 对话 · session Mode", tone: "forest", chips: ["web_search", "add_lead"] },
+  { id: "o2", x: 460, y: 40,  w: 280, h: 110, title: "2 开始申请", sub: "JobThreadService.start", tone: "slate", chips: ["排队", "PREPARING"] },
+  { id: "o3", x: 890, y: 40,  w: 280, h: 110, title: "3 填表", sub: "apply Mode · 用户的 Chrome", tone: "forest", chips: ["fill_form", "ask_user"] },
+  { id: "o4", x: 890, y: 270, w: 280, h: 110, title: "4 提交前停下", sub: "finish → 填写报告定稿", tone: "forest", chips: ["AWAITING_REVIEW"] },
+  { id: "o5", x: 460, y: 270, w: 280, h: 110, title: "5 用户亲手提交", sub: "记为已投递 → 后续段", tone: "ochre", chips: ["applied", "followup"] },
+  { id: "o6", x: 30,  y: 270, w: 280, h: 110, title: "6 查状态", sub: "portal-check 只读子运行", tone: "slate", chips: ["建议", "核准"] }
+];
+var OV_EDGES = [
+  { from: "o1", to: "o2", label: "start_application" },
+  { from: "o2", to: "o3", label: "dispatch 后开跑" },
+  { from: "o3", to: "o4", label: "finish", fromShift: 40, toShift: 40 },
+  { from: "o4", to: "o3", label: "要求修改", dashed: true, fromShift: -40, toShift: -40 },
+  { from: "o4", to: "o5", label: "用户亲手提交" },
+  { from: "o5", to: "o6", label: "到期 / 手动" }
+];
+var OV_INFO = {
+  o1: { kicker: "第 1 步", paths: [J + "workflow/SessionRunner.java", J + "tools/ResearchTools.java", R + "modes/session.md"],
+        one: "用户在 Session 里说想找什么岗位；session Mode 的 Agent 搜索、读页面，必要时交给 web-research 子运行，把合适的岗位用 <code>add_lead</code> 加进候选池。",
+        io: [["结果", "<code>jobs/&lt;id&gt;/job.md</code>，<code>lead_status: new</code>"]],
+        points: ["<a href=\"#f1\">打开第 1 步泳道图</a>"] },
+  o2: { kicker: "第 2 步", paths: [J + "workflow/JobThreadService.java", J + "workflow/RunTable.java"],
+        one: "界面按钮或 Session 里的 <code>start_application</code> 都进 <code>JobThreadService.start</code>：候选转为申请、写开场白、排进队列；有空位就开跑。",
+        io: [["结果", "<code>phase: prep</code>，<code>prep_state: PREPARING</code>；运行 <code>queued</code> 或 <code>running</code>"]],
+        points: ["<a href=\"#f2\">打开第 2 步泳道图</a>"] },
+  o3: { kicker: "第 3 步", paths: [J + "harness/plugins/JobPagePlugin.java", J + "tools/BrowserFillTools.java", J + "harness/plugins/ApplicationStatePlugin.java"],
+        one: "apply Mode 在用户的 Chrome 里取快照、填字段、上传简历；每次填写自动记进申请状态和报告草稿。缺信息就 <code>ask_user</code> 停下等用户。",
+        io: [["结果", "<code>fill-report.md</code> 草稿；问用户时 <code>NEEDS_INPUT</code>"]],
+        points: ["<a href=\"#f3\">打开第 3 步泳道图</a>"] },
+  o4: { kicker: "第 4 步", paths: [J + "tools/ControlTools.java", J + "persistence/FillReportWriter.java"],
+        one: "能填的都填完、回读过，Agent 调 <code>finish</code>；系统把报告定稿、只留下填好的那页，<code>prep_state</code> 变成 <code>AWAITING_REVIEW</code>。用户要求修改就回到第 3 步。",
+        io: [["结果", "<code>fill-report.md</code> / <code>.json</code> 定稿；Session 收到一句回报"]],
+        points: ["<a href=\"#f4\">打开第 4 步泳道图</a>"] },
+  o5: { kicker: "第 5 步", paths: [J + "tools/WorkbenchTools.java", J + "api/JobController.java", J + "persistence/JobLedger.java"],
+        one: "最终提交只由用户在 Chrome 里亲手点。之后用户在工作台说「投了」（<code>mark_submitted</code>）或点「记为已投递」，台账进 <code>applied</code>；这条线程之后的对话交给 followup Mode。",
+        io: [["结果", "<code>phase: applied</code>，证据 <code>user-reported</code>，排好下次查看日期"]],
+        points: ["<a href=\"#f5\">打开第 5 步泳道图</a>"] },
+  o6: { kicker: "第 6 步", paths: [J + "workflow/StatusCheckBatch.java", R + "modes/portal-check.md"],
+        one: "看板批量或工作台单个查状态：每份起一个只读的 portal-check 子运行去官网看，结果用 <code>record_portal_check</code> 记成建议，用户核准才改阶段；要登录的进待处理列表。",
+        io: [["结果", "<code>portal_check</code>、<code>status_proposal</code>；全局 <code>statusChecks</code> 事件"]],
+        points: ["<a href=\"#f6\">打开第 6 步泳道图</a>"] }
+};
+Suite.diagram({ svg: "ov", panel: "ov-detail", width: 1200, height: 420,
+                nodes: OV_NODES, edges: OV_EDGES, info: OV_INFO, start: "o1" });
+
+/* ---------- 1 找岗位 ---------- */
+go("m1", "d1", [
+  N("f1_ui",     0, 20,  "Session 对话页", "SessionPage.tsx", ["发消息"]),
+  N("f1_api",    1, 210, "发消息接口", "SessionController.send", ["202"]),
+  N("f1_wf",     2, 400, "SessionRunner", "send → submit → work", ["RunTable"]),
+  N("f1_loop",   3, 590, "session Mode", "AgentLauncher.session", ["循环"]),
+  N("f1_tool",   4, 780, "调研工具", "ResearchTools", ["web_search", "add_lead"]),
+  N("f1_sub",    3, 990, "web-research", "SubagentExecutor.run", ["子运行"]),
+  N("f1_lead",   5, 590, "候选 Job", "JobLedger.addLead", ["job.md", "new"]),
+  N("f1_subrun", 5, 990, "子运行记录", "subruns/<id>.json", ["SubRunStore"])
+], [
+  { from: "f1_ui",   to: "f1_api",  label: "REST", fromSide: "bottom", toSide: "left" },
+  { from: "f1_api",  to: "f1_wf",   label: "send", fromSide: "bottom", toSide: "left" },
+  { from: "f1_wf",   to: "f1_loop", label: "launcher.session", fromSide: "bottom", toSide: "left" },
+  { from: "f1_loop", to: "f1_tool", label: "调工具", fromSide: "bottom", toSide: "left" },
+  { from: "f1_loop", to: "f1_sub",  label: "delegate" },
+  { from: "f1_sub",  to: "f1_tool", label: "同一套工具", fromSide: "bottom", toSide: "right", fromShift: -40 },
+  { from: "f1_tool", to: "f1_lead", label: "add_lead", fromSide: "bottom", toSide: "right" },
+  { from: "f1_sub",  to: "f1_subrun", label: "存对话", fromSide: "bottom", toSide: "top", fromShift: 40, toShift: 40 }
+], {
+  f1_ui: { kicker: "用户 / 前端",
+    paths: [FE + "pages/SessionPage.tsx", FE + "api.ts", FE + "chat/useLiveUpdates.ts"],
+    one: "用户在某个 Project 下的 Session 里打字。发出去后页面不等结果，靠 <code>/api/events?session=</code> 的推送刷新。",
+    io: [["接口", "<code>POST /api/sessions/{id}/messages</code>（<code>api.ts</code> 里的 <code>sendMessage</code>）"], ["推送", "订阅 <code>GET /api/events?session=&lt;id&gt;</code>"]],
+    points: ["运行中再发一条不会被拒，算插话，Agent 下一次调模型前看到。", "新建 Session 是 <code>POST /api/projects/{id}/sessions</code>（201）。"],
+    verify: ["页面没反应：先看浏览器网络面板里这次 POST 的状态码和 <code>error</code> 文字。"] },
+  f1_api: { kicker: "API",
+    paths: [J + "api/SessionController.java"],
+    one: "<code>SessionController.send</code> 把文字和附件编号交给 <code>SessionRunner.send</code>，马上返回 202 和当前视图。",
+    io: [["输入", "<code>{ text, attachments }</code>"], ["输出", "202 + <code>SessionView</code>"]],
+    points: ["空消息、超过 4000 字（<code>SessionRunner.MAX_TEXT</code>）返回 400。", "同组的还有 <code>/regenerate</code>（202）、<code>/stop</code>、附件上传（multipart）。"],
+    verify: ["400 / 404 / 409 都由 <span class=\"path\">" + J + "api/ApiErrors.java</span> 统一成 <code>{\"error\": ...}</code>。"] },
+  f1_wf: { kicker: "workflow",
+    paths: [J + "workflow/SessionRunner.java", J + "workflow/RunTable.java"],
+    one: "有在跑的运行就当插话（<code>Run.say</code>）；否则把这句写进对话，<code>submit</code> 记一条运行、发 <code>status: running</code>，在运行线程池里跑 <code>work</code>。",
+    io: [["状态", "<code>session.md</code> 的 status：<code>idle → running → idle</code>"], ["落盘", "<code>sessions/&lt;s&gt;/transcript.jsonl</code> 一条一条追加"], ["事件", "<code>status</code>、<code>changed</code>；结束时 <code>activity</code>（空）+ <code>status: idle</code>"]],
+    points: ["Session 运行不占申请的并发名额，也不走 <code>RunTable.dispatch</code>，只用 <code>add</code> + <code>start</code>。", "跑完关掉调研开的标签页（<code>browser.leave(sessionId, CLOSE_ALL)</code>）。", "跑的时候申请线程送来的回报先记在 <code>notes</code>，跑完再接到对话后面；跑完还有没看到的插话就接着跑一次。"],
+    verify: ["出错写进 <code>session.md</code> 的 error，并在对话里留一条说明；后端日志关键字「Session … 的运行出错」。"] },
+  f1_loop: { kicker: "Agent 循环",
+    paths: [J + "agents/AgentLauncher.java", J + "agents/BaseAgent.java", R + "modes/session.md"],
+    one: "<code>AgentLauncher.session</code> 按 <code>session</code> Mode 装配工具和插件，交给 <code>AgentLoopEngine</code>：调模型、执行工具、再调模型，直到模型只回文字。",
+    io: [["Mode", "tools：<code>research</code>、<code>delegate</code>、<code>skill-scripts</code>；subagents：<code>web-research</code>、<code>resume-match</code>"], ["事件", "循环观察者发 <code>activity</code>、<code>step</code>、<code>message</code>、<code>delta</code>"]],
+    points: ["工具调用上限按每条消息算：<code>SessionRunner</code> 传 <code>perMessage</code>（默认 40，设置页可改）；Mode 里的 <code>tool-call-limit</code> 不被读取（见问题页 <a href=\"issues.html#diff\">D16</a>）。", "调研阶段不打开填表工具，浏览器只读（<code>BrowserReadTools</code>）。"],
+    verify: ["Mode 文件可以被 <code>storage/modes/session.md</code> 覆盖；行为和预期不一样时先看是不是有覆盖文件。"] },
+  f1_tool: { kicker: "工具",
+    paths: [J + "tools/ResearchTools.java", J + "tools/WebSearch.java", J + "tools/WebFetch.java"],
+    one: "<code>web_search</code> 搜索、<code>web_fetch</code> 后端直接读页，读不到再用只读浏览器；<code>add_lead</code> 把岗位写进候选池，<code>update_lead</code> 改备注和候选状态。",
+    io: [["工具", "<code>web_search</code> <code>web_fetch</code> <code>list_jobs</code> <code>add_lead</code> <code>update_lead</code> <code>start_application</code> 等"], ["输出", "<code>add_lead</code> → <code>JobLedger.addLead</code>"]],
+    points: ["<code>add_lead</code> 的 JD 快照取自这个 Session 读过的页面（<code>SessionPages</code>，存在 <code>sessions/&lt;s&gt;/pages/</code>）。", "同一个岗位按 <code>dedupeKey</code> 去重，重复时抛 <code>DuplicateLeadException</code>，工具把已有的 Job id 告诉模型。"],
+    verify: ["网址被拒先看 <span class=\"path\">" + J + "harness/policies/WebUrlPolicy.java</span>。"] },
+  f1_sub: { kicker: "子运行",
+    paths: [J + "agents/SubagentExecutor.java", J + "tools/DelegateTools.java", R + "modes/web-research.md"],
+    one: "session Mode 用 <code>delegate</code> 把一块调研交给 web-research：上下文和标签页都单独一份（<code>sub:&lt;id&gt;</code>），只交回一段结果。",
+    io: [["工具", "<code>allow-tools</code> 限在调研和只读浏览器那几个，包括 <code>add_lead</code>（候选池实时更新）"], ["事件", "开始和结束各发一次 <code>subrun</code>"]],
+    points: ["深度上限 <code>SubagentExecutor.MAX_DEPTH = 2</code>；子运行不能问用户，停止跟着父运行。", "交回父运行的结果最多 3,000 字，完整对话在子运行记录里。"],
+    verify: ["界面里点开子运行，或读 <code>GET /api/sessions/{id}/subruns</code>。"] },
+  f1_lead: { kicker: "存储",
+    paths: [J + "persistence/JobLedger.java", J + "persistence/LedgerCore.java", J + "persistence/DerivedFiles.java"],
+    one: "<code>JobLedger.addLead</code> 新建 Job：<code>job.md</code>（含 JD 快照）+ 事件日志一条 <code>lead_created</code>，再重写这个 Project 的台账。",
+    io: [["落盘", "<code>projects/&lt;p&gt;/jobs/&lt;id&gt;/job.md</code>、<code>events.jsonl</code>、<code>tracker/</code>"], ["状态", "<code>lead_status: new</code>，还没有 phase"], ["事件", "出锁后发 <code>changed</code>，看板和候选池刷新"]],
+    points: ["Job id 是「日期-序号」（<code>IdSequence</code>）。", "台账 md / csv 由 <code>DerivedFiles</code> → <code>TrackerWriter</code> 重写。"],
+    verify: ["候选池里没出现：看工具结果是不是重复或被拒，再看 <code>job.md</code> 是否写出来。"] },
+  f1_subrun: { kicker: "存储",
+    paths: [J + "persistence/SubRunStore.java", J + "persistence/StorageLayout.java"],
+    one: "每个子运行一份 JSON：模式、深度、父运行、任务、状态、结果和完整对话，每加一条对话整份重写。",
+    io: [["落盘", "<code>projects/&lt;p&gt;/subruns/&lt;id&gt;.json</code>"]],
+    points: ["子运行的对话不进 Session 对话，Session 只看到交回的结果。"],
+    verify: ["<code>GET /api/projects/{project}/subruns/{subId}</code> 读单个。"] }
+}, "f1_ui");
+
+/* ---------- 2 开始申请 ---------- */
+go("m2", "d2", [
+  N("f2_ui",    0, 20,   "开始申请按钮", "看板 · 工作台 · Session", ["startApplication"]),
+  N("f2_api",   1, 210,  "开始申请接口", "ApplicationController", ["202"]),
+  N("f2_tool",  4, 20,   "start_application", "Session Mode 调用", ["ResearchTools"]),
+  N("f2_wf",    2, 400,  "JobThreadService", "start：校验 → 转为申请", ["PREPARING"]),
+  N("f2_rt",    2, 640,  "RunTable.dispatch", "全局 N · 每站 M", ["排队"]),
+  N("f2_store", 5, 640,  "申请线程记录", "runs/<job>.json", ["JobThreadStore"]),
+  N("f2_loop",  3, 860,  "apply Mode 开场", "AgentLauncher.apply", ["opening-*"]),
+  N("f2_res",   4, 1010, "先排简历", "read_jd · read_resume", ["choose_resume"])
+], [
+  { from: "f2_ui",   to: "f2_api",  label: "REST", fromSide: "bottom", toSide: "left" },
+  { from: "f2_api",  to: "f2_wf",   label: "start", fromSide: "bottom", toSide: "left", toShift: -18 },
+  { from: "f2_tool", to: "f2_wf",   label: "Applications.start", fromSide: "top", toSide: "left", toShift: 18 },
+  { from: "f2_wf",   to: "f2_rt" },
+  { from: "f2_wf",   to: "f2_store", label: "saveRun", fromSide: "bottom", toSide: "left" },
+  { from: "f2_rt",   to: "f2_loop", label: "workApply", fromSide: "bottom", toSide: "left" },
+  { from: "f2_loop", to: "f2_res",  label: "没选简历时", fromSide: "bottom", toSide: "left" }
+], {
+  f2_ui: { kicker: "用户 / 前端",
+    paths: [FE + "dashboard/Dashboard.tsx", FE + "pages/JobPage.tsx", FE + "pages/SessionPage.tsx", FE + "api.ts"],
+    one: "看板、Job 工作台、Session 页都有开始申请的按钮，调同一个 <code>api.startApplication(jobId, { project, session })</code>。",
+    io: [["接口", "<code>POST /api/jobs/{jobId}/application</code>"], ["推送", "工作台订阅 <code>/api/events?job=&lt;id&gt;</code>"]],
+    points: ["必须带 <code>project</code> 和 <code>session</code>：申请线程要知道回报给哪个 Session。"],
+    verify: ["400「缺少 project / session」说明前端没拿到可用的 Session。"] },
+  f2_api: { kicker: "API",
+    paths: [J + "api/ApplicationController.java"],
+    one: "<code>ApplicationController.start</code> 校验参数后调 <code>JobThreadService.start</code>，返回 202 和申请状态（<code>running</code> 或 <code>queued</code>）。",
+    io: [["输入", "<code>{ project, session }</code>"], ["输出", "202 + <code>ApplicationStatus</code>"]],
+    points: ["Job 不存在 404；不能开始（已投递、没有岗位链接、线程正在跑）409，原因写在 <code>error</code> 里。"],
+    verify: ["状态随时可读：<code>GET /api/jobs/{jobId}/application</code>。"] },
+  f2_tool: { kicker: "工具（Session 里）",
+    paths: [J + "tools/ResearchTools.java", J + "workflow/SessionRunner.java"],
+    one: "Session 的 Agent 在用户点头后调 <code>start_application</code>，经 <code>SessionRunner.applicationTools()</code> 里的 <code>Applications.start</code> 进到同一个 <code>JobThreadService.start</code>。",
+    io: [["参数", "<code>job</code>；用户说不用排简历时可带 <code>skip_ranking</code>"], ["返回", "一句回执：已开始 / 已排队 / 已经在申请了"]],
+    points: ["可重放：这个 Job 已经有申请线程时不重新开始，填了一半的不会丢。", "排上队就算开始了，回执里提醒模型不要再调。"],
+    verify: ["工具结果在 Session 页的步骤里能看到原文。"] },
+  f2_wf: { kicker: "workflow",
+    paths: [J + "workflow/JobThreadService.java", J + "domain/ApplicationStateMachine.java"],
+    one: "<code>JobThreadService.start</code>：校验 → 候选转为申请（<code>Transition.Convert</code>）→ 按简历选择选开场白 → <code>AgentRun.start</code> → <code>prep_state: PREPARING</code> → 存盘 → <code>submitApply</code> 排队。",
+    io: [["状态", "<code>lead_status: converted</code>，<code>phase: prep</code>，<code>prep_state: PREPARING</code>"], ["开场白", "<code>apply</code> Mode 的 <code>templates</code>：<code>opening-chosen</code> / <code>opening-skipped</code> / <code>opening-resume-first</code>"], ["事件", "<code>status</code>（queued 或 running）"]],
+    points: ["已选定简历：放进上传区当「文件 1」，直接去填表。", "没选、也没说跳过：<code>resumeFirst = true</code>，先在工作台里排简历。", "用户在对话里发来的简历附件只用于这次申请，复制进 <code>uploads/&lt;job&gt;/attachments/</code>，不进资料库。"],
+    verify: ["409 文字直接说明原因（「只有候选和 prep 阶段可以开始」「没有岗位链接」「申请线程正在跑」）。"] },
+  f2_rt: { kicker: "workflow",
+    paths: [J + "workflow/RunTable.java", J + "api/WorkerSettingsController.java"],
+    one: "<code>RunTable.dispatch</code> 按排队顺序放行：在跑的投递段少于 Worker 数 N，并且同一网站在跑的少于每站上限 M。放行的发 <code>status: running</code> 并在线程池里跑 <code>workApply</code>。",
+    io: [["配置", "<code>settings/workers.yaml</code>，Worker 最多 <code>MAX_WORKERS = 6</code>"], ["事件", "排队时 <code>status: queued</code>，轮到时 <code>status: running</code>"]],
+    points: ["网站按岗位链接取（<code>BrowserToolPolicy.siteOf</code>）。", "一次运行收尾（<code>retire</code>）时再 dispatch 一次，放行排队的下一个；改并发数时也会。", "后续段不占这个名额；查状态用同样的 N / M，但单独计数。"],
+    verify: ["一直 queued：看设置页的并发数，和同站是不是已经有 M 个在跑。"] },
+  f2_store: { kicker: "存储",
+    paths: [J + "persistence/JobThreadStore.java", J + "persistence/StorageLayout.java"],
+    one: "申请线程（<code>AgentRun</code>）整份存成一个 JSON：对话、申请状态、问题、上传位置、上一页快照。开跑后每轮存一次。",
+    io: [["落盘", "<code>runs/&lt;job&gt;.json</code>；台账改动在 <code>projects/&lt;p&gt;/jobs/&lt;id&gt;/job.md</code> 与 <code>events.jsonl</code>"]],
+    points: ["<code>running</code> / <code>queued</code> 只以内存的运行表为准；文件里是 running 但内存没有（应用重启过）时对外显示 <code>interrupted</code>。"],
+    verify: ["重启后工作台显示「中断」属于正常，回复一句就能接着做。"] },
+  f2_loop: { kicker: "Agent 循环",
+    paths: [J + "agents/AgentLauncher.java", R + "modes/apply.md"],
+    one: "<code>workApply</code> → <code>executeApply</code> → <code>AgentLauncher.apply</code>：按 <code>apply</code> Mode 装配工具和插件，第一条消息就是开场白。",
+    io: [["Mode", "tools：<code>browser-fill</code> <code>apply-control</code> <code>workbench-fill</code> <code>delegate</code> <code>skill-scripts</code>；subagents：<code>resume-match</code>、<code>reflect</code>"], ["插件", "<code>application-state</code> <code>job-page</code> <code>page-elision</code> <code>loop-reminder</code> <code>compaction</code>"]],
+    points: ["每次运行重新取主模型，并给浏览器留一次重连机会。", "工具调用上限按每次运行算：<code>JobThreadService</code> 传 <code>perRun</code>（默认 150）。"],
+    verify: ["没配主模型时这里就会失败，线程进 <code>failed</code>，错误写在申请状态里。"] },
+  f2_res: { kicker: "工具",
+    paths: [J + "tools/ControlTools.java", J + "tools/ResumeMatch.java", R + "modes/resume-match.md"],
+    one: "先排简历（<code>opening-resume-first</code>）：<code>read_jd</code>、<code>list_resumes</code>、<code>read_resume</code> 读全部简历，给出排名表和修改建议，<code>ask_user</code> 请用户确认，确认后 <code>choose_resume</code>。",
+    io: [["结果", "<code>job.md</code> 的 <code>resume_choice</code>；选定的简历立刻放进上传区当「文件 1」"]],
+    points: ["简历多、很长时可以 <code>delegate</code> 给 resume-match 子运行，它交回排名表。", "这一步不打开 Chrome；<code>JobPagePlugin</code> 等模型第一次用浏览器工具时再开。"],
+    verify: ["选择记在事件日志 <code>resume_chosen</code> 里。"] }
+}, "f2_ui");
+
+/* ---------- 3 填表 ---------- */
+var F3_WF_LOOP = "M620," + midY(2) + " L110," + midY(2) + " L110," + topY(3);
+go("m3", "d3", [
+  N("f3_loop",  3, 20,   "AgentLoopEngine", "apply Mode 一轮一轮", ["插件链"]),
+  N("f3_page",  3, 240,  "JobPagePlugin", "开局：对准岗位页 + 快照", ["browser_snapshot"]),
+  N("f3_fill",  4, 440,  "BrowserFillTools", "fill_form · set_date", ["SubmitGuard", "{KEY}"], "risk"),
+  N("f3_mcp",   4, 660,  "OwnerBrowser", "MCP → 用户的 Chrome", ["readBack"]),
+  N("f3_state", 3, 660,  "申请状态插件", "ApplicationStatePlugin", ["update_state"]),
+  N("f3_draft", 5, 880,  "报告草稿", "fill-report.md / .json", ["run-log.jsonl"]),
+  N("f3_ask",   3, 1000, "ask_user", "Ending.AskUser", ["NEEDS_INPUT"]),
+  N("f3_ui",    0, 1000, "工作台回复", "JobPage · ReplyForm", ["回答 · 选文件"]),
+  N("f3_api",   1, 820,  "回复接口", "ApplicationController", ["202"]),
+  N("f3_wf",    2, 620,  "JobThreadService", "reply → applyReply", ["插话"])
+], [
+  { from: "f3_loop",  to: "f3_page" },
+  { from: "f3_page",  to: "f3_fill",  label: "模型调工具", fromSide: "bottom", toSide: "left" },
+  { from: "f3_fill",  to: "f3_mcp" },
+  { from: "f3_fill",  to: "f3_state", label: "FillEvent", fromSide: "top", toSide: "left" },
+  { from: "f3_state", to: "f3_draft", label: "writeDraft", fromSide: "right", toSide: "top", fromShift: 18 },
+  { from: "f3_state", to: "f3_ask",   label: "缺信息", fromShift: -18, toShift: -18 },
+  { from: "f3_ask",   to: "f3_ui",    label: "等用户", dashed: true, fromSide: "top", toSide: "bottom" },
+  { from: "f3_ui",    to: "f3_api",   label: "REST", fromSide: "left", toSide: "top" },
+  { from: "f3_api",   to: "f3_wf",    label: "reply", fromSide: "left", toSide: "top" },
+  { from: "f3_wf",    to: "f3_loop",  label: "再跑一次", dashed: true, d: F3_WF_LOOP, lx: 365, ly: midY(2) }
+], {
+  f3_loop: { kicker: "Agent 循环",
+    paths: [J + "harness/runtime/AgentLoopEngine.java", J + "harness/plugins/PluginChain.java", J + "workflow/JobThreadService.java"],
+    one: "调模型 → 执行工具 → 插件处理结果 → 再调模型。每轮结束 <code>JobThreadService.executeApply</code> 的回调存一次 <code>runs/&lt;job&gt;.json</code> 并发 <code>changed</code>。",
+    io: [["事件", "<code>activity</code>（thinking / tool）、<code>step</code>、<code>message</code>、<code>delta</code>、每轮 <code>changed</code>"]],
+    points: ["运行中用户插的话由循环在下一次调模型前取走（<code>RunTable.Run.take</code>）。", "到工具调用上限时给模型一次宽限，让它说清做到哪了。"],
+    verify: ["工作台的步骤列表就是 <code>step</code> 事件；卡在某一步时看那一步的工具结果原文。"] },
+  f3_page: { kicker: "插件",
+    paths: [J + "harness/plugins/JobPagePlugin.java"],
+    one: "循环开始时先确认标签页是这个岗位的（不是就打开岗位链接），取一次快照放进对话，模型从这页开始。",
+    io: [["触发", "<code>LoopEvent.Started</code>"], ["输出", "最新页面快照"]],
+    points: ["还在排简历时（<code>deferred</code>）先不开 Chrome。", "浏览器断开：直接停下等用户（<code>Ending.Disconnected</code>）；没回应：告诉模型由它再开。"],
+    verify: ["开局就停：看 <code>browser</code> 事件和页面顶部的连接状态，点「重新连接」（<code>POST /api/browser/reconnect</code>）。"] },
+  f3_fill: { kicker: "工具 · 硬守卫",
+    paths: [J + "tools/BrowserFillTools.java", J + "harness/policies/SubmitGuard.java", J + "harness/policies/BrowserToolPolicy.java"],
+    one: "申请 Mode 的浏览器写操作都从这里过：<code>browser_fill_form</code>、<code>browser_select_option</code>、<code>browser_set_date</code>、<code>browser_file_upload</code>、<code>browser_click</code> 等。",
+    io: [["守卫", "点击前 <code>SubmitGuard.click</code> 拦硬提交词按钮；文本框回车、<code>submit: true</code> 由 <code>BrowserToolPolicy</code> 拒绝"], ["占位符", "<code>{KEY}</code> 只在 <code>send</code> 发给浏览器那一刻换成真实值（<code>withRealValues</code>）"], ["输出", "<code>ToolOutcome</code> 带 <code>FillEvent</code>（Filled / NotFilled / Skipped / HandedOff / Refused）"]],
+    points: ["键入前先 <code>cannotFill</code> 预检，跳过只读框和自定义下拉。", "被拦下的点击记成 <code>FillEvent.Refused</code>，报告里有一行。"],
+    verify: ["「被拒绝」开头的工具结果就是守卫拦的，原因在后半句。"] },
+  f3_mcp: { kicker: "浏览器",
+    paths: [J + "tools/OwnerBrowser.java", J + "tools/BrowserSession.java", J + "tools/PlaywrightMcpClient.java"],
+    one: "按使用者（这里是 Job id）隔离标签页，<code>OwnerBrowser.act</code> 经 Playwright MCP 操作用户的 Chrome，返回快照时把真实值遮回占位符。",
+    io: [["读回", "选下拉、设日期跑页面脚本，结果里的 <code>verified</code> 记进 <code>OwnerBrowser</code> 的 <code>readBack</code> 字段"], ["取走", "<code>BrowserFillTools</code> 调 <code>BrowserSession.takeReadBack</code>，放进 <code>FillEvent.Filled</code>"]],
+    points: ["只操作自己开的、点出来的或用户转交的标签页；从不关用户自己的页。", "超时后跑一次只读诊断脚本，把页面现状告诉模型。"],
+    verify: ["连接问题看 <span class=\"path\">" + J + "tools/BrowserState.java</span> 的状态和 <code>browser</code> 事件。"] },
+  f3_state: { kicker: "插件",
+    paths: [J + "harness/plugins/ApplicationStatePlugin.java", J + "tools/ControlTools.java", J + "tools/Workbench.java"],
+    one: "<code>toolAfter</code> 收工具结果里的 <code>FillEvent</code>，自动把字段、上传、守卫记录写进申请状态；模型也可以用 <code>update_state</code> 主动写当前步骤、计划和字段清单。",
+    io: [["输出", "<code>Workbench.writeDraft</code> → 报告草稿"], ["收尾", "循环结束时把 <code>Ending</code> 翻成线程状态：<code>AskUser</code> → waiting_user，<code>Finish</code> → ready"]],
+    points: ["选下拉 / 设日期的「已核对」只看 <code>readBack</code>，不从说明文字反推。", "C 级字段转交用户时记成「用户亲填」，报告里不出现值。"],
+    verify: ["工作台侧栏「进度」读的就是这里写的申请状态。"] },
+  f3_draft: { kicker: "存储",
+    paths: [J + "persistence/FillReportWriter.java", J + "persistence/RunLog.java"],
+    one: "填写过程中报告是草稿，每次整份重写：先写结构化的 <code>fill-report.json</code>，再渲染 <code>fill-report.md</code>。运行日志只追加。",
+    io: [["落盘", "<code>projects/&lt;p&gt;/jobs/&lt;id&gt;/fill-report.json</code>、<code>fill-report.md</code>、<code>run-log.jsonl</code>"]],
+    points: ["恢复填写时从 <code>fill-report.json</code> 读回（<code>FillReportWriter.load</code>）。", "<code>run-log.jsonl</code> 之后给 reflect 复盘用。"],
+    verify: ["只有 md 没有 json 时 <code>load</code> 直接报错，不猜。"] },
+  f3_ask: { kicker: "工具",
+    paths: [J + "tools/ControlTools.java", J + "tools/Ending.java", J + "workflow/JobThreadService.java"],
+    one: "模型把本页及已知的未知必填项合成一张清单调 <code>ask_user</code>（可带问题和上传位置），循环结束；<code>settle</code> 把 <code>prep_state</code> 改成 <code>NEEDS_INPUT</code>。",
+    io: [["状态", "<code>AgentRun</code> <code>waiting_user</code>；<code>prep_state: NEEDS_INPUT</code>"], ["浏览器", "<code>browser.leave(job, KEEP_ALL)</code>：页都留着"], ["事件", "<code>status</code>；Session 里收到一句回报"]],
+    points: ["登录、验证码、C 级字段这类要用户在 Chrome 里亲手做的，也走 <code>ask_user</code>。"],
+    verify: ["用户按停止停下的不回报 Session。"] },
+  f3_ui: { kicker: "用户 / 前端",
+    paths: [FE + "pages/JobPage.tsx", FE + "pages/job/ReplyForm.tsx"],
+    one: "工作台显示问题清单和上传位置；用户回答、选文件、或者只说「好了，继续」。",
+    io: [["接口", "<code>POST /api/jobs/{jobId}/application/reply</code>，body：<code>session</code> <code>text</code> <code>answers</code> <code>files</code> <code>attachments</code>"]],
+    points: ["用户自己开的标签页可以转交给这个申请：<code>POST /api/jobs/{jobId}/application/tab</code>。"],
+    verify: ["400 时 <code>error</code> 会写是哪个问题、哪个文件不对。"] },
+  f3_api: { kicker: "API",
+    paths: [J + "api/ApplicationController.java"],
+    one: "<code>ApplicationController.reply</code> 先确认有申请线程（没有 404），再交给 <code>JobThreadService.reply</code>，返回 202。",
+    io: [["输出", "202 + <code>ApplicationStatus</code>"]],
+    points: ["投递段还是后续段只看 <code>job.md</code> 的 phase，同一个接口两段都能用。"],
+    verify: ["C 级问题的回答在这里被拒（400），只能用户在浏览器里亲自填。"] },
+  f3_wf: { kicker: "workflow",
+    paths: [J + "workflow/JobThreadService.java", J + "persistence/JobAnswers.java"],
+    one: "线程在跑就当插话；不在跑且还在投递段就 <code>applyReply</code>：校验回答和文件、把答案存成「本次答案」、改申请状态、再 <code>submitApply</code> 排队跑一次。",
+    io: [["状态", "<code>prep_state</code> 回到 <code>PREPARING</code>"], ["落盘", "<code>runs/&lt;job&gt;.json</code>；答案经 <code>JobAnswers</code> 存进这个 Job"]],
+    points: ["校验都在写盘前做完：任何一项不对就整条拒绝，不写半截。", "提交前用户要求修改也走这里，<code>AWAITING_REVIEW</code> 回到 <code>PREPARING</code>。"],
+    verify: ["回复后没动：看是不是又在排队（并发满了）。"] }
+}, "f3_loop");
+
+/* ---------- 4 提交前停下 ---------- */
+go("m4", "d4", [
+  N("f4_reflect", 3, 20,   "reflect 子运行", "有摩擦时 delegate", ["可选"]),
+  N("f4_finish",  3, 240,  "finish", "ControlTools.finish", ["Ending.Finish"]),
+  N("f4_plug",    3, 460,  "收尾翻译", "ApplicationStatePlugin", ["ready"]),
+  N("f4_wf",      2, 640,  "收尾 settle", "JobThreadService", ["AWAITING_REVIEW"]),
+  N("f4_report",  5, 640,  "报告定稿", "FillReportWriter", ["writeFinal"]),
+  N("f4_tab",     4, 1010, "留下填好的页", "browser.leave", ["KEEP_CURRENT"]),
+  N("f4_rlog",    5, 20,   "经验落盘", "站点 · 公司 · 教训", ["remember"]),
+  N("f4_ui",      0, 880,  "工作台审阅", "Report · Progress", ["看报告和页面"]),
+  N("f4_api",     1, 880,  "报告接口", "ApplicationController", ["Markdown"])
+], [
+  { from: "f4_reflect", to: "f4_finish" },
+  { from: "f4_reflect", to: "f4_rlog",   label: "读记录 · 写经验", fromSide: "bottom", toSide: "top" },
+  { from: "f4_finish",  to: "f4_plug" },
+  { from: "f4_plug",    to: "f4_wf",     label: "ready", fromSide: "top", toSide: "left" },
+  { from: "f4_wf",      to: "f4_report", label: "writeFinal", fromSide: "bottom", toSide: "top", fromShift: -40, toShift: -40 },
+  { from: "f4_wf",      to: "f4_tab",    label: "KEEP_CURRENT", fromSide: "bottom", toSide: "left", fromShift: 40 },
+  { from: "f4_wf",      to: "f4_ui",     label: "SSE status", dashed: true, fromSide: "top", toSide: "left" },
+  { from: "f4_ui",      to: "f4_api",    label: "GET report" },
+  { from: "f4_api",     to: "f4_report", label: "读 md", fromSide: "bottom", toSide: "right" }
+], {
+  f4_reflect: { kicker: "子运行",
+    paths: [R + "modes/apply.md", R + "modes/reflect.md", J + "tools/ReflectTools.java"],
+    one: "这次运行有过摩擦（同一个控件反复失败、绕了弯、被拦下后换了做法、发现站点新规律）时，apply Mode 在 <code>finish</code> 或停在提交前的 <code>ask_user</code> 之前用 <code>delegate</code> 交给 reflect。",
+    io: [["规则在哪", "<code>apply.md</code> 正文的「复盘（reflect）」一条，由提示词驱动，代码不强制"], ["工具", "<code>reflect</code> 工具集：<code>read_apply_record</code> 读这次的记录（输出前脱敏），<code>remember</code> 写经验"]],
+    points: ["顺利的运行不用交。", "reflect 是 <code>needs-job: true</code> 的子运行，记录在 <code>subruns/&lt;id&gt;.json</code>，开始和结束各发一次 <code>subrun</code> 事件。"],
+    verify: ["<code>GET /api/jobs/{id}/subruns</code> 看这次有没有起 reflect、改了什么。"] },
+  f4_finish: { kicker: "工具",
+    paths: [J + "tools/ControlTools.java", J + "tools/Ending.java"],
+    one: "能填的都填好、保存并回读过、停在最终提交前时，模型调 <code>finish</code>：工具把申请状态里还没好的字段补进「未解决」、刷新一次草稿、记一条运行日志，再以 <code>Ending.Finish</code> 结束循环。",
+    io: [["参数", "<code>summary</code>、<code>unresolved</code>；模型看快照判断页面已经像投递成功时带 <code>page_shows_submitted</code>（没给时按关键词判断）"]],
+    points: ["调之前先看最新快照，确认没有没关的弹窗或校验错误。", "页面像已经投递了时，回报 Session 的话是「请确认」，不是「请提交」。"],
+    verify: ["工作台步骤里最后一步是 <code>finish</code>，结果里有总结原文。"] },
+  f4_plug: { kicker: "插件",
+    paths: [J + "harness/plugins/ApplicationStatePlugin.java", J + "harness/plugins/EndingPlugin.java", J + "domain/AgentRun.java"],
+    one: "循环结束时 <code>ApplicationStatePlugin</code> 把 <code>Ending.Finish</code> 翻成 <code>AgentRun.ready(...)</code>，线程状态变成 <code>ready</code>。",
+    io: [["输出", "<code>AgentRun</code> status = <code>ready</code>"]],
+    points: ["收尾样式由 <code>EndingPlugin</code> 统一：有 <code>application-state</code> 插件的 Mode 用 <code>STATE</code> 样式。"],
+    verify: ["状态没变成 ready：先看循环是不是因为上限或出错结束的。"] },
+  f4_wf: { kicker: "workflow",
+    paths: [J + "workflow/JobThreadService.java"],
+    one: "<code>workApply</code> 拿到结果后 <code>settle</code>：<code>ready</code> → 报告定稿、<code>prep_state: AWAITING_REVIEW</code>、清空上传区；然后收拾浏览器、存盘、<code>retire</code> 放行下一个，最后回报 Session。",
+    io: [["状态", "<code>prep_state: AWAITING_REVIEW</code>（actor agent）"], ["事件", "<code>activity</code>（空）+ <code>status: ready</code>；台账写入后 <code>changed</code>"], ["回报", "<code>reportToSession</code>：发起它的 Session 对话里多一条结果和要用户做的事"]],
+    points: ["<code>waiting_user</code> → <code>NEEDS_INPUT</code>，<code>failed</code> → <code>FAILED</code>，同一个 <code>settle</code>。", "用户在 finish 前已经自己定了状态（已提交、不投了）的不改回去。"],
+    verify: ["后端日志关键字「结束时更新台账出错」「的申请线程出错」。"] },
+  f4_report: { kicker: "存储",
+    paths: [J + "persistence/FillReportWriter.java"],
+    one: "定稿和草稿是同一份文件，头部不再标「草稿」：每个字段的值、来源层、置信度；C 级只标「用户已填」或占位符状态；附件清单和没解决的问题。",
+    io: [["落盘", "<code>projects/&lt;p&gt;/jobs/&lt;id&gt;/fill-report.json</code> 与 <code>fill-report.md</code>"]],
+    points: ["没有草稿时也会写一份空的定稿，保证审阅时有报告可看。"],
+    verify: ["<code>GET /api/jobs/{jobId}/application/report</code> 返回 404 说明还没有报告。"] },
+  f4_tab: { kicker: "浏览器",
+    paths: [J + "tools/BrowserSession.java"],
+    one: "停在提交前时 <code>browser.leave(job, KEEP_CURRENT)</code>：只留下正在用的那页（填好的表），自己开的其他页关掉，用户直接在这页上审阅、提交。",
+    io: [["对比", "等用户、出错时是 <code>KEEP_ALL</code>：页都留着"]],
+    points: ["MCP 会话和焦点模拟都关掉，下一次运行再开。"],
+    verify: ["填好的页不见了：看是不是用户或别的运行关了它；申请线程从不关用户的页。"] },
+  f4_rlog: { kicker: "存储",
+    paths: [J + "tools/ReflectTools.java", J + "memory/MemoryWriter.java", J + "persistence/RunLog.java"],
+    one: "reflect 用 <code>read_apply_record</code> 读脱敏后的 <code>run-log.jsonl</code>、填写报告和申请状态里的决定，有摩擦时用 <code>remember</code>（<code>MemoryWriter</code>）写进站点、公司、通用教训或 skill，交回改了什么。",
+    io: [["读", "<code>projects/&lt;p&gt;/jobs/&lt;id&gt;/run-log.jsonl</code>、<code>fill-report.md</code>"]],
+    points: ["写到哪个文件由 reflect 按经验类型决定，边界见 <code>dev-limit.md</code>。"],
+    verify: ["改动明细在 reflect 子运行的对话里。"] },
+  f4_ui: { kicker: "用户 / 前端",
+    paths: [FE + "pages/job/Report.tsx", FE + "pages/job/Progress.tsx", FE + "chat/useLiveUpdates.ts"],
+    one: "收到 <code>status: ready</code> 和 <code>changed</code> 后工作台重读，显示填写报告和进度；用户对照 Chrome 里那页逐项审阅。",
+    io: [["推送", "<code>/api/events?job=&lt;id&gt;</code>"], ["接口", "<code>GET /api/jobs/{jobId}/application/report</code>"]],
+    points: ["要修改就在工作台回复（回到第 3 步）；没问题就去 Chrome 里自己点提交（第 5 步）。"],
+    verify: ["报告不刷新：看 SSE 连接是否断开重连过（<code>reset</code> 后会整页重读）。"] },
+  f4_api: { kicker: "API",
+    paths: [J + "api/ApplicationController.java"],
+    one: "<code>ApplicationController.report</code> 返回 <code>fill-report.md</code> 的 Markdown 原文（草稿或定稿）。",
+    io: [["输出", "<code>text/markdown</code>；没有申请线程或还没有报告时 404"]],
+    verify: ["和磁盘上的 <code>fill-report.md</code> 对照即可。"] }
+}, "f4_reflect");
+
+/* ---------- 5 用户亲手提交与后续 ---------- */
+go("m5", "d5", [
+  N("f5_user",   0, 20,  "在 Chrome 点提交", "程序从不替用户点", ["用户亲手"]),
+  N("f5_btn",    0, 240, "记为已投递", "status.tsx 按钮", ["markSubmitted"]),
+  N("f5_api",    1, 460, "已提交接口", "JobController", ["stop · closeTabs"]),
+  N("f5_loop",   3, 240, "apply Mode", "收到「投了」的回复", ["工作台对话"]),
+  N("f5_tool",   4, 460, "mark_submitted", "WorkbenchTools", ["工具"]),
+  N("f5_ledger", 5, 680, "markSubmitted", "JobLedger", ["applied", "events"]),
+  N("f5_ui2",    0, 900, "工作台后续段", "Followup.tsx", ["发消息"]),
+  N("f5_api2",   1, 900, "后续段接口", "FollowupController", ["202"]),
+  N("f5_wf",     2, 900, "JobThreadService", "reply → submitFollowup", ["followupOpen"]),
+  N("f5_fu",     3, 900, "followup Mode", "AgentLauncher.followup", ["不占名额"]),
+  N("f5_fstore", 5, 900, "后续段记录", "jobs/<id>/followup/", ["transcript.jsonl"])
+], [
+  { from: "f5_user", to: "f5_btn" },
+  { from: "f5_user", to: "f5_loop",   label: "在工作台说投了", fromSide: "bottom", toSide: "left" },
+  { from: "f5_btn",  to: "f5_api",    label: "REST", fromSide: "bottom", toSide: "left" },
+  { from: "f5_loop", to: "f5_tool",   label: "调工具", fromSide: "bottom", toSide: "left" },
+  { from: "f5_tool", to: "f5_ledger", label: "markSubmitted", fromSide: "bottom", toSide: "left" },
+  { from: "f5_api",  to: "f5_ledger", label: "markSubmitted", fromSide: "right", toSide: "top" },
+  { from: "f5_ui2",  to: "f5_api2",   label: "REST" },
+  { from: "f5_api2", to: "f5_wf",     label: "reply" },
+  { from: "f5_wf",   to: "f5_fu",     label: "phase 已投递" },
+  { from: "f5_fu",   to: "f5_fstore", label: "逐条追加" }
+], {
+  f5_user: { kicker: "用户",
+    paths: [J + "harness/policies/SubmitGuard.java", J + "harness/policies/SubmitWords.java"],
+    one: "最终提交永远由用户本人在自己的 Chrome 里点（<code>dev-limit.md</code> 的底线）。程序拦截硬提交词按钮、文本框回车、<code>submit: true</code> 和空格提交。",
+    points: ["出现安全验证也由用户完成。", "提交后有两种方式告诉系统：在工作台对 Agent 说，或点界面上的按钮。"],
+    verify: ["不想投了走「更多 → 不投了」：<code>POST /api/jobs/{id}/outcome</code>；还没提交走 <code>POST /api/jobs/{id}/not-submitted</code>（暂停）。"] },
+  f5_btn: { kicker: "前端",
+    paths: [FE + "status.tsx", FE + "api.ts"],
+    one: "Job 状态卡上的「记为已投递」按钮调 <code>api.markSubmitted(jobId)</code>。",
+    io: [["接口", "<code>POST /api/jobs/{id}/submitted</code>，body 可带 <code>note</code>"]],
+    verify: ["按钮点了没反应：看返回的 <code>error</code>。"] },
+  f5_api: { kicker: "API",
+    paths: [J + "api/JobController.java"],
+    one: "<code>JobController.submitted</code>：先请还在跑的申请线程停下（<code>threads.stop</code>），再 <code>JobLedger.markSubmitted</code>，最后关掉这个申请的标签页（<code>closeTabs</code>）。",
+    io: [["输出", "200 + <code>JobView</code>"]],
+    points: ["准备中的任何状态都接受（用户说的事实优先）；已经投递过的原样返回。"],
+    verify: ["和工具路径写的是同一个方法，结果一样。"] },
+  f5_loop: { kicker: "Agent 循环",
+    paths: [R + "modes/apply.md", J + "workflow/JobThreadService.java"],
+    one: "用户在工作台回复「我已经提交了」（走 <code>POST /api/jobs/{jobId}/application/reply</code>），apply Mode 的模型调 <code>mark_submitted</code>。",
+    points: ["这次运行不因为这个工具结束：模型回一句话就停下。", "运行结束时发现已经投递（<code>appliedNow</code>），把留着的页也释放掉（<code>browser.release</code>）。"],
+    verify: ["模型没调工具：用界面按钮也行，效果相同。"] },
+  f5_tool: { kicker: "工具",
+    paths: [J + "tools/WorkbenchTools.java", J + "tools/FollowupTools.java"],
+    one: "<code>mark_submitted</code>（名字常量在 <code>FollowupTools.SUBMITTED</code>，实现在 <code>WorkbenchTools.markSubmitted</code>）调 <code>JobLedger.markSubmitted</code>，用户的话就是证据。",
+    io: [["参数", "<code>note</code>（用户原话，可空）"], ["返回", "记为已投递、下次提醒查看的日期；已经记过时说明没有再记"]],
+    points: ["只在投递段（<code>workbench-fill</code> 工具集）提供。"],
+    verify: ["工具失败会返回「失败：…」，常见是状态不允许转移（<code>IllegalTransitionException</code>）。"] },
+  f5_ledger: { kicker: "存储",
+    paths: [J + "persistence/JobLedger.java", J + "domain/ApplicationStateMachine.java", J + "persistence/CheckCycles.java"],
+    one: "<code>JobLedger.markSubmitted</code>：还是候选的先 <code>Convert</code>，再 <code>MarkApplied</code>（证据 <code>user-reported</code>），记 <code>applied_at</code>、排下次查看日期，写事件，重写台账。",
+    io: [["状态", "<code>phase: applied</code>"], ["落盘", "<code>job.md</code>、<code>events.jsonl</code>（<code>phase_changed</code>，必要时先有 <code>converted</code>）、<code>tracker/</code>"], ["事件", "<code>changed</code>"]],
+    points: ["可重放：已经是 applied 及以后的原样返回，不写文件、不记事件，<code>applied_at</code> 不变。", "下次查看日期按全局或 Project 的天数（默认 4 天，<code>DEFAULT_CHECK_DAYS</code>）。"],
+    verify: ["Job 详情（<code>GET /api/jobs/{id}</code>）里的事件列表能看到这次转移。"] },
+  f5_ui2: { kicker: "用户 / 前端",
+    paths: [FE + "pages/job/Followup.tsx", FE + "api.ts"],
+    one: "投递以后工作台出现后续段：聊笔试、面试、记轮次、写复盘。",
+    io: [["接口", "<code>POST /api/jobs/{id}/followup/messages</code>"], ["推送", "同一条 <code>/api/events?job=&lt;id&gt;</code>"]],
+    verify: ["后续段的状态和错误：<code>GET /api/jobs/{id}/followup</code>。"] },
+  f5_api2: { kicker: "API",
+    paths: [J + "api/FollowupController.java"],
+    one: "<code>FollowupController.send</code> 和投递段的回复是同一个 <code>JobThreadService.reply</code>，交给哪一段只看 <code>job.md</code> 的 phase。",
+    io: [["输出", "202 + <code>FollowupView</code>"]],
+    points: ["投递段的问题、上传位置在后续段不再用，带了会 409；附件照常发。"] },
+  f5_wf: { kicker: "workflow",
+    paths: [J + "workflow/JobThreadService.java", J + "domain/JobStatus.java"],
+    one: "<code>reply</code>：不在投递段（<code>JobStatus#applySegment</code> 为假）且 <code>followupOpen</code> 时，把这句追加进后续段对话，<code>submitFollowup</code> 马上开跑。",
+    io: [["状态", "<code>followup.md</code>：<code>running → idle</code>"], ["事件", "<code>status</code>，跑完 <code>followupFinished</code>"]],
+    points: ["后续段不占投递段的 Worker 名额。", "准备中就结束的（不投了、投递失败、岗位下线）没有后续段，回复返回 409。", "设计文档里的 <code>SegmentBoundary</code> 在代码里不存在，段的切换就是这里按 phase 分支。"],
+    verify: ["后续段出错写进 <code>followup.md</code> 的 error，工作台显示。"] },
+  f5_fu: { kicker: "Agent 循环",
+    paths: [J + "agents/AgentLauncher.java", R + "modes/followup.md"],
+    one: "<code>AgentLauncher.followup</code> 按 <code>followup</code> Mode 跑：记状态、记轮次、写复盘；可以交给 portal-check（查状态）和 interview-prep（面试准备）子运行。",
+    io: [["Mode", "tools：<code>followup</code> <code>workbench-followup</code> <code>delegate</code> <code>skill-scripts</code>；plugins：<code>followup-context</code> <code>page-elision</code>"]],
+    points: ["<code>record_status</code>、<code>record_round</code>、<code>save_review</code>、<code>record_outcome</code> 都在这一段。"],
+    verify: ["子运行记录在 <code>GET /api/jobs/{id}/subruns</code>。"] },
+  f5_fstore: { kicker: "存储",
+    paths: [J + "persistence/JobThreadStore.java", J + "persistence/StorageLayout.java"],
+    one: "后续段的对话和状态跟投递段分开存，挂在这个 Job 目录下。",
+    io: [["目录", "<code>projects/&lt;p&gt;/jobs/&lt;id&gt;/followup/</code>"], ["文件", "<code>transcript.jsonl</code>（对话）、<code>followup.md</code>（状态与错误）、<code>attachments/</code>；轮次复盘在 Job 目录的 <code>rounds/</code>"]],
+    verify: ["两段的附件互相读得到。"] }
+}, "f5_user");
+
+/* ---------- 6 查状态 ---------- */
+go("m6", "d6", [
+  N("f6_ui",    0, 20,   "看板查状态条", "CheckBar.tsx", ["批量"]),
+  N("f6_api",   1, 210,  "查状态接口", "StatusCheckController", ["checkMany"]),
+  N("f6_wf",    2, 400,  "StatusCheckBatch", "排队 → dispatchChecks", ["N / M"]),
+  N("f6_sub",   3, 600,  "portal-check", "JobThreadService", ["portalCheck", "只读"]),
+  N("f6_tool",  4, 800,  "记官网结果", "record_portal_check", ["FollowupTools"]),
+  N("f6_store", 5, 1000, "官网结果与建议", "PortalLedger", ["job.md", "subruns"]),
+  N("f6_ev",    2, 800,  "statusChecks 事件", "RuntimeEvents", ["全局流"]),
+  N("f6_attn",  0, 580,  "要处理的门户", "attention 列表", ["needs_login"], "risk"),
+  N("f6_show",  1, 580,  "切到门户页", "StatusCheckBatch.show", ["showForUser"]),
+  N("f6_appr",  0, 1000, "核准列表", "Approvals.tsx", ["approve · reject"]),
+  N("f6_api2",  1, 1000, "建议核准接口", "status-proposals", ["JobLedger"])
+], [
+  { from: "f6_ui",   to: "f6_api",   label: "REST", fromSide: "bottom", toSide: "left" },
+  { from: "f6_api",  to: "f6_wf",    label: "checkMany", fromSide: "bottom", toSide: "left" },
+  { from: "f6_wf",   to: "f6_sub",   label: "每份一个", fromSide: "bottom", toSide: "left" },
+  { from: "f6_sub",  to: "f6_tool",  label: "调工具", fromSide: "bottom", toSide: "left" },
+  { from: "f6_tool", to: "f6_store", label: "recordPortalCheck", fromSide: "bottom", toSide: "left" },
+  { from: "f6_wf",   to: "f6_ev",    label: "publish" },
+  { from: "f6_ev",   to: "f6_attn",  label: "SSE", dashed: true, fromSide: "top", toSide: "right", fromShift: -50 },
+  { from: "f6_ev",   to: "f6_appr",  label: "SSE", dashed: true, fromSide: "top", toSide: "left", fromShift: 40 },
+  { from: "f6_attn", to: "f6_show",  label: "点入口" },
+  { from: "f6_appr", to: "f6_api2",  label: "REST" },
+  { from: "f6_api2", to: "f6_store", label: "核准才改阶段" }
+], {
+  f6_ui: { kicker: "用户 / 前端",
+    paths: [FE + "dashboard/CheckBar.tsx", FE + "pages/job/Followup.tsx", FE + "api.ts"],
+    one: "看板的查状态条只查当前筛出来的那些（<code>startStatusChecks</code>）；工作台后续段可以单查一份（<code>checkStatus</code>）。",
+    io: [["接口", "批量 <code>POST /api/status-checks</code>；单个 <code>POST /api/jobs/{id}/followup/check</code>（202）"], ["推送", "全局 <code>/api/events</code> 的 <code>statusChecks</code>，查状态条只跟着它更新，不轮询"]],
+    verify: ["跳过的和原因在返回的 <code>skipped</code> 里。"] },
+  f6_api: { kicker: "API",
+    paths: [J + "api/StatusCheckController.java", J + "api/FollowupController.java"],
+    one: "<code>StatusCheckController.start</code> → <code>StatusCheckBatch.checkMany</code>，返回当前完整进度；<code>FollowupController.check</code> → <code>StatusCheckBatch.check</code>。",
+    io: [["输出", "<code>StatusChecks</code>：queued / running / done / total / found / 跳过 / 已开页 / attention"]],
+    points: ["停下：<code>POST /api/status-checks/stop</code>，不带 body 停整批，带 <code>jobIds</code> 只停这些。", "单个查状态时没投递、已结束返回 409；没配主模型、找不到 Session 也是 409（<code>checkReady</code>）。"],
+    verify: ["<code>GET /api/status-checks</code> 随时读进度。"] },
+  f6_wf: { kicker: "workflow",
+    paths: [J + "workflow/StatusCheckBatch.java", J + "workflow/RunTable.java"],
+    one: "<code>checkMany</code> 把能查的排进队（不存在、没投递、已结束、已在查的跳过并写原因），<code>dispatchChecks</code> 用 <code>RunTable.dispatch</code> 放行：同时不超过 N，同一网站不超过 M（和投递段同一组数值，单独计数）。",
+    io: [["事件", "<code>publish</code> → <code>statusChecks</code>：started / checked / stopped / opened / finished"]],
+    points: ["每查完一份读回 <code>job.md</code> 的 <code>portal_check</code>：found 从待处理列表去掉；needs_login / not_found 放进待处理列表。", "整批结束后把要登录的门户按网址在用户的 Chrome 里打开（<code>BrowserSession.openForUser</code>），发 <code>opened</code>。", "锁顺序：先 <code>StatusCheckBatch</code> 再 <code>JobThreadService</code>。"],
+    verify: ["查状态出错（子运行开始前）写进 <code>followup.md</code> 的 error，并进待处理列表（<code>failed</code>）。"] },
+  f6_sub: { kicker: "子运行",
+    paths: [J + "workflow/JobThreadService.java", J + "agents/AgentLauncher.java", R + "modes/portal-check.md"],
+    one: "<code>JobThreadService.portalCheck</code> 取 <code>portal-check</code> Mode 的 <code>templates.task</code> 做任务，经 <code>AgentLauncher.subagent</code> 起子运行；在调用线程上跑完才返回。",
+    io: [["Mode", "tools：<code>portal-check</code> <code>followup</code>；<code>needs-job: true</code>"], ["标签页", "自己的 <code>sub:&lt;id&gt;</code>，结束时关掉"], ["事件", "<code>subrun</code> 开始 / 结束"]],
+    points: ["只读、不登录、不能问用户。", "对话存在 <code>subruns/&lt;id&gt;.json</code>，不进后续段对话。"],
+    verify: ["结果不对：读这个子运行的对话，看它在官网上看到了什么。"] },
+  f6_tool: { kicker: "工具",
+    paths: [J + "tools/FollowupTools.java"],
+    one: "<code>record_portal_check</code> 只在 <code>portal-check</code> 工具集里（后续段对话里没有），把官网结果交给 <code>JobLedger.recordPortalCheck</code>。",
+    io: [["参数", "result（found / needs_login / not_found）、官网原文、阶段、网址、建议"]],
+    verify: ["工具结果原文在子运行对话里。"] },
+  f6_store: { kicker: "存储",
+    paths: [J + "persistence/PortalLedger.java", J + "persistence/JobLedger.java", J + "persistence/SubRunStore.java"],
+    one: "写 <code>portal_check</code>；found 时更新 <code>last_checked_at</code>、把 <code>next_check_at</code> 往后推，建议和现状不同时写 <code>status_proposal</code> 等用户核准。不改阶段。",
+    io: [["落盘", "<code>job.md</code>、<code>events.jsonl</code>（<code>status_checked</code>，actor agent）、<code>subruns/&lt;id&gt;.json</code>"], ["核准后", "<code>approveProposal</code>：按建议记一轮（<code>result_source=portal</code>）、结束或改阶段，清掉建议；<code>rejectProposal</code>：只清掉建议"]],
+    points: ["要登录、没找到时，旧建议和查看日期都不动。"],
+    verify: ["Job 详情里的 <code>portal</code> 字段和事件列表。"] },
+  f6_ev: { kicker: "事件",
+    paths: [J + "workflow/RuntimeEvents.java", J + "api/EventController.java", FE + "chat/eventStream.ts"],
+    one: "<code>StatusCheckBatch.publish</code> 每次都带上此刻的完整进度，经 <code>RuntimeEvents.statusChecks</code> 只推进全局流。",
+    io: [["payload", "<code>Update(kind, jobId, result, checks)</code>"]],
+    points: ["每查完一份还会发一次这个 Job 的 <code>changed</code>，看板和工作台重读。"] },
+  f6_attn: { kicker: "用户 / 前端",
+    paths: [J + "workflow/StatusCheckBatch.java", FE + "dashboard/CheckBar.tsx"],
+    one: "要用户处理的门户（<code>attention</code>：needs_login / not_found / failed）跨批留着，在看板查状态条下面列出来。",
+    io: [["来源", "<code>StatusChecks.attention</code>"]],
+    points: ["查到了、或者不能再查了（已结束）时自动去掉。", "用户登录后可以单独重查那一份。"] },
+  f6_show: { kicker: "API",
+    paths: [J + "api/StatusCheckController.java", J + "tools/BrowserSession.java"],
+    one: "点入口 → <code>POST /api/status-checks/{jobId}/show</code> → <code>StatusCheckBatch.show</code> → <code>BrowserSession.showForUser</code>：把用户的 Chrome 切到那页，没开着就新开一页（不记在任何使用者名下）。",
+    io: [["输出", "200 <code>{url}</code>；不在待处理列表 404；浏览器断开或切不过去 503"]],
+    verify: ["503 时先点页面顶部的「重新连接」。"] },
+  f6_appr: { kicker: "用户 / 前端",
+    paths: [FE + "dashboard/Approvals.tsx", FE + "api.ts"],
+    one: "有 <code>status_proposal</code> 的申请进核准列表，用户逐个或批量核准 / 驳回。",
+    io: [["接口", "<code>POST /api/status-proposals/approve</code>、<code>/reject</code>，body <code>{ jobIds }</code>"]] },
+  f6_api2: { kicker: "API",
+    paths: [J + "api/StatusCheckController.java", J + "workflow/StatusCheckBatch.java"],
+    one: "<code>StatusCheckController.approve / reject</code> 对每个 jobId 调 <code>StatusCheckBatch.approve / reject</code>，再到 <code>JobLedger.approveProposal / rejectProposal</code>（actor user）。",
+    io: [["输出", "每个 Job 的处理结果"]],
+    verify: ["没有建议时由台账报错，结果里能看到是哪一份。"] }
+}, "f6_ui");
+/* ==== PAGE DATA END ==== */
+</script>
+</body>
+</html>
