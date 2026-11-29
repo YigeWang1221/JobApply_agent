@@ -38,6 +38,30 @@ export function ProcessBlock({ steps, live, jobs }: { steps: Step[]; live: boole
   );
 }
 
+// 流式回复里的思考（P002-T03）：和过程块同样的折叠样式；还在想时展开、实时追加，正文开始后自动折起（可再点开）
+export function StreamingThinking({ text, live }: { text: string; live: boolean }) {
+  const [open, setOpen] = useState(live);
+  useEffect(() => setOpen(live), [live]);
+  return (
+    <div className={`process${open ? " open" : ""}`}>
+      <button className="process-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {live ? <Spinner /> : <Icon name="chevron" size={14} />}
+        <span>{live ? "思考中" : "思考"}</span>
+      </button>
+      {open && (
+        <ol className="process-list">
+          <li>
+            <div className="thought">
+              <Icon name="think" size={14} />
+              <div><p>{text}</p></div>
+            </div>
+          </li>
+        </ol>
+      )}
+    </div>
+  );
+}
+
 function Thinking({ text }: { text: string }) {
   const [full, setFull] = useState(false);
   const long = text.length > 240 || text.split("\n").length > 3;

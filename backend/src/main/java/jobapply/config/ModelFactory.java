@@ -1,5 +1,6 @@
 package jobapply.config;
 
+import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -16,7 +17,7 @@ import org.springframework.ai.tool.ToolCallback;
 
 /**
  * 按接口格式、Base URL、模型名和解析好的 Key 创建 {@link ChatModel}。不注册成 Spring Bean，不用自动配置。
- * 调用方直接调用 {@code ChatModel.call()}，不用 {@code ChatClient}、不挂 advisor：交给模型的工具只有定义，
+ * 调用方直接调用 {@code ChatModel.call()} / {@code stream()}（主循环走流式，P002-T03），不用 {@code ChatClient}、不挂 advisor：交给模型的工具只有定义，
  * 模型返回的工具调用原样留在响应里，不会被执行（C004-A 小样核实，2026-10-22）。
  * Base URL 和 Key 一律显式传入：两个 SDK 在它们为 null 时会去读进程环境变量（{@code OPENAI_API_KEY}、
  * {@code ANTHROPIC_BASE_URL} 等），那样会用到用户没在设置页里配置的值。
@@ -188,11 +189,37 @@ public final class ModelFactory {
         if (!(model.getOptions() instanceof ToolCallingChatOptions options)) {
             throw new IllegalArgumentException("这个模型不支持工具调用");
         }
-        ToolCallingChatOptions.Builder<?> builder = options.mutate().toolCallbacks(tools);
-        if (options instanceof AnthropicChatOptions) {
-            builder.maxTokens(TOOL_MAX_TOKENS);
+        // 主循环走流式（P002-T03）：异步请求的拦截器跑在 SDK 的线程上，拿不到 OpenCodeSession 的会话 id，
+        // 所以发往 OpenCode 时在调用线程上把 x-opencode-session 写进这次请求的头
+        if (options instanceof AnthropicChatOptions anthropic) {
+            AnthropicChatOptions.Builder builder = anthropic.mutate();
+            builder.toolCallbacks(tools).maxTokens(TOOL_MAX_TOKENS);
+            Map<String, String> headers = anthropic.getHttpHeaders() == null ? Map.of() : anthropic.getHttpHeaders();
+            Map<String, String> withSession = OpenCodeSession.withHeader(host(anthropic.getBaseUrl()), headers);
+            if (withSession != headers) {
+                builder.httpHeaders(withSession);
+            }
+            return builder.build();
         }
-        return builder.build();
+        if (options instanceof OpenAiChatOptions openAi) {
+            OpenAiChatOptions.Builder builder = openAi.mutate();
+            builder.toolCallbacks(tools);
+            Map<String, String> headers = openAi.getCustomHeaders() == null ? Map.of() : openAi.getCustomHeaders();
+            Map<String, String> withSession = OpenCodeSession.withHeader(host(openAi.getBaseUrl()), headers);
+            if (withSession != headers) {
+                builder.customHeaders(withSession);
+            }
+            return builder.build();
+        }
+        return options.mutate().toolCallbacks(tools).build();
+    }
+
+    private static String host(String baseUrl) {
+        try {
+            return baseUrl == null ? null : URI.create(baseUrl.strip()).getHost();
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /**

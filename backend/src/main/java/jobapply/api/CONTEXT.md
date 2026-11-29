@@ -29,7 +29,7 @@
 
 ## 核心对外接口 / 入口
 
-- 实时事件流：`EventController.events`（`GET /api/events`）消费 `RuntimeEvents`，支持 `reset`/`caught_up` 对齐与断线重连。
+- 实时事件流：`EventController.events`（`GET /api/events`）消费 `RuntimeEvents`，支持 `reset`/`caught_up` 对齐与断线重连；`delta` 事件（`{session, job, kind, text}`，P002-T03）不带 SSE id，浏览器的 `Last-Event-ID` 停在上一条真事件上。
 - 长任务异步入口：`SessionController`、`ApplicationController`、`FollowupController`、`ImportRunController` 的触发写接口立即返回 `202 Accepted`，前端通过 `GET /api/events` 或轮询 `GET` 获取进度。
 - 系统配置与状态：`ModelSettingsController`、`PersonalSettingsController`、`AppStorageController`、`BrowserController`、`ProjectController`。
 

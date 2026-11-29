@@ -3,8 +3,9 @@ import type { Activity, ChatMessage, JobView, SentAttachment } from "../api";
 import { CopyButton } from "./CopyButton";
 import { Icon, Spinner } from "./icons";
 import { Markdown } from "./Markdown";
-import { ProcessBlock } from "./ProcessBlock";
+import { ProcessBlock, StreamingThinking } from "./ProcessBlock";
 import { activityText, elapsed, fallbackActivity, shortUrl, sourcesOf, toTurns, type Turn } from "./process";
+import type { StreamSegment } from "./useLiveUpdates";
 
 // 消息流：Session 页和申请工作台共用。自己负责滚动：在底部时跟着新内容滚，往上翻时不打扰，出现「回到底部」
 export interface MessageListProps {
@@ -25,10 +26,13 @@ export interface MessageListProps {
   empty?: ReactNode;
   // 接在消息前面、一起滚动的内容（工作台后续段上面折起来的投递段，C022）
   before?: ReactNode;
+  // 模型正在流式输出、还没落盘的回复（P002-T03）；只在 running 时显示
+  streaming?: StreamSegment[];
 }
 
 export function MessageList(props: MessageListProps) {
   const { messages, running, activity, jobs = [], pending, error, empty, inserted = [], before } = props;
+  const streaming = running ? props.streaming ?? [] : [];
   const turns = toTurns(messages, running);
   const scroller = useRef<HTMLDivElement>(null);
   const [stick, setStick] = useState(true);
@@ -38,7 +42,8 @@ export function MessageList(props: MessageListProps) {
   // 内容变了（新消息、新步骤、状态）时，如果原本在底部就滚到底
   const signature = [messages.length, last?.blocks.length ?? 0, last?.steps.length ?? 0, last?.text.length ?? 0,
     pending?.text ?? "",
-    pending?.failed ?? "", inserted.length, running, error ?? "", activityText(live)].join("|");
+    pending?.failed ?? "", inserted.length, running, error ?? "", activityText(live),
+    streaming.reduce((n, s) => n + s.text.length + s.thinking.length, 0)].join("|");
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && stick) {
@@ -72,6 +77,12 @@ export function MessageList(props: MessageListProps) {
           <TurnView key={turn.key} turn={turn} jobs={jobs} live={running && i === turns.length - 1}
             last={i === turns.length - 1 && !pending}
             onRegenerate={!running && i === turns.length - 1 && !pending && turn.user ? props.onRegenerate : undefined} />
+        ))}
+        {streaming.map((segment) => (
+          <div key={`stream-${segment.id}`} className="amsg streaming">
+            {segment.thinking && <StreamingThinking text={segment.thinking} live={!segment.settled && !segment.text} />}
+            {segment.text && <Markdown text={segment.text} />}
+          </div>
         ))}
         {inserted.map((text, i) => (
           <div key={`inserted-${i}`} className="umsg inserted">

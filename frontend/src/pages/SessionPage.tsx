@@ -144,7 +144,7 @@ export default function SessionPage({ id, onChanged }: { id: string; onChanged?:
         {error && <p className="error small pad">刷新失败：{error}</p>}
         <SubRunsProvider runs={subruns}>
         <MessageList messages={view.messages} running={running} jobs={view.jobs}
-          activity={sse.activity !== undefined ? sse.activity : view.activity}
+          activity={sse.activity !== undefined ? sse.activity : view.activity} streaming={sse.streaming}
           pending={pending}
           inserted={view.inserted ?? []}
           onResend={pending ? () => void send(pending.text, pending.attachments, false) : undefined}

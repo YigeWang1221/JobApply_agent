@@ -16,6 +16,13 @@ public interface LoopObserver {
     default void thinking() {
     }
 
+    /**
+     * 模型的流式增量（P002-T03）：正文 / 思考边到边，或者重试时之前的作废。只给界面看，不落盘；
+     * 整段收完后照旧走 {@link #replied} 或运行结束。
+     */
+    default void delta(ModelCaller.Delta delta) {
+    }
+
     /** 模型回了一条（文字、思考、工具调用都可能有）。 */
     default void replied(AgentRun.Turn assistant) {
     }

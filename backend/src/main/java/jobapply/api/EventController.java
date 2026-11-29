@@ -19,6 +19,7 @@ import java.util.function.Predicate;
 import jobapply.domain.AgentRun;
 import jobapply.domain.Job;
 import jobapply.domain.SubRun;
+import jobapply.harness.runtime.ModelCaller;
 import jobapply.persistence.JobRepository;
 import jobapply.persistence.SessionRepository;
 import jobapply.persistence.StorageLayout;
@@ -131,6 +132,11 @@ public class EventController {
             case RuntimeEvents.STATUS -> data.put("status", event.payload());
             case RuntimeEvents.BROWSER -> data.put("browser", BrowserController.view((BrowserState) event.payload()));
             case RuntimeEvents.SUBRUN -> data.put("subrun", Views.subRun((SubRun) event.payload(), false));
+            case RuntimeEvents.DELTA -> {
+                ModelCaller.Delta delta = (ModelCaller.Delta) event.payload();
+                data.put("kind", delta.kind());
+                data.put("text", delta.text());
+            }
             default -> {
             }
         }
@@ -197,9 +203,13 @@ public class EventController {
             }
         }
 
+        /** 不占序号的事件（{@code delta}，seq 为 0）不带 id：浏览器的 Last-Event-ID 停在上一条真事件上。 */
         private void send(RuntimeEvents.Event event) throws IOException {
-            emitter.send(SseEmitter.event().id(events.id(event.seq())).name(event.name())
-                    .data(data(event), MediaType.APPLICATION_JSON));
+            SseEmitter.SseEventBuilder builder = SseEmitter.event();
+            if (event.seq() > 0) {
+                builder.id(events.id(event.seq()));
+            }
+            emitter.send(builder.name(event.name()).data(data(event), MediaType.APPLICATION_JSON));
         }
     }
 }
