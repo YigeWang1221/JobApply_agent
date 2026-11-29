@@ -20,6 +20,7 @@
 - `Modes` 内置常量：`SESSION`、`APPLY`、`FOLLOWUP`、`WEB_RESEARCH`、`REFLECT`、`PORTAL_CHECK`、`RESUME_MATCH`、`INTERVIEW_PREP`。
 - `BaseAgent.run(Mode, RunContext, List<AgentRun.Turn>, RunControl, Consumer<AgentRun.Turn>)`：通用运行入口；场景快捷入口为 `apply(...)`、`session(...)`、`followup(...)`、`subagent(...)`。
 - `BaseAgent.plugins` 支持的插件名：`application-state`、`job-page`、`page-elision`、`loop-reminder`、`conversation-ending`、`limit-note`、`old-results`、`research-context`、`followup-context`。
+- 除 Mode 声明的插件外，`BaseAgent.plugins` 总在链尾自动追加 `UsagePlugin`（P-002 用量，接口格式按主模型类型判断：`AnthropicChatModel` → anthropic、`ChatGptResponsesChatModel` → chatgpt、其余 → openai）。
 - `SubagentExecutor.tabOwner(String subRunId)`：生成子运行独立的标签页所有者标识 `sub:<subRunId>`。
 - `SubagentExecutor.Frame(String runId, int depth)`：记录在 `RunContext` 中的调用树层级节点（Session 为 0，Job 线程为 1）。
 

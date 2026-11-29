@@ -25,6 +25,7 @@
 | `ProfileController.java` | `/api/profile` 事实分组浏览、项目卡中英修改与画像生成/确认 |
 | `ModelSettingsController.java`、`PersonalSettingsController.java` | `/api/settings/models`（提供方/Key/测试/用途/ChatGPT SIWC 登录）、`/api/settings/personal`（C 级敏感信息） |
 | `WorkerSettingsController.java`、`CheckSettingsController.java`、`ToolCallSettingsController.java` | 申请并发数、查状态间隔天数（全局与 Project 覆盖）、工具调用上限设置 |
+| `UsageController.java` | `GET /api/usage?range=all|30d|7d` 设置页「用量」聚合（总览 KPI、按日、按模型；只有 Token 与缓存命中率，不计价；range 不合法 400） |
 | `AppStorageController.java`、`RagController.java`、`package-info.java` | `/api/app/storage` 数据目录检查与迁移配置、`/api/rag` 本地嵌入模型状态与下载触发、包说明 |
 
 ## 核心对外接口 / 入口

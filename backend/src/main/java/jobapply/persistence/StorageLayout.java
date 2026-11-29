@@ -223,6 +223,11 @@ public record StorageLayout(Path root) {
         return cacheDir().resolve("playwright-mcp");
     }
 
+    /** 模型用量账本（P-002）{@code usage/YYYY-MM.jsonl}：每次调模型一行，只记 Token 数，不计价。 */
+    public Path usageDir() {
+        return root.resolve("usage");
+    }
+
     /** 经验检索（C022）的向量索引 {@code cache/rag/}：删掉也能从原文件重建。 */
     public Path ragIndexDir() {
         return cacheDir().resolve("rag");

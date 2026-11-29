@@ -3,6 +3,7 @@ package jobapply.agents;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import jobapply.config.ChatGptResponsesChatModel;
 import jobapply.domain.AgentRun;
 import jobapply.domain.SubRun;
 import jobapply.harness.plugins.ApplicationStatePlugin;
@@ -16,6 +17,7 @@ import jobapply.harness.plugins.PageElisionPlugin;
 import jobapply.harness.plugins.Plugin;
 import jobapply.harness.plugins.PluginChain;
 import jobapply.harness.plugins.ResearchContextPlugin;
+import jobapply.harness.plugins.UsagePlugin;
 import jobapply.harness.runtime.AgentLoopEngine;
 import jobapply.harness.runtime.Loop;
 import jobapply.harness.runtime.LoopEnd;
@@ -23,6 +25,7 @@ import jobapply.harness.runtime.RunControl;
 import jobapply.harness.runtime.ToolBox;
 import jobapply.harness.runtime.ToolRegistry;
 import jobapply.persistence.PlaybookSeeder;
+import jobapply.persistence.UsageLog;
 import jobapply.tools.AgentServices;
 import jobapply.tools.BrowserFillTools;
 import jobapply.tools.ControlTools;
@@ -31,6 +34,7 @@ import jobapply.tools.ResearchTools;
 import jobapply.tools.RunContext;
 import jobapply.tools.Subagents;
 import jobapply.tools.Workbench;
+import org.springframework.ai.anthropic.AnthropicChatModel;
 import org.springframework.ai.chat.model.ChatModel;
 
 /**
@@ -154,6 +158,18 @@ public final class BaseAgent {
                 default -> throw new IllegalArgumentException(mode.source() + " 的 plugins 里没有这个插件：" + name);
             });
         }
+        // 用量（P-002）：每次运行都记，不用写进 Mode
+        plugins.add(new UsagePlugin(new UsageLog(services.layout(), services.clock()), provider(model),
+                model.getDefaultOptions() == null ? null : model.getDefaultOptions().getModel(), mode.name(),
+                ctx.session(), ctx.job()));
         return new PluginChain(plugins);
+    }
+
+    /** 主模型的接口格式（用量按它换算缓存字段）。 */
+    private static String provider(ChatModel model) {
+        if (model instanceof AnthropicChatModel) {
+            return UsagePlugin.ANTHROPIC;
+        }
+        return model instanceof ChatGptResponsesChatModel ? UsagePlugin.CHATGPT : UsagePlugin.OPENAI;
     }
 }
