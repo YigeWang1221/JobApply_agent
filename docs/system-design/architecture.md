@@ -44,4 +44,4 @@ JobApply_Agent/
 
 ## 领域对象与存储演进
 
-`domain` 涵盖 Project、Session、Job（`phase` + `PrepState` + `rounds`）、Fact（带作用域与来源）、Company 额度。所有状态的单一事实来源均是 `storage/` 下的 Markdown / YAML frontmatter 与 JSONL 文件（`JobThreadStore` 统一管理 `jobs/<job-id>/thread.jsonl` 并兼容读取旧 `runs/<job-id>.json` 与 `followup/transcript.jsonl`）；`storage/` 不做版本控制。SQLite + FTS5 全文检索索引（`index.sqlite`）保留为 **Phase 3 未来扩展**，当前由文件直读与 `cache/rag/` 本地向量检索承载。存储格式见 [memory.md](memory.md)「存储格式」。
+`domain` 涵盖 Project、Session、Job（`phase` + `PrepState` + `rounds`）、Fact（带作用域与来源）、Company 额度。所有状态的单一事实来源均是 `storage/` 下的 Markdown / YAML frontmatter 与 JSONL 文件（`JobThreadStore` 统一管理 `jobs/<job-id>/thread.jsonl` 并兼容读取旧 `runs/<job-id>.json` 与 `followup/transcript.jsonl`）；`storage/` 不做版本控制，查询与经验检索由文件直读与 `cache/rag/` 本地向量检索承载。存储格式见 [memory.md](memory.md)「存储格式」。
