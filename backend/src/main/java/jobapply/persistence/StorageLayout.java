@@ -289,6 +289,11 @@ public record StorageLayout(Path root) {
         return jobDir(projectId, jobId).resolve("fill-report.md");
     }
 
+    /** 填写报告的结构化内容（P-003 D）：恢复填写时读它；{@link #fillReport} 只是给人看的渲染。 */
+    public Path fillReportJson(String projectId, String jobId) {
+        return jobDir(projectId, jobId).resolve("fill-report.json");
+    }
+
     /** 填写过程日志；不记填进去的值和快照全文。 */
     public Path runLog(String projectId, String jobId) {
         return jobDir(projectId, jobId).resolve("run-log.jsonl");

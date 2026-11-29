@@ -16,9 +16,7 @@ import jobapply.domain.Job;
 import jobapply.domain.Timestamps;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.ObjectNode;
 
 /**
  * 一个 Job 的运行线程存在哪里（C030 统一 Job 线程）。一个 Job 一条线程，分两段，沿用已有的存储位置（零迁移）：
@@ -31,8 +29,7 @@ import tools.jackson.databind.node.ObjectNode;
  * 现在在哪一段只看 {@code job.md} 的 {@code phase}（{@link jobapply.domain.JobStatus#applySegment}），这里不另存。
  * 附件两段互为后备（{@link #attachments}），存量 Job 两处的附件都读得到。
  * <p>
- * C019 之前的运行记录只有模型的计划 {@code plan}（一张 {@code {text, status}} 表），没有申请状态 {@code state}：
- * 读的时候把它放进 {@code state.steps}，旧申请照样能接着做。
+ * C019 之前只有 {@code plan}、没有 {@code state} 的旧运行记录已由 {@link StorageMigration} 一次性改好，这里不再兜底。
  * <p>
  * 锁：运行记录每个文件一把锁，进程里所有实例共用；不同 Job 的 Worker 互不等待，JSON 在锁外序列化和解析。后续段的
  * 对话和状态和 {@code job.md} 同一把写锁（{@link StorageLock}）。
@@ -90,12 +87,7 @@ public final class JobThreadStore {
             text = AtomicFiles.read(path);
         }
         try {
-            JsonNode tree = JSON.readTree(text);
-            if (tree instanceof ObjectNode run && !run.has("state") && run.get("plan") != null
-                    && run.get("plan").isArray()) {
-                run.putObject("state").set("steps", run.get("plan"));
-            }
-            return Optional.of(JSON.treeToValue(tree, AgentRun.class));
+            return Optional.of(JSON.readValue(text, AgentRun.class));
         } catch (JacksonException e) {
             throw new StorageFormatException(path.toString(), "运行状态不是合法的 JSON：" + e.getClass().getSimpleName(), e);
         }

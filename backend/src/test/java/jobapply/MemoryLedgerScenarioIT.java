@@ -94,7 +94,8 @@ class MemoryLedgerScenarioIT {
         assertThat(events.getLast().to()).isEqualTo("closed:rejected");
         assertThat(events.getLast().reason()).isEqualTo("一面");
 
-        // Session：自动标签、涉及的岗位、对话原文、交接摘要
+        // Session：自动标签、涉及的岗位、对话原文、交接摘要（标签出锁后异步生成，P-003 D）
+        JobLedger.awaitDerivedFiles();
         SessionRecord researchSession = sessions.load(PROJECT, research);
         SessionRecord applySession = sessions.load(PROJECT, apply);
         assertThat(researchSession.tags()).containsExactly("research");

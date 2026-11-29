@@ -57,8 +57,6 @@ public final class SessionRunner implements AutoCloseable {
      */
     static final String REGENERATE = "系统：用户要求重新生成上一次的回答。上面保留了上一次已经执行的调用和结果"
             + "（成功还是失败看结果原文）；有副作用的工具重复调用是安全的，会返回已有的结果。请重新回答用户最后一条消息。";
-    /** 申请线程回报的开头（只给模型看的 note；界面上把它显示成一条消息，去掉这个开头）。 */
-    public static final String REPORT = "系统通知（申请线程的回报，不是用户说的话）：";
     private static final Logger log = LoggerFactory.getLogger(SessionRunner.class);
 
     /** 一个 Session 现在的状态。{@code error} 是上一次运行的错误；没有时为 null。 */
@@ -120,14 +118,14 @@ public final class SessionRunner implements AutoCloseable {
     }
 
     /**
-     * 申请线程一次运行结束的回报（C006-fix 第 2 节）：在发起它的 Session 的对话里记一条 {@link #REPORT} 开头的 note，
-     * 发 {@code changed}。不唤醒模型；用户下一句话时 Session 对话看得到。Session 正在跑时等它跑完再写。
+     * 申请线程一次运行结束的回报（C006-fix 第 2 节）：在发起它的 Session 的对话里记一条回报 note（{@link AgentRun.Turn#report}），
+     * 发 {@code changed}。不唤醒模型；用户下一句话时Session 对话 看得到。Session 正在跑时等它跑完再写。
      */
     synchronized void report(String projectId, String sessionId, String jobId, String text) {
         if (projectId == null || sessionId == null || !sessions.exists(projectId, sessionId)) {
             return;
         }
-        AgentRun.Turn note = AgentRun.Turn.note(REPORT + text);
+        AgentRun.Turn note = AgentRun.Turn.report(text);
         if (running.contains(sessionId)) {
             pendingReports.computeIfAbsent(sessionId, key -> new ArrayList<>()).add(note);
             return;

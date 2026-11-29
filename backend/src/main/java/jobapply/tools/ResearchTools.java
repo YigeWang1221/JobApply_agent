@@ -11,7 +11,9 @@ import java.util.Map;
 import java.util.function.Function;
 import jobapply.domain.Actor;
 import jobapply.domain.AgentRun;
+import jobapply.domain.CheckSchedule;
 import jobapply.domain.Job;
+import jobapply.domain.LeadNotes;
 import jobapply.domain.JobBucket;
 import jobapply.domain.JobPosting;
 import jobapply.domain.LeadStatus;
@@ -351,17 +353,18 @@ public final class ResearchTools {
             if (application != null) {
                 out.append("（申请线程：").append(application).append("）");
             }
-            String verified = job.extraString("verified");
+            LeadNotes notes = job.leadNotes();
+            String verified = notes.verified();
             out.append(" | ").append(verified == null ? "未核验" : "verified".equals(verified) ? "已核验" : "官网没找到");
             if (p.url() != null) {
                 out.append(" | ").append(p.url());
             }
-            String official = job.extraString("official_url");
-            if (official != null && !official.isBlank()) {
+            String official = notes.officialUrl();
+            if (official != null) {
                 out.append(" | 官方：").append(official);
             }
             appendCheckTimes(out, job);
-            String note = job.extraString("lead_note");
+            String note = notes.note();
             if (note != null && !note.isBlank()) {
                 out.append(" | ").append(note);
             }
@@ -397,7 +400,7 @@ public final class ResearchTools {
         }
         String note = input.text("note");
         if (note != null) {
-            ledger.annotate(ctx.project(), job.id(), ctx.session(), Map.of("lead_note", note));
+            ledger.annotate(ctx.project(), job.id(), ctx.session(), new LeadNotes(null, null, note));
         }
         return "已放进候选池：" + job.id() + "（新发现，未核验）。";
     }
@@ -419,45 +422,50 @@ public final class ResearchTools {
                 throw new IllegalArgumentException("status 只能是 new、shortlisted、skipped 或 closed");
             }
         }
-        Map<String, Object> changes = new LinkedHashMap<>();
         String verified = input.text("verified");
-        if (verified != null) {
-            if (!verified.equals("verified") && !verified.equals("not_found")) {
-                throw new IllegalArgumentException("verified 只能是 verified 或 not_found");
-            }
-            changes.put("verified", verified);
+        if (verified != null && !verified.equals("verified") && !verified.equals("not_found")) {
+            throw new IllegalArgumentException("verified 只能是 verified 或 not_found");
         }
         String official = input.text("official_url");
-        if (official != null) {
-            if (host(official) == null) {
-                throw new IllegalArgumentException("official_url 不是 http / https 网址");
-            }
-            changes.put("official_url", official);
-        }
-        if (note != null) {
-            changes.put("lead_note", note);
+        if (official != null && host(official) == null) {
+            throw new IllegalArgumentException("official_url 不是 http / https 网址");
         }
         // 可重放（C006-fix 第 4 节）：和现在一样的值不写、不记事件
         Job current = jobs.load(project, jobId);
+        LeadNotes now = current.leadNotes();
         List<String> same = new ArrayList<>();
         if (target != null && target == current.status().leadStatus()) {
             same.add("状态 " + status);
             target = null;
         }
-        for (String key : List.copyOf(changes.keySet())) {
-            if (changes.get(key).equals(current.extraString(key))) {
-                same.add(key);
-                changes.remove(key);
-            }
+        List<String> changed = new ArrayList<>();
+        if (verified != null && verified.equals(now.verified())) {
+            same.add(LeadNotes.VERIFIED);
+            verified = null;
+        } else if (verified != null) {
+            changed.add(LeadNotes.VERIFIED);
+        }
+        if (official != null && official.equals(now.officialUrl())) {
+            same.add(LeadNotes.OFFICIAL_URL);
+            official = null;
+        } else if (official != null) {
+            changed.add(LeadNotes.OFFICIAL_URL);
+        }
+        String noteChange = note;
+        if (noteChange != null && noteChange.equals(now.note())) {
+            same.add(LeadNotes.NOTE);
+            noteChange = null;
+        } else if (noteChange != null) {
+            changed.add(LeadNotes.NOTE);
         }
         List<String> done = new ArrayList<>();
         if (target != null) {
             ledger.transition(project, jobId, ctx.session(), Actor.AGENT, new Transition.MarkLead(target, note));
             done.add("状态改为 " + status);
         }
-        if (!changes.isEmpty()) {
-            ledger.annotate(project, jobId, ctx.session(), changes);
-            done.add("记下了 " + String.join("、", changes.keySet()));
+        if (!changed.isEmpty()) {
+            ledger.annotate(project, jobId, ctx.session(), new LeadNotes(verified, official, noteChange));
+            done.add("记下了 " + String.join("、", changed));
         }
         String already = String.join("、", same) + " 和现在一样，没有改。";
         if (done.isEmpty()) {
@@ -468,9 +476,10 @@ public final class ResearchTools {
 
     /** 投递以后的几个时间（C007）：投递、最近查看、下次查看；到了下次查看的标「该查看了」。 */
     private void appendCheckTimes(StringBuilder out, Job job) {
-        String applied = job.extraString("applied_at");
-        String checked = job.extraString("last_checked_at");
-        String next = job.extraString("next_check_at");
+        CheckSchedule schedule = job.schedule();
+        String applied = schedule.appliedAt();
+        String checked = schedule.lastCheckedAt();
+        String next = schedule.nextCheckAt();
         if (applied != null) {
             out.append(" | 投递：").append(day(applied));
         }

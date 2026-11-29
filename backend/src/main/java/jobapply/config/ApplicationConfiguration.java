@@ -7,6 +7,7 @@ import jobapply.persistence.EnvFile;
 import jobapply.persistence.ModelSettingsFile;
 import jobapply.persistence.PersonalEnv;
 import jobapply.persistence.StorageLayout;
+import jobapply.persistence.StorageMigration;
 import jobapply.tools.BrowserSession;
 import jobapply.tools.WebFetch;
 import jobapply.tools.WebSearch;
@@ -40,9 +41,17 @@ public class ApplicationConfiguration {
         return StorageLocation.resolve(env, properties);
     }
 
+    /**
+     * storage 布局。选好数据位置以后先跑一次性存储迁移（P-003 D，{@link StorageMigration}：幂等，没有旧格式时不写任何
+     * 文件），保证别的 Bean 读到的都是新格式。
+     */
     @Bean
-    StorageLayout storageLayout(StorageLocation location) {
-        return new StorageLayout(location.root());
+    StorageLayout storageLayout(StorageLocation location, Clock clock) {
+        StorageLayout layout = new StorageLayout(location.root());
+        if (!location.needsChoice()) {
+            new StorageMigration(layout, clock).run();
+        }
+        return layout;
     }
 
     @Bean(destroyMethod = "close")

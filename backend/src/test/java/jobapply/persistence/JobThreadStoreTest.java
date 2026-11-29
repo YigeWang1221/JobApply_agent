@@ -30,6 +30,9 @@ class JobThreadStoreTest {
                 """);
         JobThreadStore store = new JobThreadStore(layout, storage.clock);
 
+        // C019 之前的旧记录由启动时的一次性迁移改成 state.steps（P-003 D），读的代码里不再兜底
+        assertThat(new StorageMigration(layout, storage.clock).run()).containsExactly("runs/2026-10-24-001.json");
+        assertThat(new StorageMigration(layout, storage.clock).run()).isEmpty();
         AgentRun run = store.findRun("2026-10-24-001").orElseThrow();
 
         assertThat(run.state().steps()).containsExactly(new ApplicationState.Step("基本信息", "done"),
