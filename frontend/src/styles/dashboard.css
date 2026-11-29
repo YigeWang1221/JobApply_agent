@@ -1,0 +1,315 @@
+/* Dashboard：页签、漏斗、列表、看板、图表、申请总表及其窄屏适配（P-003 E 从 styles.css 按域拆出；导入顺序见 ../styles.css） */
+
+/* ---- Dashboard（C006-fix-ui，照示意页）：页签、漏斗、列表、看板、图表、申请总表 ---- */
+
+.topright {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* Dashboard 顶部的 Project 下拉框（C006-fix 全局 Dashboard） */
+.topright select.dashproject {
+  max-width: 240px;
+  font-weight: 600;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.panel .sub {
+  margin: -8px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.boardnote {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.seg {
+  display: flex;
+  gap: 2px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  padding: 2px;
+  border-radius: 7px;
+}
+
+.seg button {
+  border: 0;
+  box-shadow: none;
+  background: none;
+  padding: 3px 9px;
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.seg button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+}
+
+.funnel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.frow {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 92px;
+  gap: 10px;
+  align-items: center;
+}
+
+.frow .lab {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.ftrack {
+  height: 22px;
+}
+
+.fbar {
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  min-width: 3px;
+}
+
+.frow .val {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.frow .val em {
+  font-style: normal;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* 带日期列的列表行：接下来 7 天、待追踪、最近的 Session */
+.li.tm {
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+}
+
+.li time {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.boardwrap {
+  overflow-x: auto;
+}
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(136px, 1fr));
+  gap: 10px;
+  min-width: 980px;
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 10px;
+}
+
+.colh {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--ink-2);
+  padding: 0 2px 6px;
+  border-bottom: 1px solid var(--grid);
+}
+
+.colh b {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+button.bcard {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  width: 100%;
+  min-width: 0;
+  box-shadow: var(--shadow-xs);
+}
+
+button.bcard:hover:not(:disabled) {
+  background: var(--surface);
+  border-color: var(--accent-border);
+  box-shadow: var(--shadow-sm);
+}
+
+.bcard .meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.dtext {
+  font-size: var(--fs-xs);
+  color: var(--ink-2);
+}
+
+.chartwrap {
+  overflow-x: auto;
+}
+
+svg.chart text {
+  font-family: var(--sans);
+  fill: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+svg.chart text.ink {
+  fill: var(--ink-2);
+}
+
+svg.chart text.sign {
+  fill: var(--surface);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+svg.chart text.today {
+  fill: var(--accent);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--ink-2);
+  align-items: center;
+}
+
+.legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+
+.legend i.circ {
+  border-radius: 50%;
+}
+
+.tbl {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+}
+
+table.apps {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12.5px;
+  min-width: 1100px;
+}
+
+table.apps th,
+table.apps td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--grid);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+table.apps th {
+  font-weight: 500;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.03em;
+  background: var(--surface-2);
+  position: sticky;
+  top: 0;
+}
+
+table.apps td.num {
+  font-variant-numeric: tabular-nums;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+table.apps td.acts {
+  display: flex;
+  gap: 6px;
+}
+
+table.apps tr:not(.grp):hover td {
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+}
+
+table.apps tr.grp td {
+  background: var(--side-bg);
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+@media (max-width: 1100px) {
+  .kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .frow {
+    grid-template-columns: 72px minmax(0, 1fr) 80px;
+  }
+
+  .li.tm {
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+
+  .lead .chips {
+    justify-content: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fbar {
+    transition: width 0.35s ease;
+  }
+}

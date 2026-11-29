@@ -1,0 +1,971 @@
+/* 对话：Session 页与申请工作台共用的消息、过程卡、Subagent 卡、Markdown、输入框、附件（P-003 E 从 styles.css 按域拆出；导入顺序见 ../styles.css） */
+
+/* ---- 对话（C006-front）：Session 页与申请工作台共用 ---- */
+
+.icon {
+  flex: none;
+  display: block;
+}
+
+.iconbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  border-radius: 6px;
+}
+
+.iconbtn.labeled {
+  padding: 5px 9px;
+  font-size: 13px;
+  border: 1px solid var(--line);
+}
+
+.iconbtn:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.textbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: none;
+  padding: 2px 6px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.textbtn.danger {
+  color: var(--crit-ink);
+}
+
+.spinner {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  display: inline-block;
+  border: 2px solid var(--grid);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.chatpage {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  position: relative;
+}
+
+.chatmain {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chathead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.chathead-t {
+  min-width: 0;
+}
+
+.chathead h1 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msgscroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.msgcol {
+  max-width: 740px;
+  margin: 0 auto;
+  padding: 28px 24px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  font-size: 15px;
+  line-height: 1.68;
+}
+
+/* 用户消息：Claude 风格柔和暖灰气泡 */
+.umsg {
+  align-self: flex-end;
+  max-width: 82%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.umsg .bubble {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  padding: 9px 15px;
+  border-radius: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.umsg.inserted .bubble {
+  opacity: 0.75;
+}
+
+.umsg.failed .bubble {
+  background: color-mix(in srgb, var(--crit) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--crit) 45%, transparent);
+}
+
+/* Agent 回复：不加气泡，全宽排版 */
+.amsg {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.msgacts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.umsg:hover .msgacts,
+.amsg:hover .msgacts,
+.amsg.last .msgacts,
+.msgacts:focus-within {
+  opacity: 1;
+}
+
+.msgerror {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--crit-ink);
+}
+
+.msgerror.block {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--crit) 8%, transparent);
+  justify-content: space-between;
+}
+
+.livestatus {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+
+.tobottom {
+  position: sticky;
+  bottom: 12px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: max-content;
+  border-radius: 999px;
+  font-size: 12.5px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+.emptychat {
+  padding: 14vh 16px 0;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.emptychat .brand-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  font-size: 17px;
+  margin-bottom: 4px;
+}
+
+.emptychat h2 {
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  margin: 0 0 18px;
+}
+
+.emptychat p {
+  margin: 0;
+  max-width: 440px;
+  font-size: var(--fs-md);
+  line-height: 1.6;
+}
+/* 工作台后续段（C022）：上面折起来的投递段、分隔线「已投递 · 后续」 */
+.fillsegment {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.fillsegment > .textbtn {
+  align-self: flex-start;
+  color: var(--muted);
+}
+.fillsegment.open {
+  opacity: 0.85;
+}
+.segdivider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.segdivider::before,
+.segdivider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+
+/* Markdown */
+.md {
+  overflow-wrap: anywhere;
+}
+
+.md > :first-child {
+  margin-top: 0;
+}
+
+.md > :last-child {
+  margin-bottom: 0;
+}
+
+.md p,
+.md ul,
+.md ol,
+.md blockquote {
+  margin: 0 0 0.8em;
+}
+
+.md ul,
+.md ol {
+  padding-left: 1.4em;
+}
+
+.md li + li {
+  margin-top: 0.2em;
+}
+
+.md h1,
+.md h2,
+.md h3,
+.md h4 {
+  margin: 1.1em 0 0.5em;
+  line-height: 1.35;
+  font-weight: 600;
+}
+
+.md h1 {
+  font-size: 1.3em;
+}
+
+.md h2 {
+  font-size: 1.18em;
+}
+
+.md h3,
+.md h4 {
+  font-size: 1.05em;
+}
+
+.md blockquote {
+  padding-left: 12px;
+  border-left: 3px solid var(--grid);
+  color: var(--ink-2);
+}
+
+.md code {
+  font-family: var(--mono);
+  font-size: 0.88em;
+  background: var(--surface-2);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.md hr {
+  border: 0;
+  border-top: 1px solid var(--grid);
+}
+
+/* 表格（C023-D，参照 ChatGPT / Claude）：外框贴着表格宽度，最宽是消息列；
+   放不下时在自己的外框里横向滚动，不挤成一字一行、不撑破页面 */
+.mdtable {
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 0 0 0.8em;
+  border: 1px solid var(--grid);
+  border-radius: 8px;
+}
+
+.md table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.93em;
+  line-height: 1.5;
+  /* .md 的 anywhere 会把列的最小宽度算成一个字；表格里只在真放不下时断词 */
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.md th,
+.md td {
+  min-width: 6em;
+  padding: 6px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--grid);
+  border-right: 1px solid var(--grid);
+}
+
+.md th:last-child,
+.md td:last-child {
+  border-right: 0;
+}
+
+.md tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* 长网址可以在任意处断开，不把一列撑到几百像素 */
+.md td a,
+.md td code {
+  overflow-wrap: anywhere;
+}
+
+.md th {
+  background: var(--surface-2);
+  font-weight: 600;
+}
+
+.codeblock {
+  position: relative;
+  margin: 0 0 0.8em;
+}
+
+.codeblock pre {
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-x: auto;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.codeblock pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+
+.codeblock .iconbtn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: var(--surface);
+  opacity: 0;
+}
+
+.codeblock:hover .iconbtn,
+.codeblock .iconbtn:focus-visible {
+  opacity: 1;
+}
+
+/* 过程：可折叠，工具调用一行一张小卡片 */
+.process {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.process-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  color: var(--muted);
+  text-align: left;
+}
+
+.process-head:hover:not(:disabled) {
+  background: none;
+  color: var(--ink);
+}
+
+.process-head .icon {
+  transition: transform 0.15s;
+}
+
+.process.open .process-head .icon {
+  transform: rotate(90deg);
+}
+
+.process-list {
+  list-style: none;
+  margin: 6px 0 0 6px;
+  padding: 0 0 0 12px;
+  border-left: 1px solid var(--grid);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.thought {
+  display: flex;
+  gap: 8px;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.thought .icon {
+  margin-top: 3px;
+}
+
+.thought p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.thought p.clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.thought .textbtn {
+  font-style: normal;
+  padding-left: 0;
+}
+
+.toolcard {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  overflow: hidden;
+  transition: border-color var(--ease);
+}
+
+.toolcard:hover {
+  border-color: var(--line-strong);
+}
+
+.toolcard.failed,
+.toolcard.rejected {
+  border-color: color-mix(in srgb, var(--crit) 35%, transparent);
+}
+
+.toolcard-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  background: none;
+  padding: 7px 12px;
+  text-align: left;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.toolcard-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stepstatus.done {
+  color: var(--good-ink);
+}
+
+.stepstatus.failed {
+  color: var(--crit-ink);
+}
+
+.stepstatus.rejected {
+  color: var(--warn-ink);
+}
+
+/* Subagent 状态卡（C030）：和工具卡同一种折叠头；没展开时下面一行是交回结果的第一句，展开后是任务、结果和它自己的步骤 */
+.toolcard.subrun {
+  border-left: 3px solid var(--line);
+}
+
+.toolcard.subrun.running {
+  border-left-color: var(--accent, var(--line));
+}
+
+.subrun-summary {
+  margin: 0;
+  padding: 0 10px 6px 32px;
+  font-size: 12px;
+  color: var(--muted, inherit);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subrun-result {
+  font-size: 13px;
+}
+
+.subrun-steps {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.subrun-steps > :not(button) {
+  align-self: stretch;
+}
+
+.portalbar > .toolcard {
+  margin-top: 8px;
+}
+
+.toolcard-body {
+  border-top: 1px solid var(--grid);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.toolcard-body p {
+  margin: 0;
+}
+
+.toolargs {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.toolargs div {
+  display: contents;
+}
+
+.toolargs dt {
+  color: var(--muted);
+}
+
+.toolargs dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.toolresult {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: 12px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.searchresults {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.searchresults small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.searchresults p,
+.fetchpreview p {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.fetchpreview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.skillbody {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.leadcard {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% - 20px);
+  margin: 0 10px 8px;
+  padding: 6px 10px;
+  text-align: left;
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 0;
+  font-size: 12.5px;
+}
+
+.leadcard:disabled {
+  opacity: 1;
+}
+
+.leadcard-t {
+  font-weight: 500;
+  color: var(--ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.leadcard small {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.leadcard-s {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+}
+
+/* Agent 的提问（C023-D）：和回复同一种排版，不再是填色的框（工作台每轮都问，填色框和右边的气泡一左一右，看着像微信）；
+   只在左边一条细线 + 一行小标题标出来 */
+.askblock {
+  border-left: 2px solid var(--warn);
+  padding: 0 0 0 12px;
+}
+
+.askblock-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--warn-ink);
+  margin-bottom: 4px;
+}
+
+/* 一次运行的结束说明（C006-fix-final-reply）：系统按结束原因写的一句现在的状态，常显在这一轮末尾 */
+.runend {
+  border-left: 2px solid var(--line);
+  padding: 0 0 0 12px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+/* 上下文压缩断点（P-002）：一条可折叠的分隔条，上面的原文照常显示，点开看摘要 */
+.compaction {
+  margin: 4px 0;
+}
+
+.compaction-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.compaction-bar:hover {
+  color: var(--ink-2);
+}
+
+.compaction-rule {
+  flex: 1;
+  border-top: 1px dashed var(--line-strong);
+}
+
+.compaction-chevron {
+  display: inline-flex;
+  transition: transform 0.15s;
+}
+
+.compaction-chevron.open {
+  transform: rotate(90deg);
+}
+
+.compaction-body {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.source {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 260px;
+  padding: 2px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--ink-2);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.source:hover {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* 输入框：底部固定的悬浮卡片，上方渐隐遮罩 */
+.composerwrap {
+  position: relative;
+  padding: 14px 24px 18px;
+  background: linear-gradient(to bottom, transparent, var(--bg) 28%);
+}
+
+.composer {
+  max-width: 740px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 10px 10px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  box-shadow: var(--shadow-float);
+  transition: border-color var(--ease), box-shadow var(--ease);
+}
+
+.composer:focus-within {
+  border-color: var(--accent-border);
+  box-shadow: var(--shadow-float), 0 0 0 3px var(--accent-wash);
+}
+
+.composer.dragging {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-wash);
+}
+
+.composer.locked {
+  background: var(--bg);
+}
+
+.composerrow {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.composer:has(.clipbtn) {
+  padding-left: 6px;
+}
+
+.clipbtn {
+  height: 34px;
+  padding: 0 6px;
+}
+
+/* 待发的附件小卡（C006-fix） */
+.attachrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 4px;
+}
+
+.attchip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 240px;
+  padding: 4px 4px 4px 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.attchip img,
+.attchip-icon {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.attchip-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.attchip-t {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.attchip-name,
+.attchip-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attchip-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.attchip.uploading img {
+  opacity: 0.6;
+}
+
+.attchip.error {
+  border-color: color-mix(in srgb, var(--crit) 45%, transparent);
+}
+
+.attchip.error .attchip-meta {
+  color: var(--crit-ink);
+}
+
+/* 已发出的用户消息下面的附件 */
+.msgfiles {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.msgimg img {
+  display: block;
+  max-width: 200px;
+  max-height: 140px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  object-fit: cover;
+}
+
+.msgfile {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 280px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.msgfile span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msgfile:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* 输入框上下的一行说明（申请工作台：还差什么、隐私提示） */
+.composerhint {
+  max-width: 720px;
+  margin: 0 auto 6px;
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.composerhint.privacy {
+  margin: 6px auto 0;
+  padding-top: 0;
+  border-top: 0;
+}
