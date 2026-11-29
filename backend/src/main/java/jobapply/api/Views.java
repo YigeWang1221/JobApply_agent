@@ -14,19 +14,21 @@ import java.util.Optional;
 import java.util.Set;
 import jobapply.domain.Actor;
 import jobapply.domain.AgentRun;
+import jobapply.domain.CheckSchedule;
 import jobapply.domain.Job;
 import jobapply.domain.JobBucket;
 import jobapply.domain.JobEvent;
 import jobapply.domain.JobStatus;
+import jobapply.domain.LeadNotes;
 import jobapply.domain.LeadStatus;
 import jobapply.domain.Phase;
+import jobapply.domain.PortalState;
 import jobapply.domain.PrepState;
 import jobapply.domain.ProjectSpec;
-import jobapply.domain.HiringRound;
+import jobapply.domain.ResumeChoice;
 import jobapply.domain.SessionRecord;
 import jobapply.domain.SubRun;
 import jobapply.domain.Timestamps;
-import jobapply.harness.policies.SubmitWords;
 import jobapply.persistence.AttachmentStore;
 import jobapply.persistence.JobLedger;
 import jobapply.persistence.SessionCompactions;
@@ -49,12 +51,11 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * 界面上的只读视图（C005-ui「后端要补的只读接口」）：Job、Session、Project 的摘要，以及把一段对话
  * （{@link AgentRun.Turn}）折叠成消息流——工具结果并进前一条 Agent 消息，系统说明和页面不显示。
- * {@code tools} 只给名字、一句说明和结果的第一行（旧界面用）；{@code steps}（C006-agent）按时间给出思考和每次工具调用的
- * 参数、结果（截到 {@link #RESULT_TEXT} 字）、状态和时间。对话里本来就不存快照全文。
+ * {@code steps}（C006-agent）按时间给出思考和每次工具调用的参数、结果（截到 {@link #RESULT_TEXT} 字）、状态和时间
+ * （P-003 D 起只出这一份，旧的 {@code tools} 摘要已删）。对话里本来就不存快照全文。
  */
 final class Views {
 
-    private static final int RESULT_LINE = 160;
     static final int RESULT_TEXT = 4_000;
     private static final Set<Phase> APPLIED = EnumSet.of(Phase.APPLIED, Phase.SCREENING, Phase.ASSESSMENT,
             Phase.INTERVIEW, Phase.OFFER);
@@ -67,45 +68,9 @@ final class Views {
                    String phase, String prepState, String label, String verified, String officialUrl, String note,
                    String application, String appliedAt, String lastCheckedAt, String nextCheckAt,
                    boolean pageLooksSubmitted, List<PhaseEvent> events, boolean due, String bucket,
-                   boolean canStart, Map<?, ?> resumeChoice, List<RoundView> rounds, String outcomeReason,
-                   String closedAt, boolean canReopen, String followup, PortalCheckView portalCheck,
-                   ProposalView proposal, String portalStage, String checking) {
-    }
-
-    /** 最近一次查官网（C026，job.md 的 {@code portal_check}）。{@code result}：found / needs_login / not_found。 */
-    record PortalCheckView(String result, String stage, String quote, String url, String checkedAt) {
-    }
-
-    /** 等用户核准的官网状态建议（C026，job.md 的 {@code status_proposal}）。 */
-    record ProposalView(String stage, String quote, String url, String at, String phase, String outcome,
-                        ProposedRound round) {
-    }
-
-    /** 建议记的一轮：官网上的叫法、类型（{@link HiringRound#TYPES}）、结果（pending / passed / failed 或空）。 */
-    record ProposedRound(String name, String type, String result) {
-    }
-
-    static PortalCheckView portalCheck(Job job) {
-        if (!(job.extra().get("portal_check") instanceof Map<?, ?> map)) {
-            return null;
-        }
-        return new PortalCheckView(text(map, "result"), text(map, "stage"), text(map, "quote"), text(map, "url"),
-                text(map, "checked_at"));
-    }
-
-    static ProposalView proposal(Job job) {
-        if (!(job.extra().get("status_proposal") instanceof Map<?, ?> map)) {
-            return null;
-        }
-        ProposedRound round = map.get("round") instanceof Map<?, ?> r && text(r, "name") != null
-                ? new ProposedRound(text(r, "name"), text(r, "type"), text(r, "result")) : null;
-        return new ProposalView(text(map, "stage"), text(map, "quote"), text(map, "url"), text(map, "at"),
-                text(map, "phase"), text(map, "outcome"), round);
-    }
-
-    private static String text(Map<?, ?> map, String key) {
-        Object value = map.get(key);
-        return value == null || value.toString().isBlank() ? null : value.toString();
+                   boolean canStart, Map<String, Object> resumeChoice, List<RoundView> rounds, String outcomeReason,
+                   String closedAt, boolean canReopen, String followup, PortalState.Check portalCheck,
+                   PortalState.Proposal proposal, String checking) {
     }
 
     /**
@@ -113,14 +78,13 @@ final class Views {
      * （正文用 {@code GET /api/jobs/{id}/rounds/{seq}/review} 读）；{@code topics} 是复盘里每道题的主题。
      */
     record RoundView(int seq, String name, String type, String scheduledAt, String happenedAt, String format,
-                     String interviewerRole, String result, String resultSource, boolean review, int questionCount,
-                     List<String> topics) {
+                     String interviewerRole, String result, boolean review, int questionCount, List<String> topics) {
     }
 
     static List<RoundView> rounds(Job job, LocalDate today) {
-        return HiringRound.of(job).stream().map(r -> new RoundView(r.seq(), r.name(), r.type(), r.scheduledAt(),
-                r.happenedAt(), r.format(), r.interviewerRole(), r.effectiveResult(today), r.resultSource(),
-                r.review() != null, r.questionCount(), r.topics())).toList();
+        return job.rounds().list().stream().map(r -> new RoundView(r.seq(), r.name(), r.type(), r.scheduledAt(),
+                r.happenedAt(), r.format(), r.interviewerRole(), r.effectiveResult(today), r.review() != null,
+                r.questionCount(), r.topics())).toList();
     }
 
     /**
@@ -169,9 +133,6 @@ final class Views {
     record ProjectSummary(String id, String title, String status, List<SessionSummary> sessions, Counts counts) {
     }
 
-    record ToolStep(String name, String summary, String result) {
-    }
-
     /**
      * 过程里的一步。
      *
@@ -190,35 +151,33 @@ final class Views {
     }
 
     /**
-     * 一条消息。{@code role} 是 {@code user} 或 {@code assistant}；用户的消息 {@code tools}、{@code steps} 为空，
+     * 一条消息。{@code role} 是 {@code user} 或 {@code assistant}；用户的消息 {@code steps} 为空，
      * Agent 的消息 {@code attachments} 为空。{@code kind}（C006-fix-final-reply）：模型的消息为 null；
-     * {@link #REPORT} 是申请线程回报 / 工作台记下的结果（通知卡，不并进上一轮）；{@link #STATUS} 是一次运行的结束说明。
+     * {@code report} 是申请线程回报（通知卡，不并进上一轮）；{@code status} 是一次运行的结束说明
+     * （都取自 {@link AgentRun.Turn#kind}）。
      */
-    record ChatMessage(String role, String text, List<ToolStep> tools, List<ProcessStep> steps, String at,
-                       List<ChatAttachment> attachments, String kind) {
+    record ChatMessage(String role, String text, List<ProcessStep> steps, String at, List<ChatAttachment> attachments,
+                       String kind) {
 
-        static final String REPORT = "report";
-        static final String STATUS = "status";
         /** 上下文压缩断点（P-002）：{@code text} 是摘要，放在断点处；界面是一条可折叠的分隔条，上面的原文照常显示。 */
         static final String COMPACTION = "compaction";
 
-        ChatMessage(String role, String text, List<ToolStep> tools, List<ProcessStep> steps, String at,
-                    List<ChatAttachment> attachments) {
-            this(role, text, tools, steps, at, attachments, null);
+        ChatMessage(String role, String text, List<ProcessStep> steps, String at, List<ChatAttachment> attachments) {
+            this(role, text, steps, at, attachments, null);
         }
     }
 
     /**
-     * 一次 Subagent 运行（C030）：{@link SubRun} 的字段；{@code messages} 是它的步骤（列表和事件里为 null，
-     * 读单个时才带）。
+     * 一次 Subagent 运行（C030）：{@link SubRun} 的字段（不出界面不读的 {@code depth}）；{@code messages} 是它的步骤
+     * （列表和事件里为 null，读单个时才带）。
      */
-    record SubRunView(String id, String mode, int depth, String parentRunId, String project, String session,
+    record SubRunView(String id, String mode, String parentRunId, String project, String session,
                       String job, String task, String status, String startedAt, String endedAt, String result,
                       List<ChatMessage> messages) {
     }
 
     static SubRunView subRun(SubRun run, boolean withSteps) {
-        return new SubRunView(run.id(), run.mode(), run.depth(), run.parentRunId(), run.project(), run.session(),
+        return new SubRunView(run.id(), run.mode(), run.parentRunId(), run.project(), run.session(),
                 run.job(), run.task(), run.status(), run.startedAt(), run.endedAt(), run.result(),
                 withSteps ? messages(run.turns(), null, null) : null);
     }
@@ -277,31 +236,33 @@ final class Views {
                 .toList();
         Optional<ApplicationStatus> status = applications.statusIfAny(job.id());
         String application = status.map(ApplicationStatus::status).orElse(null);
-        // 模型 finish 时判断的（page_shows_submitted，存在 AgentRun 里），不再从给人看的文字里找（C006-fix-runtime-2）
-        // 旧记录没有 lastPage：退回原来按给人看的那句话判断
-        boolean looksSubmitted = applications.run(job.id()).map(run -> run.lastPage() != null ? run.pageShowsSubmitted()
-                : status.map(ApplicationStatus::message).filter(message -> message.contains(SubmitWords.SUBMITTED_NOTICE))
-                        .isPresent()).orElse(false);
+        // 模型 finish 时判断的（page_shows_submitted，存在 AgentRun 里）；没有 lastPage 的旧记录已由迁移补上
+        boolean looksSubmitted = applications.run(job.id()).map(AgentRun::pageShowsSubmitted).orElse(false);
+        LeadNotes notes = job.leadNotes();
+        CheckSchedule schedule = job.schedule();
+        PortalState portal = job.portal();
+        ResumeChoice resume = job.resumeChoice();
+        boolean closed = job.status().phase() == Phase.CLOSED;
         return new JobView(job.id(), job.project(), job.posting().company(), job.posting().title(),
                 job.posting().city(), job.posting().type(), job.posting().url(), job.posting().site(),
                 job.posting().source(), job.discoveredIn(), job.status().leadStatus().value(),
                 job.status().skipReason(), job.status().phase() == null ? null : job.status().phase().value(),
                 job.status().prepState() == null ? null : job.status().prepState().value(), job.status().label(),
-                job.extraString("verified"), job.extraString("official_url"), job.extraString("lead_note"),
-                application, job.extraString("applied_at"), job.extraString("last_checked_at"),
-                job.extraString("next_check_at"), looksSubmitted, events, job.checkDue(today),
+                notes.verified(), notes.officialUrl(), notes.note(),
+                application, schedule.appliedAt(), schedule.lastCheckedAt(),
+                schedule.nextCheckAt(), looksSubmitted, events, job.checkDue(today),
                 JobBucket.of(job.status(), application).value(),
                 application == null && job.status().canStartApplication()
                         && job.posting().url() != null && !job.posting().url().isBlank(),
                 // C008 简历排名：job.md 里 resume_choice 原样给前端（asset、file、ranking、suggestions、at，或 skipped）
-                job.extra().get("resume_choice") instanceof Map<?, ?> choice ? choice : null,
+                resume == null ? null : resume.toMap(),
                 rounds(job, today),
                 // C024：结束的原因（用户写的原话）、时间，能不能撤销（用户记的投递失败 / 不投了）
-                job.status().phase() == Phase.CLOSED ? job.extraString("outcome_reason") : null,
-                job.status().phase() == Phase.CLOSED ? job.extraString("closed_at") : null,
+                closed ? job.closure().outcomeReason() : null,
+                closed ? job.closure().closedAt() : null,
                 JobLedger.canReopen(job), followup,
-                // C026：最近一次查官网、等核准的建议、核准过的官网说法、在不在查
-                portalCheck(job), proposal(job), job.extraString("portal_stage"), checking);
+                // C026：最近一次查官网、等核准的建议、在不在查
+                portal.check(), portal.proposal(), checking);
     }
 
     /**
@@ -469,35 +430,29 @@ final class Views {
             }
         }
         List<ChatMessage> out = new ArrayList<>();
-        // 当前这条 Agent 消息：工具调用 id → 在 tools、steps 里的位置
-        Map<String, Integer> open = new LinkedHashMap<>();
+        // 当前这条 Agent 消息：工具调用 id → 在 steps 里的位置
         Map<String, Integer> openSteps = new LinkedHashMap<>();
-        List<ToolStep> tools = null;
         List<ProcessStep> steps = null;
         for (int i = 0; i < all.size(); i++) {
             SessionRepository.TimedTurn timed = all.get(i);
             AgentRun.Turn turn = timed.turn();
             for (SessionCompactions.Record compaction : compactions) {
                 if (compaction.from() == i && i < turns.size()) {
-                    out.add(new ChatMessage(AgentRun.Turn.ASSISTANT, compaction.summary(), List.of(), List.of(),
+                    out.add(new ChatMessage(AgentRun.Turn.ASSISTANT, compaction.summary(), List.of(),
                             compaction.at(), List.of(), ChatMessage.COMPACTION));
-                    tools = null;
                     steps = null;
                 }
             }
             switch (turn.role()) {
                 case AgentRun.Turn.USER -> {
-                    out.add(new ChatMessage(AgentRun.Turn.USER, turn.text(), List.of(), List.of(), timed.at(),
+                    out.add(new ChatMessage(AgentRun.Turn.USER, turn.text(), List.of(), timed.at(),
                             turn.attachments().stream().map(a -> new ChatAttachment(a.id(), a.name(),
                                     a.contentType(), AttachmentStore.isImage(a.contentType()),
                                     attachmentUrl + "/" + a.id())).toList()));
-                    tools = null;
                     steps = null;
                 }
                 case AgentRun.Turn.ASSISTANT -> {
-                    tools = new ArrayList<>();
                     steps = new ArrayList<>();
-                    open.clear();
                     openSteps.clear();
                     if (turn.thinking() != null && !turn.thinking().isBlank()) {
                         steps.add(thinking(turn.thinking().strip()));
@@ -513,27 +468,20 @@ final class Views {
                                 && !summary.isBlank()) {
                             text.append(text.isEmpty() ? "" : "\n\n").append(summary.strip());
                         }
-                        open.put(call.id(), tools.size());
-                        tools.add(new ToolStep(call.name(), summary(call.name(), args), null));
                         openSteps.put(call.id(), steps.size());
                         ProcessStep step = new ProcessStep("tool", null, call.name(), summary(call.name(), args), args,
                                 null, "running", null, null);
                         AgentRun.ToolResult pending = liveResults.get(call.id());
                         steps.add(pending == null ? step : withResult(step, pending));
                     }
-                    out.add(new ChatMessage(AgentRun.Turn.ASSISTANT, text.isEmpty() ? null : text.toString(), tools,
+                    out.add(new ChatMessage(AgentRun.Turn.ASSISTANT, text.isEmpty() ? null : text.toString(),
                             steps, timed.at(), List.of()));
                 }
                 case AgentRun.Turn.TOOL -> {
-                    if (tools == null) {
+                    if (steps == null) {
                         continue;
                     }
                     for (AgentRun.ToolResult result : turn.results()) {
-                        Integer at = open.get(result.id());
-                        if (at != null) {
-                            ToolStep step = tools.get(at);
-                            tools.set(at, new ToolStep(step.name(), step.summary(), firstLine(result.text())));
-                        }
                         Integer stepAt = openSteps.get(result.id());
                         if (stepAt != null) {
                             steps.set(stepAt, withResult(steps.get(stepAt), result));
@@ -542,15 +490,10 @@ final class Views {
                 }
                 case AgentRun.Turn.NOTE -> {
                     // 申请线程的回报（C006-fix 第 2 节）是一张通知卡，结束说明是这一轮末尾的状态行（C006-fix-final-reply）；
-                    // 别的 note 只给模型看
-                    String prefix = turn.text() == null ? null
-                            : turn.text().startsWith(SessionRunner.REPORT) ? SessionRunner.REPORT
-                            : turn.text().startsWith(AgentRun.Turn.STATUS) ? AgentRun.Turn.STATUS : null;
-                    if (prefix != null) {
-                        out.add(new ChatMessage(AgentRun.Turn.ASSISTANT, turn.text().substring(prefix.length()),
-                                List.of(), List.of(), timed.at(), List.of(),
-                                prefix.equals(SessionRunner.REPORT) ? ChatMessage.REPORT : ChatMessage.STATUS));
-                        tools = null;
+                    // 别的 note（kind 为空）只给模型看
+                    if (turn.kind() != null) {
+                        out.add(new ChatMessage(AgentRun.Turn.ASSISTANT, turn.shownText(), List.of(), timed.at(),
+                                List.of(), turn.kind()));
                         steps = null;
                     }
                 }
@@ -567,10 +510,7 @@ final class Views {
         if (text.length() > RESULT_TEXT) {
             text = text.substring(0, RESULT_TEXT) + "…（结果太长，只显示开头）";
         }
-        // 旧记录没有状态：按结果的开头判断
-        String status = result.status() != null ? result.status()
-                : AgentRun.ToolResult.statusOf(result.text());
-        return new ProcessStep(step.kind(), null, step.name(), step.summary(), step.args(), text, status,
+        return new ProcessStep(step.kind(), null, step.name(), step.summary(), step.args(), text, result.status(),
                 result.startedAt(), endedAt(result));
     }
 
@@ -615,14 +555,6 @@ final class Views {
             default -> null;
         };
         return value == null ? "" : value;
-    }
-
-    private static String firstLine(String text) {
-        if (text == null) {
-            return "";
-        }
-        String line = text.strip().split("\n", 2)[0].strip();
-        return line.length() > RESULT_LINE ? line.substring(0, RESULT_LINE) + "…" : line;
     }
 
     private static Map<String, Object> args(String json) {

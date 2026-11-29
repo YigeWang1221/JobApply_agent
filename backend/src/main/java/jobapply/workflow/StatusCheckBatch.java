@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import jobapply.domain.PortalState;
 import jobapply.domain.Job;
 import jobapply.domain.Phase;
 import jobapply.harness.policies.BrowserToolPolicy;
@@ -297,8 +298,9 @@ public final class StatusCheckBatch {
         try {
             Job now = threads.job(jobId);
             String at = checkedAt(now);
-            if (at != null && !at.equals(before) && now.extra().get("portal_check") instanceof Map<?, ?> check) {
-                switch (String.valueOf(check.get("result"))) {
+            PortalState.Check check = now.portal().check();
+            if (at != null && !at.equals(before) && check != null) {
+                switch (String.valueOf(check.result())) {
                     case "found" -> checkFound++;
                     case "needs_login" -> {
                         checkNeedsLogin++;
@@ -324,9 +326,8 @@ public final class StatusCheckBatch {
     }
 
     /** 记下这份申请整批查完后要给用户开的网址：Agent 停下时的那页，没有时用投递网址。 */
-    private void toOpen(Job job, Map<?, ?> check) {
-        Object url = check.get("url");
-        String target = url == null || String.valueOf(url).isBlank() ? job.posting().url() : String.valueOf(url);
+    private void toOpen(Job job, PortalState.Check check) {
+        String target = check.url() == null ? job.posting().url() : check.url();
         if (target != null && !target.isBlank()) {
             checkToOpen.put(job.id(), target);
         }
@@ -362,8 +363,8 @@ public final class StatusCheckBatch {
     }
 
     private static String checkedAt(Job job) {
-        return job.extra().get("portal_check") instanceof Map<?, ?> check && check.get("checked_at") != null
-                ? String.valueOf(check.get("checked_at")) : null;
+        PortalState.Check check = job.portal().check();
+        return check == null ? null : check.checkedAt();
     }
 
     /** 这个 Job 投递网址所在的网站（{@link BrowserToolPolicy#siteOf}）；读不出时为 null（不限这个网站）。 */

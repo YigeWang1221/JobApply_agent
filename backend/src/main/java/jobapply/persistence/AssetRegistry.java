@@ -20,6 +20,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
+import jobapply.domain.ResumeChoice;
 import jobapply.domain.Ids;
 import jobapply.domain.Job;
 import jobapply.domain.Timestamps;
@@ -265,8 +266,9 @@ public final class AssetRegistry {
                     LOG.warn("升级原件分类时读不了 {}/{}：{}", projectId, jobId, e.getMessage());
                     continue;
                 }
-                if (job.extra().get("resume_choice") instanceof Map<?, ?> choice
-                        && choice.get("asset") instanceof String key) {
+                ResumeChoice choice = job.resumeChoice();
+                if (choice != null && choice.asset() != null) {
+                    String key = choice.asset();
                     chosen.computeIfAbsent(key, k -> new TreeSet<>()).add(projectId);
                     used.computeIfAbsent(key, k -> new TreeSet<>()).add(projectId);
                 }

@@ -13,13 +13,13 @@ import java.util.List;
  * @param fileSlots    {@code ask_user} 带的上传位置
  *                     （浏览器断开不再存在这里，由全局的连接状态推出来，C006-fix-browser 第 1 节；旧文件里的
  *                     {@code disconnected} 键读的时候忽略）
- * @param state        申请状态（C019）：现在在哪一步、计划、字段清单、决定；旧记录里只有 {@code plan}，读的时候由
- *                     {@code JobThreadStore} 换成 {@code state.steps}
+ * @param state        申请状态（C019）：现在在哪一步、计划、字段清单、决定（C019 之前只有 {@code plan} 的旧记录已由
+ *                     {@code StorageMigration} 一次性改成 {@code state.steps}）
  * @param files        已经复制到 {@code uploads/<job-id>/} 的文件，编号从 1 开始
  * @param round        报告第几轮（定稿后用户要求修改时加一）
  * @param error        失败的原因；没有时为 null
  * @param lastPage     浏览器那边的状态（C006-fix-runtime-2）：最后的页面地址（接着做时按它认回原页）、用户批准过的一次点击、
- *                     结束时页面是否像已经投递；旧记录里没有，为 null
+ *                     结束时页面是否像已经投递；还没跑过一轮时为 null
  */
 public record AgentRun(
         String project,
@@ -169,10 +169,12 @@ public record AgentRun(
      * @param results  {@code tool} 的结果（不含快照全文）
      * @param thinking {@code assistant} 时供应商真的给出的思考原文（C006-agent）；给界面看，OpenAI 兼容格式下同一次运行里
      *                 还作为 {@code reasoning_content} 发回给模型（{@link jobapply.harness.context.Conversation}）。没有时为 null
-     * @param attachments {@code user} 时用户附的文件（C006 附件）；旧记录里没有，为空
+     * @param attachments {@code user} 时用户附的文件（C006 附件）；没有时为空
+     * @param kind     {@code note} 的种类（P-003 D）：{@link #REPORT_KIND} 申请线程的回报、{@link #STATUS_KIND} 一次运行的
+     *                 结束说明；只给模型看的 note 和别的角色为 null。界面按它显示，不再解码文字前缀（前缀文字照样发给模型）
      */
     public record Turn(String role, String text, List<ToolCall> calls, List<ToolResult> results, String thinking,
-                       List<Attachment> attachments) {
+                       List<Attachment> attachments, String kind) {
 
         public static final String USER = "user";
         public static final String NOTE = "note";
@@ -185,6 +187,13 @@ public record AgentRun(
          * 模型下一次也看得到。
          */
         public static final String STATUS = "系统说明（这次运行怎么停下的，不是用户说的话）：";
+        /**
+         * 申请线程一次运行结束的回报（C006-fix 第 2 节）：记在发起它的 Session 的对话里，存成以它开头的 note；
+         * 界面是一张通知卡（{@link #REPORT_KIND}）。
+         */
+        public static final String REPORT = "系统通知（申请线程的回报，不是用户说的话）：";
+        public static final String REPORT_KIND = "report";
+        public static final String STATUS_KIND = "status";
 
         public Turn {
             calls = calls == null ? List.of() : List.copyOf(calls);
@@ -192,12 +201,17 @@ public record AgentRun(
             attachments = attachments == null ? List.of() : List.copyOf(attachments);
         }
 
+        public Turn(String role, String text, List<ToolCall> calls, List<ToolResult> results, String thinking,
+                    List<Attachment> attachments) {
+            this(role, text, calls, results, thinking, attachments, null);
+        }
+
         public Turn(String role, String text, List<ToolCall> calls, List<ToolResult> results, String thinking) {
-            this(role, text, calls, results, thinking, null);
+            this(role, text, calls, results, thinking, null, null);
         }
 
         public Turn(String role, String text, List<ToolCall> calls, List<ToolResult> results) {
-            this(role, text, calls, results, null, null);
+            this(role, text, calls, results, null, null, null);
         }
 
         public static Turn user(String text) {
@@ -214,7 +228,18 @@ public record AgentRun(
 
         /** 结束说明（{@link #STATUS}）。 */
         public static Turn status(String text) {
-            return note(STATUS + text);
+            return new Turn(NOTE, STATUS + text, null, null, null, null, STATUS_KIND);
+        }
+
+        /** 申请线程的回报（{@link #REPORT}）。 */
+        public static Turn report(String text) {
+            return new Turn(NOTE, REPORT + text, null, null, null, null, REPORT_KIND);
+        }
+
+        /** 界面上显示的文字：回报和结束说明去掉发给模型的前缀。 */
+        public String shownText() {
+            String prefix = REPORT_KIND.equals(kind) ? REPORT : STATUS_KIND.equals(kind) ? STATUS : "";
+            return text != null && text.startsWith(prefix) ? text.substring(prefix.length()) : text;
         }
 
         public static Turn page(String text) {
@@ -238,7 +263,7 @@ public record AgentRun(
     }
 
     /**
-     * 一次工具调用的结果（C006-agent 加了状态和用时，旧记录里没有，为 null）。
+     * 一次工具调用的结果（C006-agent 加了状态和用时；没有状态的旧记录已由 {@code StorageMigration} 补上）。
      *
      * @param status    {@link #DONE} / {@link #FAILED} / {@link #REJECTED}（被守卫拒绝或没有执行）
      * @param startedAt 开始执行的时间（ISO 字符串）
@@ -259,18 +284,9 @@ public record AgentRun(
             this(id, name, text, status, null, null);
         }
 
-        /** 执行完了：记下开始时间和用时。状态是产生结果时定下的；没定的才按结果的开头猜（{@link #statusOf}）。 */
+        /** 执行完了：记下开始时间和用时。状态是产生结果时定下的（{@code ToolOutcome}）。 */
         public ToolResult timed(String startedAt, long ms) {
-            return new ToolResult(id, name, text, status != null ? status : statusOf(text), startedAt, ms);
-        }
-
-        /** 按结果的开头猜状态：只给没有记状态的旧记录、没有定状态的结果兜底，不作为新结果的依据。 */
-        public static String statusOf(String text) {
-            String head = text == null ? "" : text.strip();
-            if (head.startsWith("被拒绝") || head.startsWith("没有点") || head.startsWith("没有执行")) {
-                return REJECTED;
-            }
-            return head.startsWith("失败") || head.startsWith("没有开始") ? FAILED : DONE;
+            return new ToolResult(id, name, text, status != null ? status : DONE, startedAt, ms);
         }
     }
 

@@ -84,11 +84,11 @@ public final class WorkbenchTools {
         Job current = jobs.load(ctx.project(), ctx.job());
         if (JobLedger.alreadyApplied(current.status())) {
             return ToolOutcome.done(call, "已经记为已投递了（" + current.status().label() + "），投递时间 "
-                    + current.extraString("applied_at") + "。没有再记一次。");
+                    + current.schedule().appliedAt() + "。没有再记一次。");
         }
         try {
             Job job = ledger.markSubmitted(ctx.project(), ctx.job(), ctx.session(), note);
-            return ToolOutcome.done(call, "记为已投递（" + job.status().label() + "），" + job.extraString("next_check_at")
+            return ToolOutcome.done(call, "记为已投递（" + job.status().label() + "），" + job.schedule().nextCheckAt()
                     + " 提醒用户去看状态。不要再动页面；用一句话告诉用户记下了，之后的笔试、面试在这个工作台的后续段里聊。");
         } catch (IllegalArgumentException | IllegalTransitionException e) {
             return ToolOutcome.failed(call, "失败：" + e.getMessage());

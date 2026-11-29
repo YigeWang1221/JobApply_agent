@@ -113,8 +113,8 @@ closed      已结束
 
 ### 表 0：候选池（`tracker/leads.md`，C002 起草时提出，用户确认，2026-10-22）
 
-| 公司 | 岗位 | 城市 | 类型 | 状态 | 评分 | 资格 | 发现于 | 链接 | 不投原因 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 公司 | 岗位 | 城市 | 类型 | 状态 | 发现于 | 链接 | 不投原因 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
 
 按公司分组，同一家公司的岗位排在一起；`converted` 的排到最后。「状态」是 `lead_status`，「发现于」是 Session。
 
@@ -134,11 +134,14 @@ closed      已结束
 | 最近动态 | 10-20 | 最近一次轮次或状态变化的日期 |
 | 最近核验 | 10-21 | `last_checked_at`，最近一次去官网或邮件查看状态的时间 |
 | 同步 | ✓ / ⚠ unknown | 是否处于 unknown（用户未同步）；鼠标悬停显示距最近动态的天数 |
-| 下一步 | 准备系统设计 | |
 
 行按阶段分组排序：`prep` → `interview` → `assessment` → `screening` → `applied` → `offer` → `closed`。进行中的排在前面，已结束的排在最后。
 
-全局表多一列 **Project**。每个 Project 的 `tracker/` 下有一组同名的 md 和 csv：`leads`、`applications`、`rounds`（用户已确认，2026-10-22）。每次状态变化时两种格式一起重新生成；md 给人和 AI 读，csv 展开全部字段，可以直接用 Excel 打开。 csv 包括岗位 ID、官方链接、材料、额度等全部字段。
+全局表多一列 **Project**。每个 Project 的 `tracker/` 下有一组同名的 md 和 csv：`leads`、`applications`、`rounds`（用户已确认，2026-10-22）。每次状态变化后两种格式一起重新生成；md 给人和 AI 读，csv 展开全部字段，可以直接用 Excel 打开。 csv 包括岗位 ID、官方链接、材料、额度等全部字段。
+
+**评分 / 资格 / 下一步 / 阻塞四列已删（P-003 用户确认）**：用户不手工编辑 `job.md`，md 和 csv 都不再有 `score`、`eligibility`、`next_action`、`blocker`；`job.md` 里已有的这些手工键原样保留，只是不进台账。
+
+**台账异步生成（P-003）**：`JobLedger` 写完 `job.md` 和事件以后只登记「哪个 Project / Session 变了」，台账（含 `jobs-index.md`、`exports/applications.csv`、复盘汇总）和 `session.md` 的标签由后台线程在写锁外去抖（约 300 ms）合并后重新生成，最后写文件时才进锁；所以台账比 `job.md` 晚一点点更新，界面不读台账，不受影响。
 
 ### 表 2：轮次表（`tracker/rounds.md`）
 

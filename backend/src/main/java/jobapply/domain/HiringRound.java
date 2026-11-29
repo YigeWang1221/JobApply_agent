@@ -118,7 +118,7 @@ public record HiringRound(
     /** 一个 Job 的全部轮次，按 seq 排好；job.md 里没有或写坏了的条目跳过。 */
     public static List<HiringRound> of(Job job) {
         List<HiringRound> rounds = new ArrayList<>();
-        if (job.extra().get("rounds") instanceof List<?> list) {
+        if (job.extra().get(Rounds.KEY) instanceof List<?> list) {
             for (Object item : list) {
                 if (item instanceof Map<?, ?> map) {
                     try {

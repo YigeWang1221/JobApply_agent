@@ -519,7 +519,7 @@ public final class ControlTools {
         String jd = jobs.jdSnapshot(run.project(), run.job());
         out.append(jd.isEmpty() ? "（没有存 JD 快照：看岗位页面，或者用 browser_navigate 打开岗位链接读）" : jd);
         if (jobs.exists(run.project(), run.job())) {
-            String note = jobs.load(run.project(), run.job()).extraString("lead_note");
+            String note = jobs.load(run.project(), run.job()).leadNotes().note();
             if (note != null && !note.isBlank()) {
                 out.append("\n\n# 候选备注\n\n").append(note.strip());
             }

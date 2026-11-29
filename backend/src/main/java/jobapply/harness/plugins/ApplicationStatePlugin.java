@@ -113,7 +113,7 @@ public final class ApplicationStatePlugin implements Plugin {
             profileSummary = null;
         }
         String jobNote = bench.jobs().exists(run.project(), run.job())
-                ? bench.jobs().load(run.project(), run.job()).extraString("lead_note") : null;
+                ? bench.jobs().load(run.project(), run.job()).leadNotes().note() : null;
         if (jobNote != null && jobNote.isBlank()) {
             jobNote = null;
         }

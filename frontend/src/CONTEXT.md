@@ -10,7 +10,7 @@ JobApply 前端 React 19 + TypeScript 单页应用源码（共 58 个文件）�
 | `main.tsx` | 应用入口：初始化主题、`macapp` 样式标记与 `shell.onBack`，挂载 `<StorageGate><App /></StorageGate>` |
 | `App.tsx` | 主框架 `App`、可折叠侧栏 `Sidebar` / `SidebarRail`、工作台状态圆点与路由内容切换 |
 | `route.ts` | 无依赖 Hash 路由（`Route`、`parseRoute`、`go`、`replaceRoute`）与内存返回栈（`back`、`pruneStack`、`useCanGoBack`） |
-| `api.ts` | 后端 REST 封装 `api`、`ApiError`、`errorText` 及全量接口类型定义 |
+| `api.ts` | 后端 REST 封装 `api`、`ApiError`、`errorText` 及全量接口类型定义（P-003 D：删了 `ToolStep` 与后端输出但前端不读的字段，Agent 消息只有 `steps`） |
 | `shell.ts` | macOS 原生桥 `shell`（封装 `window.webkit.messageHandlers.jobapply` 与 `window.__jobapplyShell`） |
 | `theme.ts` | 主题切换 `initTheme`、`applyTheme`、`useTheme`（`system` / `light` / `dark`，持久化于 `jobapply:theme`） |
 | `status.tsx` | 三领域状态映射（`LEAD`/`PREP`/`PHASE`/`OUTCOME`/`APPLICATION`/`FOLLOWUP`）及共用组件 `JobState`、`CheckChip`、`SubmitConfirm`、`OutcomeDialog` |
@@ -19,7 +19,7 @@ JobApply 前端 React 19 + TypeScript 单页应用源码（共 58 个文件）�
 | `DeleteConfirm.tsx` / `DiscardWorkspace.tsx` | 删除 Project/Session（移入 `storage/.trash/`）与关闭/删除工作台确认框 |
 | `RenameTitle.tsx` / `ResizeHandle.tsx` | 标题/侧栏行内改名组件；`ResizeHandle` / `ResizablePanel` 左右拖拽伸缩（`KEEP_MAIN = 400`） |
 | `styles.css` | 暖纸/森林绿 CSS 变量设计体系（`:root`、`:root[data-theme="dark"]` 与系统深色适配） |
-| `chat/` (13 文件) | 对话核心：`eventStream.ts`（SSE 单通道复用）、`useLiveUpdates.ts`、`process.ts`（`toTurns` 轮次折叠）、`MessageList.tsx`、`ProcessBlock.tsx`、`SubRuns.tsx`、`Composer.tsx`、`Markdown.tsx`、`CopyButton.tsx`、`ChatSkeleton.tsx`、`icons.tsx`、`draft.ts`、`useAttachments.ts` |
+| `chat/` (13 文件) | 对话核心：`eventStream.ts`（SSE 单通道复用）、`useLiveUpdates.ts`、`process.ts`（`toTurns` 轮次折叠；过程只读后端 `steps`，状态由后端给）、`MessageList.tsx`、`ProcessBlock.tsx`、`SubRuns.tsx`、`Composer.tsx`、`Markdown.tsx`、`CopyButton.tsx`、`ChatSkeleton.tsx`、`icons.tsx`、`draft.ts`、`useAttachments.ts` |
 | `dashboard/` (16 文件) | Dashboard 看板：`Dashboard.tsx`（`Tab`/`TabBar`/`TabBody`）、`metrics.ts`、`CheckBar.tsx`、`Kpis.tsx`、`Approvals.tsx`、`RecentSessions.tsx`、`Funnel.tsx`、`Weekly.tsx`、`Upcoming.tsx`、`FollowUps.tsx`、`Reviews.tsx`、`Board.tsx`、`Failures.tsx`、`Timeline.tsx`、`LeadPool.tsx`、`AppsTable.tsx` |
 | `pages/` (17 文件) | 页面视图：`Global.tsx`（Project/Dashboard 合并页）、`SessionPage.tsx`、`JobPage.tsx`（申请工作台与后续段）、`Settings.tsx`、`StorageLocation.tsx`（含 `StorageGate`）、`ModelSettings.tsx`、`WorkerSettings.tsx`、`ToolCallSettings.tsx`、`CheckSettings.tsx`、`UsageSettings.tsx`（P-002「用量」：概览 KPI + 日历热力图 / 模型堆叠柱 + 明细）、`PersonalSettings.tsx`、`RagSettings.tsx`、`SkillSettings.tsx`（P-002 Skill 导入/启停/删除卡片，挂在「运行」子页）、`Assets.tsx`、`Sources.tsx`、`ImportReview.tsx`、`Profile.tsx` |
 

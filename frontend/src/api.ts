@@ -499,7 +499,6 @@ export interface JobView {
   // 查官网状态（C026）：最近一次查到的、等用户核准的建议、最近核准的官网阶段名、是否在排队 / 在查
   portalCheck?: PortalCheck | null;
   proposal?: StatusProposal | null;
-  portalStage?: string | null;
   checking?: "queued" | "running" | null;
 }
 
@@ -552,7 +551,6 @@ export interface RoundView {
   interviewerRole: string | null;
   // pending / passed / failed / cancelled / unknown
   result: string;
-  resultSource: string | null;
   // 写过复盘：正文用 api.roundReview 读
   review: boolean;
   questionCount: number;
@@ -640,19 +638,8 @@ export interface ProjectSummary {
   counts: ProjectCounts;
 }
 
-// 一次工具调用：名字、一句说明（取自参数）、结果的第一行
+// 一次工具调用的状态（后端每一步都给）
 export type StepStatus = "running" | "done" | "failed" | "rejected";
-
-// 现在后端只给 name / summary / 结果首行；args、完整结果、状态和时间由 C006-agent 补，有了就显示
-export interface ToolStep {
-  name: string;
-  summary: string;
-  result: string | null;
-  args?: Record<string, unknown> | null;
-  status?: StepStatus | null;
-  startedAt?: string | null;
-  endedAt?: string | null;
-}
 
 // C006-agent 的过程步骤（按时间排列）。thinking 只在模型供应商真的给了思考内容时出现
 export interface ProcessStep {
@@ -670,7 +657,7 @@ export interface ProcessStep {
 export type ChatMessage =
   | { role: "user"; text: string; at: string | null; attachments?: SentAttachment[] | null }
   | {
-    role: "assistant"; text: string | null; tools: ToolStep[]; steps?: ProcessStep[] | null; at: string | null;
+    role: "assistant"; text: string | null; steps: ProcessStep[]; at: string | null;
     // C006-fix-final-reply：report 申请线程回报（界面不显示，2026-11-07）；status 一次运行的结束说明；模型的消息没有
     // P-002：compaction 上下文压缩断点，text 是摘要；放在断点处，上面的原文照常显示
     kind?: "report" | "status" | "compaction" | null;
@@ -680,7 +667,6 @@ export type ChatMessage =
 export interface SubRunView {
   id: string;
   mode: string;
-  depth: number;
   parentRunId: string | null;
   project: string;
   session: string | null;

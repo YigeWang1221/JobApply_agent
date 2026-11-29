@@ -133,7 +133,7 @@
 
 ### 9.2 统一 Job Thread（单线程 Mode 切换）
 
-- 一个岗位的投递段（`apply`）与后续段（`followup`）收敛为**同一条 Job Thread**（统一存储于 `jobs/<job-id>/thread.jsonl`，兼容读取旧 `runs/<job-id>.json` 与 `followup/transcript.jsonl`）。
+- 一个岗位的投递段（`apply`）与后续段（`followup`）在界面上是**同一条 Job Thread**；存储是两个 workspace，不合并（P-003 用户确认）：投递段 `runs/<job-id>.json`，后续段 `jobs/<job-id>/followup/transcript.jsonl`。
 - 确认已投递后，在同一线程内插入 `SegmentBoundary` 事件并切换为 `followup` Mode。
 - **`SegmentBoundaryPlugin`**：在构造模型上下文时自动截断/隔离旧投递段的填表快照与过程噪声，只保留整理好的岗位材料、JD、轮次与边界摘要，既保持前端同一时间线连续可读，又避免旧快照污染后续对话。
 

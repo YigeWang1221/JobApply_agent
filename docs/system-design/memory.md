@@ -33,7 +33,7 @@
 - 关系：Project 1─N Job，Project 1─N Session，Session N─N Job（通过事件日志里的 `session` 字段关联），Company 1─N Job。
 - **Session 的类型不需要预先选**。系统根据 Session 里实际发生的事自动打标签：`research`（新增了候选）、`apply`（推进了申请）、`review`（记录了轮次或复盘），可以同时有多个标签。
 - **跨 Session 接力**：每个 Session 结束时生成一段交接摘要，例如「本次调研出 12 个候选，投了 2 个，另有 1 个停在关卡 B」。新开 Session 时，Agent 先读候选池和未完成的事项，主动提出「下一家投什么」。
-- **申请与后续共用统一 Job Thread**：线程 id 是 job id，由 `JobThreadStore` 统一存盘到 `jobs/<job-id>/thread.jsonl`（兼容读取旧 `runs/<job-id>.json` 与 `followup/transcript.jsonl`）。一个申请可以在 Session A 里填到一半，停在关卡 B，再到工作台或另一个 Session 里继续，投递后同一线程通过 `SegmentBoundary` 切换为 `followup` Mode。
+- **申请与后续共用一个 Job 线程**：线程 id 是 job id，由 `JobThreadStore` 存盘，投递段在 `runs/<job-id>.json`、后续段在 `jobs/<job-id>/followup/`（两个 workspace，不合并存储）。一个申请可以在 Session A 里填到一半，停在关卡 B，再到工作台或另一个 Session 里继续，投递后同一线程通过 `SegmentBoundary` 切换为 `followup` Mode。
 - **Project 命名**：Project 代表「资料版本 + 偏好」，不代表岗位类别，里面的岗位不必和名字一致。建议用资料版本来命名，例如「2025 秋招 · 资料 v2」「2024 版 · 后端简历」。名字可以随时修改，修改不影响内部数据。
 
 ## storage 目录
@@ -67,8 +67,9 @@ storage/                              # 整个目录被主仓库 .gitignore 忽�
 │   │   ├── rounds/<seq>-<type>.md    # 每一轮的记录与复盘（用户确认的原始内容）
 │   │   ├── events.jsonl              # 追加式事件；每条事件带 session 字段（C024 加 reopened：撤销投递失败 / 不投了）
 │   │   ├── run-log.jsonl             # 填写过程日志：工具、守卫结论、按钮用途、用户反馈；不记填写的值和快照全文
-│   │   ├── fill-report.md            # 关卡 B 的填写报告
-│   │   └── thread.jsonl              # C030：统一 Job Thread（含 apply → SegmentBoundary → followup；JobThreadStore 兼容读取旧 runs/<job-id>.json 与 followup/transcript.jsonl）
+│   │   ├── fill-report.md            # 关卡 B 的填写报告（渲染给人看；P-003 起结构化内容另存 fill-report.json，恢复填写读 JSON）
+│   │   ├── fill-report.json          # 填写报告的结构化内容
+│   │   └── followup/                 # Job 线程后续段：transcript.jsonl（对话）、followup.md（上一次运行状态）、attachments/；投递段在 storage/runs/<job-id>.json
 │   ├── sessions/<session-id>/        # 一次对话：调研 / 投递 / 复盘的任意组合
 │   │   ├── session.md                # 标题、自动标签、涉及的 job 列表、结束时的交接摘要
 │   │   ├── transcript.jsonl          # 对话原文（不压缩，可追溯）
@@ -141,7 +142,7 @@ status: active | archived
 
 - **运行时线程分为三类，均以 JSON / JSONL 文件存盘**：
   - 对话线程（thread id = session id）：存放在 `sessions/<session-id>/transcript.jsonl`，管这次对话；
-  - 统一 Job 线程（thread id = job id）：由 `JobThreadStore` 统一存放在 `jobs/<job-id>/thread.jsonl`（兼容读取旧版 `runs/<job-id>.json` 与 `followup/transcript.jsonl`），通过 `SegmentBoundary` 事件在同一线程内从 `apply` 切至 `followup` Mode；
+  - Job 线程（thread id = job id）：由 `JobThreadStore` 管理，是两个 workspace、不合并存储（P-003 用户确认）——投递段在 `runs/<job-id>.json`，后续段在 `jobs/<job-id>/followup/transcript.jsonl`；界面上显示在同一个工作台，在哪一段只看 `job.md` 的 `phase`；
   - Subagent 运行记录（C030）：存放在 `projects/<project-id>/subruns/<subId>.json`，记录 Depth=2/3 子任务状态与回传摘要。
 
   关闭应用、隔天再打开，都能直接读回这些文件继续运行。
@@ -350,7 +351,7 @@ blocker: <阻塞原因>
 | 数据 | 格式 | 理由 |
 | --- | --- | --- |
 | 个人事实、Project 覆盖、偏好、Playbook、公司记忆、Job 记录、Session 摘要、轮次复盘、经验总结 | **Markdown + YAML frontmatter**（方式 2） | 这些是需要你确认、阅读、偶尔手改的内容；在 Obsidian 和编辑器里直接可读；AI 直接可读 |
-| 事件日志、对话原文、统一 Job Thread（`thread.jsonl`）、Subagent 记录（`subruns/*.json`） | **JSON / JSONL**（方式 3） | 只追加或结构化落盘，可追溯、可直接恢复重放 |
+| 事件日志、对话原文、Job 线程（`runs/*.json` 与 `followup/transcript.jsonl`）、Subagent 记录（`subruns/*.json`） | **JSON / JSONL**（方式 3） | 只追加或结构化落盘，可追溯、可直接恢复重放 |
 | 跨工作台经验检索 | **本地 ONNX 向量索引**（`cache/rag/`） | 仅对轮次、复盘、填写报告建索引；不联网、删掉可重建 |
 | 生成视图（台账、题库、`dashboard.md`） | Markdown + CSV | 给你、AI 和 Excel 看的，每次重新生成 |
 

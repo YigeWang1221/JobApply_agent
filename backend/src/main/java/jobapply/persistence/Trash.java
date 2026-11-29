@@ -55,16 +55,14 @@ public final class Trash {
             Path entry = newEntry("job", jobId);
             move(source, entry);
             note(entry, "Job " + jobId + "（Project " + projectId + "）", List.of(layout.relative(source)));
-            TrackerWriter tracker = new TrackerWriter(layout, clock);
-            tracker.writeProject(projectId);
-            tracker.writeGlobal();
+            DerivedFiles.projectChanged(layout, clock, projectId);
             return entry;
         }
     }
 
     /**
      * 挪走整个 Project 的目录，以及它的 Job 的运行记录（{@code runs/<job>.json}）和上传暂存（{@code uploads/<job>/}），
-     * 再按剩下的 Project 重新生成全局台账（{@code jobs-index.md}、{@code exports/applications.csv}）。
+     * 再登记按剩下的 Project 重新生成全局台账（{@code jobs-index.md}、{@code exports/applications.csv}，{@link DerivedFiles} 异步）。
      */
     public Path moveProject(String projectId) {
         synchronized (StorageLock.WRITES) {
@@ -86,7 +84,7 @@ public final class Trash {
                 }
             }
             note(entry, "Project " + projectId, moved);
-            new TrackerWriter(layout).writeGlobal();
+            DerivedFiles.projectChanged(layout, clock, null);
             return entry;
         }
     }

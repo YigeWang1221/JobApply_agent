@@ -1,5 +1,6 @@
 package jobapply.workflow;
 
+import jobapply.domain.ResumeChoice;
 import jobapply.memory.ExperienceIndex;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -291,7 +292,7 @@ public final class JobThreadService implements AutoCloseable {
     public static boolean followupOpen(Job job) {
         Phase phase = job.status().phase();
         return Phase.AFTER_APPLIED.contains(phase) || phase == Phase.CLOSED
-                && (job.extraString("applied_at") != null || job.status().evidence() != null);
+                && (job.schedule().appliedAt() != null || job.status().evidence() != null);
     }
 
     // ---- 开始、回复、插话 ----
@@ -327,9 +328,9 @@ public final class JobThreadService implements AutoCloseable {
         // C008-fix / C021：已选定简历时作为文件 1 直接打开页面填表；尚未选定简历时先在工作台内做简历匹配与修改建议
         // C004-A-fix：选定的原件要还在本 Project 里（删了、改到别的 Project 就先重排）；选的是对话里发来的附件时，
         // 重置上传区之前先读出来，重置后放进这个申请的附件区当文件 1（不进资料库）
-        String resume = job.extra().get("resume_choice") instanceof Map<?, ?> choice
-                && choice.get("asset") instanceof String key && assets.findVisible(projectId, key).isPresent()
-                ? key : null;
+        ResumeChoice choice = job.resumeChoice();
+        String resume = choice != null && choice.asset() != null
+                && assets.findVisible(projectId, choice.asset()).isPresent() ? choice.asset() : null;
         AttachmentStore.Stored sent = resume == null ? ResumeMatch.chosenAttachment(layout, job).orElse(null) : null;
         byte[] sentBytes = null;
         if (sent != null) {
@@ -339,8 +340,7 @@ public final class JobThreadService implements AutoCloseable {
                 sent = null;
             }
         }
-        boolean skipped = job.extra().get("resume_choice") instanceof Map<?, ?> choice
-                && choice.get("skipped") != null;
+        boolean skipped = choice != null && choice.skipped() != null;
         String opening;
         if (resume != null || sent != null) {
             String chosenName = resume != null ? assets.find(resume).get().fileName() + "（" + resume + "）"

@@ -53,6 +53,7 @@ class SessionRepositoryTest {
         Job second = ledger.addLead(PROJECT, research, Actor.AGENT, TestStorage.posting("示例公司乙", "JD-2"), null);
 
         ledger.transition(PROJECT, second.id(), apply, Actor.USER, new Transition.Convert());
+        JobLedger.awaitDerivedFiles();
 
         SessionRecord researchSession = sessions.load(PROJECT, research);
         SessionRecord applySession = sessions.load(PROJECT, apply);

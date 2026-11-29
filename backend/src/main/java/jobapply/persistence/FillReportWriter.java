@@ -16,17 +16,22 @@ import jobapply.domain.Language;
 import jobapply.domain.Placeholder;
 import jobapply.domain.Timestamps;
 import jobapply.memory.ResolvedFact;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 写 {@code jobs/<job-id>/fill-report.md}：填写过程中是草稿（头部标「草稿」，每次整份重写），到关卡 B 时定稿。
- * 格式见 C004-B「关键规则 · 填写报告」。
+ * 格式见 C004-B「关键规则 · 填写报告」。P-003 D 起同时写结构化的 {@code fill-report.json}：恢复填写（{@link #load}）、
+ * 判断草稿 / 定稿（{@link #isDraft}）都读 JSON，Markdown 只做渲染（给人看、交给模型、HTTP 返回）。只有 Markdown 的旧报告
+ * 由 {@link StorageMigration} 一次性解析成 JSON（{@link #migrate}）。
  * <p>
  * C 级字段只能用 {@link UserFilled} 记录（这个类型没有值），或者系统填的占位符 {@code {KEY}}（C014-D），所以系统不可能把
  * C 级的真实值写进报告。
  * 草稿和定稿写同一个文件，草稿的头部标「草稿」。
  * <p>
- * {@link #load} 把自己写出的文件读回成 {@link Report}（字段行读成 {@link Recorded}，原样保留单元格），应用重启后
- * 填写循环从这里接着累积，填过的值只在这个文件里，不进 Checkpoint。
+ * {@link #load} 把 JSON 读回成 {@link Report}（系统填的行存成 {@link Recorded} 的单元格，原样保留），应用重启后
+ * 填写循环从这里接着累积，填过的值只在这里，不进 Checkpoint。
  */
 public final class FillReportWriter {
 
@@ -226,6 +231,43 @@ public final class FillReportWriter {
         }
     }
 
+    private static final JsonMapper JSON = JsonMapper.builder()
+            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .build();
+
+    /** {@code fill-report.json} 里的一行字段：C 级（{@code userFilled}）只有页面和字段名。 */
+    record StoredField(String page, String label, String value, String source, String language, String confidence,
+                       String grade, boolean userFilled) {
+    }
+
+    /** {@code fill-report.json} 的内容。 */
+    record Stored(String company, String title, int round, boolean draft, String writtenAt, List<StoredField> fields,
+                  List<Attachment> attachments, List<String> unresolved, List<GuardNote> guardNotes) {
+
+        static Stored of(Report report, boolean draft, String writtenAt) {
+            List<StoredField> fields = report.fields().stream().map(field -> switch (field) {
+                case Filled filled -> stored(asRecorded(filled));
+                case Recorded recorded -> stored(recorded);
+                case UserFilled user -> new StoredField(user.page(), user.label(), null, null, null, null, null, true);
+            }).toList();
+            return new Stored(report.company(), report.title(), report.round(), draft, writtenAt, fields,
+                    report.attachments(), report.unresolved(), report.guardNotes());
+        }
+
+        private static StoredField stored(Recorded r) {
+            return new StoredField(r.page(), r.label(), r.value(), r.source(), r.language(), r.confidence(), r.grade(),
+                    false);
+        }
+
+        Report report() {
+            List<Field> rows = (fields == null ? List.<StoredField>of() : fields).stream().map(f -> f.userFilled()
+                    ? (Field) new UserFilled(f.page(), f.label())
+                    : new Recorded(f.page(), f.label(), f.value(), f.source(), f.language(), f.confidence(),
+                    f.grade())).toList();
+            return new Report(company, title, round, rows, attachments, unresolved, guardNotes);
+        }
+    }
+
     private final StorageLayout layout;
     private final Clock clock;
 
@@ -236,33 +278,56 @@ public final class FillReportWriter {
 
     /** 写草稿（整份重写，不提交）。 */
     public Path writeDraft(String projectId, String jobId, Report report) {
-        Path file = layout.fillReport(projectId, jobId);
-        AtomicFiles.write(file, render(report, true, Timestamps.now(clock)));
-        StorageWrites.changed(file);
-        return file;
+        return write(projectId, jobId, report, true);
     }
 
     /** 定稿。 */
     public Path writeFinal(String projectId, String jobId, Report report) {
+        return write(projectId, jobId, report, false);
+    }
+
+    /** 先写 JSON（结构化内容），再写 Markdown（渲染）。返回 Markdown 文件。 */
+    private Path write(String projectId, String jobId, Report report, boolean draft) {
+        String time = Timestamps.now(clock);
+        writeJson(layout.fillReportJson(projectId, jobId), Stored.of(report, draft, time));
         Path file = layout.fillReport(projectId, jobId);
-        AtomicFiles.write(file, render(report, false, Timestamps.now(clock)));
+        AtomicFiles.write(file, render(report, draft, time));
         StorageWrites.changed(file);
-        List<Path> written = new ArrayList<>(List.of(file));
-        Path runLog = layout.runLog(projectId, jobId);
-        if (Files.exists(runLog)) {
-            written.add(runLog);
-        }
         return file;
     }
 
-    /** 删掉填写报告（如果存在）。 */
+    private static void writeJson(Path file, Stored stored) {
+        AtomicFiles.write(file, JSON.writerWithDefaultPrettyPrinter().writeValueAsString(stored) + "\n");
+    }
+
+    /** 删掉填写报告（如果存在），Markdown 和 JSON 都删。 */
     public void delete(String projectId, String jobId) {
         try {
+            Files.deleteIfExists(layout.fillReportJson(projectId, jobId));
             Files.deleteIfExists(layout.fillReport(projectId, jobId));
             StorageWrites.changed(layout.fillReport(projectId, jobId));
         } catch (IOException e) {
             throw new UncheckedIOException("删除填写报告失败：" + projectId + "/" + jobId, e);
         }
+    }
+
+    /**
+     * 一次性迁移（{@link StorageMigration}）：只有 Markdown、没有 JSON 的旧报告，解析 Markdown（{@link #parse}）生成 JSON。
+     * 已经有 JSON 或没有报告时什么都不做。返回生成了的 JSON 文件；没生成时为 null。
+     *
+     * @throws IllegalStateException Markdown 不是这个类写出的格式
+     */
+    static Path migrate(StorageLayout layout, String projectId, String jobId) {
+        Path md = layout.fillReport(projectId, jobId);
+        Path json = layout.fillReportJson(projectId, jobId);
+        if (!Files.exists(md) || Files.exists(json)) {
+            return null;
+        }
+        String text = AtomicFiles.read(md);
+        String header = text.lines().findFirst().orElse("");
+        Report report = parse(text);
+        writeJson(json, Stored.of(report, header.endsWith("，" + DRAFT + "）"), null));
+        return json;
     }
 
     /** 报告的 Markdown 文本（草稿或定稿）；还没有报告时为空。中断后恢复时交给模型，也用于 HTTP 返回。 */
@@ -272,21 +337,33 @@ public final class FillReportWriter {
     }
 
     /**
-     * 把已经写出的报告读回来（草稿或定稿）；还没有报告时为空。字段行读成 {@link Recorded}、C 级行读成
-     * {@link UserFilled}；系统自动补的「N 个字段用了未审阅的译文」不读回（再写出时会重新算）。
+     * 把已经写出的报告读回来（草稿或定稿，读 {@code fill-report.json}）；还没有报告时为空。系统填的行读成
+     * {@link Recorded}、C 级行读成 {@link UserFilled}；系统自动补的「N 个字段用了未审阅的译文」不存（再写出时会重新算）。
      *
-     * @throws IllegalStateException 文件不是这个类写出的格式
+     * @throws IllegalStateException 有 Markdown 报告却没有 JSON，或 JSON 读不出来
      */
     public Optional<Report> load(String projectId, String jobId) {
-        return read(projectId, jobId).map(FillReportWriter::parse);
+        return stored(projectId, jobId).map(Stored::report);
     }
 
     /** 报告是不是草稿；还没有报告时为空。 */
     public Optional<Boolean> isDraft(String projectId, String jobId) {
-        return read(projectId, jobId).map(text -> {
-            String header = text.lines().findFirst().orElse("");
-            return header.endsWith("，" + DRAFT + "）");
-        });
+        return stored(projectId, jobId).map(Stored::draft);
+    }
+
+    private Optional<Stored> stored(String projectId, String jobId) {
+        Path json = layout.fillReportJson(projectId, jobId);
+        if (!Files.exists(json)) {
+            if (Files.exists(layout.fillReport(projectId, jobId))) {
+                throw new IllegalStateException("填写报告只有 Markdown、没有结构化 JSON（fill-report.json），读不回来");
+            }
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(JSON.readValue(AtomicFiles.read(json), Stored.class));
+        } catch (JacksonException e) {
+            throw new IllegalStateException("fill-report.json 不是合法的报告：" + e.getClass().getSimpleName(), e);
+        }
     }
 
     static String render(Report report, boolean draft, String time) {
@@ -361,7 +438,7 @@ public final class FillReportWriter {
                 filled.factClass() == FactClass.B ? "**" + grade + "**" : grade);
     }
 
-    /** {@link #render} 的逆过程。 */
+    /** {@link #render} 的逆过程：只给一次性迁移（{@link #migrate}）解析旧报告用。 */
     static Report parse(String markdown) {
         List<String> lines = markdown.lines().toList();
         Matcher header = HEADER.matcher(lines.isEmpty() ? "" : lines.getFirst());

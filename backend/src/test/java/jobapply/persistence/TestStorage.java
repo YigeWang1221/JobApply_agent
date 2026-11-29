@@ -71,6 +71,8 @@ public final class TestStorage {
     }
 
     public String read(Path path) {
+        // 台账和 session.md 标签是出锁后去抖异步生成的（P-003 D）：读之前等它写完
+        DerivedFiles.flush();
         try {
             return Files.readString(path, UTF_8);
         } catch (IOException e) {
