@@ -1,0 +1,47 @@
+# `jobapply.tools` 模块上下文
+
+## 模块职责
+Agent 工具网关与外部运行环境接入层：统一封装 `Tool` 定义/执行与 `RunContext` 运行态，提供浏览器操作（直连用户正在使用的 Chrome Playwright MCP）、调研/投递/后续/复盘工具集及本地目录与网页读取能力。
+
+## 文件地图
+
+| 文件 | 职责与核心类型 |
+| --- | --- |
+| `package-info.java` | 包职责声明：工具网关、各工具集、用户 Chrome 会话与硬守卫/脱敏位置 |
+| `Tool.java` / `ToolInput.java` | 工具接口（`of`、`hidden`）与入参 JSON 解析（`BadArguments`） |
+| `ToolOutcome.java` / `Ending.java` | 统一工具返回（含页面快照/动作观察/填表事件）与运行结束信号（`AskUser`/`Finish`/`Disconnected`/`Waiting`） |
+| `RunContext.java` / `AgentServices.java` | 单次运行上下文（`slot` 按类型共享状态、`tabOwner`）与全局服务容器 |
+| `Workbench.java` / `FillEvent.java` | 申请 Mode 运行态（含 `Draft`、占位符集合与双语资料）及填表事件密封类型 |
+| `SessionNote.java` / `Subagents.java` | 向 Session 写系统通知接口与子 Mode 委派契约（`delegate`） |
+| `BrowserSession.java` / `OwnerBrowser.java` | 用户 Chrome 多使用者会话隔离（按 `owner` 加锁、标签页认领/转交/焦点模拟） |
+| `PlaywrightMcpClient.java` | Playwright MCP 进程管理、工具调用与超时/只读检查封装 |
+| `BrowserLaunch.java` / `BrowserState.java` / `BrowserException.java` | MCP 启动参数、连接状态机（`connected`/`disconnected`/`stalled`）与异常体系 |
+| `BrowserTools.java` | 浏览器工具定义注册、参数翻译（`translate`）及操作分类 |
+| `BrowserFillTools.java` | 申请 Mode 浏览器写操作网关（硬提交守卫、`{KEY}` 延迟替换、不可填预检） |
+| `BrowserReadTools.java` | 调研/只读 Mode 浏览器工具（`navigate`/`snapshot`/`find`/`tabs` 等） |
+| `PageScripts.java` / `PageSnapshot.java` / `SnapshotIndex.java` | 固定页面 JS 脚本（下拉/日期/只读预检）、快照模型与 `ref` 树索引 |
+| `ControlTools.java` | 控制与资料工具：`ask_user`、`update_state`、`read_skill`、`finish`、简历读写与 `remember` |
+| `ResearchTools.java` | Session 调研工具：`web_search`、`web_fetch`、`list_jobs`、`add_lead`、`update_lead`、`start_application` 等 |
+| `FollowupTools.java` | 投递后跟进工具：`record_status`、`record_round`、`save_review`、`record_portal_check` 等 |
+| `WorkbenchTools.java` | 工作台共用工具：`mark_submitted`、`record_outcome` 与经验检索组合 |
+| `ExperienceTools.java` / `DelegateTools.java` / `ReflectTools.java` | 经验检索 `search_experience`、子 Mode 委派 `delegate` 与投递复盘 `read_apply_record` |
+| `WebFetch.java` / `WebSearch.java` / `GitHubPublicReader.java` | 网页抓取（黑名单/缓存）、搜索（SearXNG/Brave）与公开 GitHub 仓库只读读取 |
+| `LocalDirectoryScanner.java` / `DirectoryBrowser.java` / `SecretFileRules.java` | 本地来源目录扫描、路径浏览与秘密文件/生成目录按名跳过规则 |
+| `ResumeMatch.java` | 按岗位/项目匹配并读取当前选定简历文件（`readChosen`） |
+
+## 核心对外接口 / 入口
+- `Tool.of(ToolDefinition, Function<ToolInput, ToolOutcome>)`：构建工具并接入 `ToolRegistry`；`Tool.hidden` 用于兼容旧对话历史但不向模型暴露。
+- `BrowserFillTools.create(RunContext)` / `BrowserReadTools.create(RunContext, ...)`：分别提供申请段全量浏览器工具与调研/只读段安全浏览工具。
+- `ControlTools.create(RunContext)`、`ResearchTools.create(RunContext)`、`FollowupTools.create(RunContext)`、`WorkbenchTools.fill/followup(RunContext)`、`DelegateTools.create(RunContext)`、`ReflectTools.create(RunContext)`：各 Mode 工具集工厂入口。
+- `BrowserSession.open/snapshot/act/find/tabs/select/handOver/leave`：按 `tabOwner`（Job id / Session id / `followup:<job>` / `sub:<subRunId>`）隔离用户 Chrome 标签页的并发操作。
+
+## 关键不变量与注意事项
+- **硬提交守卫**：`BrowserFillTools` 在执行点击前经 `SubmitGuard.click` 拦截提交类按钮（`SELECT_OPTION`/`SET_DATE` 目标为 `button`/`generic` 时同样校验）；文本框回车/`submit: true`/空格提交由 `BrowserToolPolicy` 拒绝。
+- **C 级 `{KEY}` 延迟替换与回遮**：`Workbench` 与对话/日志/报告中仅保留 `{KEY}` 占位符；真实值仅在 `BrowserFillTools.send` 发往 `browser.act` 的瞬间从 `PersonalEnv` 替换（`withRealValues`），且 `BrowserSession` 返回快照/报错/查找结果时经 `SnapshotRedactor` 将真实值重新遮回占位符；`ReflectTools.record` 同样在输出前脱敏。
+- **秘密文件与不可填预检**：`SecretFileRules` 在本地扫描与 GitHub 列表阶段按文件名/目录名跳过 `.env*`、`*.pem`、`*.key`、`credentials`/`secret` 及构建产物目录，绝不打开内容；`BrowserFillTools` 在键入前先通过 `cannotFill` 跳过只读框/自定义下拉以避免动作超时。
+- **用户当前 Chrome 前提**：`BrowserSession` 与 `OwnerBrowser` 直接附着用户正在运行的 Chrome；`tabOwner` 仅按 URL 与自身会话追踪自己打开的页，绝不关闭用户自有或转交的标签页。
+
+## 验证命令
+```bash
+cd backend && JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home mvn -B clean test
+```

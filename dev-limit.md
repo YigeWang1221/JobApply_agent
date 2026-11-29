@@ -1,6 +1,6 @@
 # 开发边界
 
-这里记录本项目不允许跨越的底线。边界变了就改本文件，并在 `dev-log.md` 留一条。
+这里记录本项目不允许跨越的底线。边界变了就改本文件，并在 [`docs/dev-plans/changelog.md`](docs/dev-plans/changelog.md)（或当前任务记录）留一条。
 
 ## 不替用户点最终提交
 - 最终提交永远由用户本人在本机 Chrome 里完成；硬提交词按钮、文本框 Enter / `submit: true` / 空格提交由程序拦截。
@@ -12,9 +12,9 @@
 - 本地真实模型 / 真实浏览器调试仅在用户监控下手动执行，不进入 `mvn -B clean verify`。
 
 ## 外部边界
-- 参考仓库（`../Eco_Agent/`、`../OpenMAIC/`、`../deepagents/`、`../deep-agents-ui/`、`../langgraphjs/`、`~/.hermes/hermes-agent`）与 `~/Desktop/remote_drop/` 只读不复制、不改文件、不读密钥/配置/日志，写入 `plan/` 时抽象化。
+- 参考仓库（`../Eco_Agent/`、`../OpenMAIC/`、`../deepagents/`、`../deep-agents-ui/`、`../langgraphjs/`、`~/.hermes/hermes-agent`）与 `~/Desktop/remote_drop/` 只读不复制、不改文件、不读密钥/配置/日志，写入 `docs/` 时抽象化。
 - 未经用户当次指令，不替用户注册或登录第三方账号、不发邮件、不修改本仓库以外的项目。
 
 ## 协作边界
 - 一步只完成用户点名的那一件事；没写进当次任务的需求不擅自追加；代理不代替用户宣布验收。
-- 没跑过的验证在 `dev-log.md` 写「未运行」，不改写成通过。
+- 没跑过的验证在 `dev-tree.md` / `docs/dev-plans/changelog.md` 写「未运行」，不改写成通过。

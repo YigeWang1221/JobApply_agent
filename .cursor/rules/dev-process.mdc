@@ -1,13 +1,14 @@
 ---
-description: JobApply 开发流程。动手前先读流程文档，计划细节只写在 plan/。
+description: JobApply 开发流程。动手前先读流程文档，计划与设计写入 docs/ 与 dev-tree.md。
 alwaysApply: true
 ---
 
 # 开发流程
 
-动手前先读 `AGENTS.md`、`dev-limit.md`、`dev-plan.md`。本步细节以 `dev-plan.md` 指向的 `plan/` 文件为准。
+动手前先读 `AGENTS.md`、`dev-limit.md`、`dev-tree.md`。设计文档在 `docs/system-design/`，阶段计划与交接在 `docs/dev-plans/`，参考资料在 `docs/reference/`，模块代码地图在各 `<module>/CONTEXT.md`。
 
 - 只做用户点名的当前一步。计划里没写的不做。
-- `dev-plan.md` 只更新索引。设计写进 `plan/master/`，每次开发任务写进 `plan/coding/C###-*.md`。
-- 事实写入 `dev-log.md`。取舍写入 `dev-recoding.md`。新边界才改 `dev-limit.md`。
+- `dev-tree.md` 只能通过 DevTree 工具（`devtree_*`）更新。长期设计写进 `docs/system-design/`，每次阶段计划写进 `docs/dev-plans/P-###-<CamelSummary>.md`，交接写进 `docs/dev-plans/P-###-handoff.md`。
+- **Plan 粒度与防膨胀规则**：每个独立新功能/重构单独建一个 `P-###` Plan（粒度对齐 `C028`–`C031`，从 `P-002` 起顺延）；仅针对当前活跃 Plan 的 `-fix` 修补追加为该 Plan 的 `Task` 或写入 `P-###-handoff.md`；`P-001 [Archived] v1.0.0 基线` 严格只读冻结，严禁向其追加任务；阶段结项后通过 `git mv` 归档至 `docs/dev-plans/archive/`。
+- 架构取舍可查阅/补充 `docs/system-design/decision_log.md`，历史变更归档在 `docs/dev-plans/changelog.md`；新边界才改 `dev-limit.md`。
 - 遵守 `dev-limit.md` 的底线（不点最终提交、秘密文件不读不改不建）；不主动新增未点名的防御守卫或负向测试。

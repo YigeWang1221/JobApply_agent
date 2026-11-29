@@ -1,0 +1,41 @@
+# frontend/src 模块地图
+
+## 模块职责
+JobApply 前端 React 19 + TypeScript 单页应用源码（共 58 个文件），承担 Project/Session/工作台对话、Dashboard 统计看板、模型与个人资料设置以及 macOS WKWebView 外壳桥接。
+
+## 文件 / 子目录地图
+
+| 路径 | 职责与核心导出 |
+| --- | --- |
+| `main.tsx` | 应用入口：初始化主题、`macapp` 样式标记与 `shell.onBack`，挂载 `<StorageGate><App /></StorageGate>` |
+| `App.tsx` | 主框架 `App`、可折叠侧栏 `Sidebar` / `SidebarRail`、工作台状态圆点与路由内容切换 |
+| `route.ts` | 无依赖 Hash 路由（`Route`、`parseRoute`、`go`、`replaceRoute`）与内存返回栈（`back`、`pruneStack`、`useCanGoBack`） |
+| `api.ts` | 后端 REST 封装 `api`、`ApiError`、`errorText` 及全量接口类型定义 |
+| `shell.ts` | macOS 原生桥 `shell`（封装 `window.webkit.messageHandlers.jobapply` 与 `window.__jobapplyShell`） |
+| `theme.ts` | 主题切换 `initTheme`、`applyTheme`、`useTheme`（`system` / `light` / `dark`，持久化于 `jobapply:theme`） |
+| `status.tsx` | 三领域状态映射（`LEAD`/`PREP`/`PHASE`/`OUTCOME`/`APPLICATION`/`FOLLOWUP`）及共用组件 `JobState`、`CheckChip`、`SubmitConfirm`、`OutcomeDialog` |
+| `toast.tsx` | 全局轻提示 `toast` 与 `<Toasts />` |
+| `BrowserBanner.tsx` | 订阅全局 `browser` 事件展示断连/卡死提示条与手动重连 |
+| `DeleteConfirm.tsx` / `DiscardWorkspace.tsx` | 删除 Project/Session（移入 `storage/.trash/`）与关闭/删除工作台确认框 |
+| `RenameTitle.tsx` / `ResizeHandle.tsx` | 标题/侧栏行内改名组件；`ResizeHandle` / `ResizablePanel` 左右拖拽伸缩（`KEEP_MAIN = 400`） |
+| `styles.css` | 暖纸/森林绿 CSS 变量设计体系（`:root`、`:root[data-theme="dark"]` 与系统深色适配） |
+| `chat/` (13 文件) | 对话核心：`eventStream.ts`（SSE 单通道复用）、`useLiveUpdates.ts`、`process.ts`（`toTurns` 轮次折叠）、`MessageList.tsx`、`ProcessBlock.tsx`、`SubRuns.tsx`、`Composer.tsx`、`Markdown.tsx`、`CopyButton.tsx`、`ChatSkeleton.tsx`、`icons.tsx`、`draft.ts`、`useAttachments.ts` |
+| `dashboard/` (16 文件) | Dashboard 看板：`Dashboard.tsx`（`Tab`/`TabBar`/`TabBody`）、`metrics.ts`、`CheckBar.tsx`、`Kpis.tsx`、`Approvals.tsx`、`RecentSessions.tsx`、`Funnel.tsx`、`Weekly.tsx`、`Upcoming.tsx`、`FollowUps.tsx`、`Reviews.tsx`、`Board.tsx`、`Failures.tsx`、`Timeline.tsx`、`LeadPool.tsx`、`AppsTable.tsx` |
+| `pages/` (15 文件) | 页面视图：`Global.tsx`（Project/Dashboard 合并页）、`SessionPage.tsx`、`JobPage.tsx`（申请工作台与后续段）、`Settings.tsx`、`StorageLocation.tsx`（含 `StorageGate`）、`ModelSettings.tsx`、`WorkerSettings.tsx`、`ToolCallSettings.tsx`、`CheckSettings.tsx`、`PersonalSettings.tsx`、`RagSettings.tsx`、`Assets.tsx`、`Sources.tsx`、`ImportReview.tsx`、`Profile.tsx` |
+
+## 核心对外接口 / 入口
+- **页面路由（`route.ts`）**：`#/global[/<project>]`、`#/session/<id>`、`#/job/<id>`、`#/settings/<models|profile>`（旧 `#/project/<id>` 兼容落入 `global`）。
+- **数据与实时流**：REST 统一经 `api.ts` 调用 `/api/*`；SSE 经 `eventsUrl` + `subscribe` 连接 `/api/events`（全局、`?session=`、`?job=`），`useLiveUpdates` 将增量事件合并重读（250ms 去抖）并保留 30s 运行中保底轮询。
+- **原生外壳协议（`shell.ts`）**：调用 `pickFolder`、`restartBackend`、`reveal`、`startDrag`、`setTheme`，注册 `onBack` 响应 macOS 返回菜单与 `⌘[`。
+
+## 关键不变量与注意事项
+- **SPA 路由与内存返回栈**：`route.ts` 在内存维护上限 `MAX_STACK = 50` 的访问栈；切换 Dashboard 的 Project 使用 `replaceRoute` 仅替换栈顶；`App.tsx` 刷新侧栏后调 `pruneStack` 清除已删除对象，防止 `back()` 退回 404。
+- **主题 Tokens 同步**：`styles.css` 通过 `:root[data-theme="dark"]` 与 `@media (prefers-color-scheme: dark)` 驱动全套颜色变量；`theme.ts` 变更模式时同时写 `data-theme` 并调 `shell.setTheme` 同步原生窗口外观。
+- **SSE 作用域隔离**：`useLiveUpdates` 在 Session 页只认不带 `job` 的 `activity`，忽略它派生的申请线程进度；收到 `caught_up` 或 `reset`（后端重启）时清空临时 `activity` 并触发整页重读。
+- **写请求防护头**：`api.ts` 中非 `GET` 的 JSON 请求必须带 `Content-Type: application/json`（无请求体时发 `{}`），仅 `uploadFile` 使用 `FormData`。
+- **三领域状态分离**：`status.tsx` 主标签永远显示申请生命周期（`phase` / `prepState` / `outcome`），`RunChip` 仅在运行中/等待/失败/中断时挂载；`SubmitConfirm` 仅在用户于 Chrome 手动提交后确认记为 `applied`。
+
+## 验证命令
+```bash
+cd frontend && npm run build
+```

@@ -1,0 +1,40 @@
+# `jobapply.harness`
+
+## 模块职责
+
+自研单 Agent 运行时核心（Model → Tool → Model）：提供唯一的插件化执行引擎、按运行上下文装配的工具箱、每轮上下文与页面快照组装，以及写操作白名单、硬提交拦截、C 级隐私脱敏与 URL SSRF 防护策略。
+
+## 文件 / 子包地图
+
+| 子包 | 文件数 | 职责与关键类 |
+| --- | --- | --- |
+| `harness/` | 1 | `package-info.java`（模块入口包说明） |
+| `runtime/` | 10 | `AgentLoopEngine`（唯一循环）、`Loop`、`LoopEnd`、`LoopEvent`、`LoopObserver`、`ModelCaller`、`RunControl`、`ToolBox`、`ToolRegistry` |
+| `plugins/` | 14 | `Plugin`、`PluginChain`、`ContextView`、`ApplicationStatePlugin`、`JobPagePlugin`、`PageElisionPlugin`、`LoopDetector`、`LoopReminderPlugin`、`ConversationEndingPlugin`、`LimitNotePlugin`、`OldResultsPlugin`、`ResearchContextPlugin`、`FollowupContextPlugin` |
+| `policies/` | 10 | `BrowserToolPolicy`、`SubmitGuard`、`SubmitWords`、`FieldClassGuard`、`FieldIntent`、`GuardDecision`、`SnapshotRedactor`、`WebUrlPolicy`、`ToolNotAllowedException` |
+| `context/` | 6 | `Conversation`、`FillContext`、`PopupView`、`SkillCatalog`、`StateView` |
+
+## 核心对外接口 / 入口
+
+- `AgentLoopEngine.run()`：按停止检查 → `inbox` 插话 → 工具上限 → `ContextView` 组装 → `ModelCaller.call` → 顺序工具执行（`toolBefore` / `ToolBox.run` / `toolAfter`）推进直至返回 `LoopEnd`（`Answered` / `Stopped` / `Ended` / `Summarized`）。
+- `ToolRegistry.toolsFor(toolsets, allow, ctx)` / `ToolRegistry.toolsets()`：按 Mode 工具集（`browser-fill`、`apply-control`、`workbench-fill`、`research`、`followup`、`portal-check`、`workbench-followup`、`experience`、`reflect`、`delegate`）与 `allowTools` 装配 `ToolBox`。
+- `Plugin` / `PluginChain`：生命周期钩子 `prompt`、`tools`、`context`、`response`、`toolBefore`、`toolAfter`、`on(LoopEvent, Loop)`；事件含 `Started`、`PageShown`、`Heard`、`RoundDone`、`LimitReached`、`Finished`。
+- 策略入口：`BrowserToolPolicy.check`、`SubmitGuard.click` / `readOnly` / `pageWarning`、`FieldClassGuard.check` / `withoutClassC`、`SnapshotRedactor.redact` / `withoutValues`、`WebUrlPolicy.check`、`FieldIntent.from` / `strip`。
+- 上下文入口：`Conversation.messages`、`FillContext.context` / `sendable`、`StateView.render`、`PopupView.of`、`SkillCatalog.scan` / `load` / `autoInclude`。
+
+## 关键不变量与注意事项
+
+- **唯一循环与瞬态重试**：所有场景共享 `AgentLoopEngine`；`ModelCaller.call` 仅对瞬态异常指数退避重试（上限 `MODEL_RETRY = 2 分钟`），`NON_TRANSIENT` 异常或 `stop` 为 true 时立即抛出；工具异常在 `ToolBox.run` 转为 `ToolOutcome` 交回模型。
+- **硬边界只写在代码里**：`BrowserToolPolicy` 禁止模型调 `browser_tabs`（仅 `SYSTEM` 可用）、禁止 `press_key` 发回车/空格、限制 `navigate` 同站点且 `target` 必须命中最新快照 `ref`、上传路径须在 `uploadsDir` 内；`SubmitGuard` 硬拒绝命中 `SubmitWords` 的提交按钮及包含提交词的对话框内确认按钮；`WebUrlPolicy` 拦截非 http(s)、URL 凭证及内网/回环/云元数据 SSRF 地址。
+- **C 级隐私零明文进模型**：`FieldClassGuard` 拦截 C 级字段交给用户（仅已登记且 `personal.env` 有值的 `{KEY}` 占位符放行）；`SnapshotRedactor.withoutValues` 将真实值还原为 `{KEY}`，`redact` 遮罩 C 级节点为 `[已省略]`；`FillContext.sendable` 仅放行 `FORMS_AND_RESUME` 且非 `DISCREPANCY` 论断及合法占位符。
+- **快照省略与打转提醒**：`Conversation` 对无结果调用补 `INTERRUPTED`，仅保留最新整页（或 `PopupView` 弹出层及基准整页 `LatestPage#base`），仅最近 `IMAGE_TURNS = 3` 条用户消息附带图片；`LoopDetector` / `LoopReminderPlugin` 仅追加提醒，不强制中断。
+- **申请状态自动记账与起页时机**：`ApplicationStatePlugin` 在 `toolAfter` 消费 `FillEvent` 自动更新 `ApplicationState` 与报告草稿，并在 `Response` 钩子记录用量与 `RunLog`；`JobPagePlugin` 在 `LoopEvent.Started` 且未延迟（`!browser.deferred()`）时校验/打开岗位页并注入页面警告。
+- **Skill 渐进加载与预算**：`SkillCatalog.scan` 仅解析 `SKILL.md` frontmatter（损坏文件隔离到 `unavailable()` 不拖垮目录）；正文在 `load(name)` 时按 `BODY_BUDGET = 8_000` 字符截断加载。
+
+## 验证命令
+
+在 `backend/` 目录下运行：
+
+```bash
+JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home mvn -B clean test
+```
