@@ -24,7 +24,9 @@ slim() {
   drop="$({ grep -E "^$root[^/]+/" <<<"$entries" | grep -v "^$root$keep/"
             grep -E '\.pdb$|\.dSYM/' <<<"$entries"; } || true)"
   [[ -z "$drop" ]] || zip -q -d "$nested" -@ <<<"$drop"
-  unzip -Z1 "$nested" | grep -q "^$root$keep/." \
+  # 不用 `unzip | grep -q`：grep 提前退出会让 unzip 收到 SIGPIPE，在 pipefail 下偶发误报失败
+  entries="$(unzip -Z1 "$nested")"
+  grep -q "^$root$keep/." <<<"$entries" \
     || { echo "瘦身失败: $nested 里没有 $root$keep/" >&2; exit 1; }
 }
 for j in BOOT-INF/lib/onnxruntime-*.jar; do slim "$j" ai/onnxruntime/native/ "$ORT"; done
