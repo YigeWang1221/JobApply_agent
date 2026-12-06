@@ -60,7 +60,8 @@ export default function SessionPage({ id, onChanged }: { id: string; onChanged?:
   }
 
   // 附件已经上传好，这里只带编号；重发、重试时沿用那一条的附件
-  async function send(message: string, files: SentAttachment[], fromComposer: boolean) {
+  // queue（P-004）：运行中排队，本轮结束后发出；否则运行中是插话（C010）
+  async function send(message: string, files: SentAttachment[], fromComposer: boolean, queue = false) {
     const body = message.trim();
     if (!body && files.length === 0) {
       return;
@@ -71,7 +72,7 @@ export default function SessionPage({ id, onChanged }: { id: string; onChanged?:
       attach.clear();
     }
     try {
-      setView(await api.sendMessage(id, body, files.map((f) => f.id)));
+      setView(await api.sendMessage(id, body, files.map((f) => f.id), queue));
       setPending(null);
     } catch (e) {
       setPending({ text: body, failed: true, attachments: files });
@@ -147,6 +148,8 @@ export default function SessionPage({ id, onChanged }: { id: string; onChanged?:
           activity={sse.activity !== undefined ? sse.activity : view.activity} streaming={sse.streaming}
           pending={pending}
           inserted={view.inserted ?? []}
+          queued={view.queued ?? []}
+          onUnqueue={(index) => void act(() => api.unqueueSession(id, index))}
           onResend={pending ? () => void send(pending.text, pending.attachments, false) : undefined}
           error={failure}
           onRetry={lastUser ? () => void send(lastUser.text, lastUser.attachments ?? [], false) : undefined}
@@ -164,7 +167,8 @@ export default function SessionPage({ id, onChanged }: { id: string; onChanged?:
           {view.jobs.filter(awaitingSubmit).map((job) => <SubmitConfirm key={job.id} job={job} onDone={load} />)}
           <Composer value={text} onChange={edit} running={running} disabled={!!pending && !pending.failed}
             attach={attach}
-            onSend={() => void send(text, attach.ready.map(sent), true)}
+            onSend={(queue) => void send(text, attach.ready.map(sent), true, queue)}
+            context={view.context ?? null}
             onStop={() => void act(() => api.stopSession(id))}
             onInterrupt={() => void interrupt()}
             placeholder="例如：按我的简历找上海的后端校招 / 核验一下第一个 / 投这两个" />

@@ -447,3 +447,81 @@ ul.noterows li {
 .w70 { width: 70%; }
 .w80 { width: 80%; }
 .w90 { width: 90%; }
+
+/* ---- P-004：工作台「用量」里的上下文卡片与细进度条（80% 压缩线） ---- */
+.ctxcard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin: 8px 0 0;
+}
+
+.ctxcard-h {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ctxcard-h strong {
+  font-size: 16px;
+}
+
+.ctxcard.near .ctxcard-h strong {
+  color: var(--warn);
+}
+
+.ctxcard.over .ctxcard-h strong {
+  color: var(--crit);
+}
+
+.ctxbar {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+
+.ctxbar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.ctxbar.near .ctxbar-fill {
+  background: var(--warn);
+}
+
+.ctxbar.over .ctxbar-fill {
+  background: var(--crit);
+}
+
+.ctxbar-mark {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: var(--muted);
+  opacity: 0.6;
+}
+
+/* ---- P-004 T04：上下文卡片可点开明细面板 ---- */
+button.ctxcard {
+  width: 100%;
+  box-sizing: border-box;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.ctxcard:hover,
+button.ctxcard[aria-expanded="true"] {
+  background: var(--surface-hover);
+}

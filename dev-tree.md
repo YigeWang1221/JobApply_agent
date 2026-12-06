@@ -139,6 +139,34 @@ ContextDoc: [harness](backend/src/main/java/jobapply/harness/CONTEXT.md) | [work
   Code: docs/dev-plans/P-003-PluginSkillRefactor.md
   Verify: backend JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home mvn -B clean verify 与 frontend npm run build 退出码 0；真实投递跑通。
 
+## P-004 设置浮窗、用量补全与可选插话模式
+Design: [ui](docs/system-design/ui.md) | [agent_runtime](docs/system-design/agent_runtime.md) | [P-004-SettingsUsageInterject](docs/dev-plans/P-004-SettingsUsageInterject.md) | Handoff: [P-004-handoff](docs/dev-plans/P-004-handoff.md)
+ContextDoc: [frontend](frontend/src/CONTEXT.md) | [workflow](backend/src/main/java/jobapply/workflow/CONTEXT.md) | [api](backend/src/main/java/jobapply/api/CONTEXT.md)
+
+### 1. 设置与用量展示
+
+- [ ] **设置改为类 ChatGPT 悬浮窗口 + 用量热力图/卡片悬浮提示** <!-- id: P004-T01 -->
+  Context: 设置从整页改为遮罩上的模态框（左侧分类：模型/资料/用量/通用），Esc/遮罩/× 关闭回原页，#/settings 深链保留；用量热力图格子与概览卡片悬浮显示日期、Token、消息、缓存命中等。
+  Code: docs/dev-plans/P-004-SettingsUsageInterject.md, frontend/src/CONTEXT.md
+  Verify: frontend npm run build 退出码 0；用户目测浮窗开关与悬浮提示。
+
+- [ ] **工作台与 Session 显示上下文占用** <!-- id: P004-T02 -->
+  Context: 用最近一次响应 promptTokens / 模型 contextWindow（与 CompactionPlugin 口径一致）在投递工作台「用量」与 Session 对话显示已用/窗口/百分比。
+  Code: docs/dev-plans/P-004-SettingsUsageInterject.md, frontend/src/CONTEXT.md, backend/src/main/java/jobapply/api/CONTEXT.md
+  Verify: mvn -B clean verify 与 npm run build 退出码 0；用户目测能看到占用。
+
+### 2. 插话模式
+
+- [ ] **运行中消息可选「插话 / 排队」** <!-- id: P004-T03 -->
+  Context: 输入框可切换插话（现状 steer）与排队（本轮结束后作为新消息发出），打断并发送保留，选择记住、通用设置可改默认；不改 AgentLoopEngine 主循环。
+  Code: docs/dev-plans/P-004-SettingsUsageInterject.md, frontend/src/CONTEXT.md, backend/src/main/java/jobapply/workflow/CONTEXT.md
+  Verify: mvn -B clean verify 与 npm run build 退出码 0；用户实测排队消息在本轮结束后才被处理。
+
+- [ ] **上下文占用面板（类 Claude Code Context 面板）** <!-- id: P004-T04 -->
+  Context: 用户 2026-12-05 追加：点开 Session 输入框旁的上下文指示弹出面板——「N% used · 已用/窗口」分色进度条、按类别拆分（系统提示词、工具定义、Skill、记忆/资料、消息、压缩摘要、自动压缩余量、剩余空间）各自 token 与百分比、可调自动压缩阈值；同时查清运行中输入框看不到上下文指示与插话/排队切换的原因。
+  Code: docs/dev-plans/P-004-SettingsUsageInterject.md, frontend/src/CONTEXT.md, backend/src/main/java/jobapply/harness/CONTEXT.md
+  Verify: mvn -B clean verify 与 npm run build 退出码 0；用户目测面板。
+
 ## system-structure-html 系统架构可视化（长期维护）
 Design: [system-structure-html](docs/dev-plans/system-structure-html.md) | [architecture](docs/system-design/architecture.md) | [agent_runtime](docs/system-design/agent_runtime.md)
 ContextDoc: [harness](backend/src/main/java/jobapply/harness/CONTEXT.md) | [workflow](backend/src/main/java/jobapply/workflow/CONTEXT.md) | [tools](backend/src/main/java/jobapply/tools/CONTEXT.md) | [frontend](frontend/src/CONTEXT.md)

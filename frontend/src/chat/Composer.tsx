@@ -1,19 +1,26 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ContextUse } from "../api";
+import { ContextMeter } from "./contextUse";
 import { Icon, Spinner } from "./icons";
+import { INTERJECT_MODE_KEY, readInterjectMode, writeInterjectMode, type InterjectMode } from "./interjectMode";
 import { formatSize, type AttachmentsState, type PendingFile } from "./useAttachments";
 
 const MAX_HEIGHT = 8 * 25; // 约 8 行
 
 // 底部输入框：随内容长高；Enter 发送，Shift+Enter 换行，输入法组字时 Enter 不发送。
 // 运行中也能发（C010）：发出的话插进这次运行，Agent 下一步看到；旁边留着停止，给了 onInterrupt 时还有「打断并发送」。
+// 运行中发送有两种方式（P-004），旁边的小切换选：插话（steer）或排队（queue：本轮结束后作为新消息发出）；
+// 选择记在 localStorage（jobapply.interjectMode），onSend 收到 queue=true 表示这条要排队。
+// 给了 context 时输入框旁显示上下文占用（P-004）。
 // 给了 attach 才能附文件（C006-fix）：回形针选、拖进来、粘贴截图；上传中不能发送；只有附件没有文字也能发
 export function Composer({
   value, onChange, onSend, onStop, onInterrupt, running, disabled, placeholder, attach, allowEmpty, blocked, lockedReason,
-  sendLabel = "发送（Enter）",
+  sendLabel = "发送（Enter）", context,
 }: {
   value: string;
   onChange: (text: string) => void;
-  onSend: () => void;
+  // queue：运行中且选了「排队」时为 true
+  onSend: (queue: boolean) => void;
   onStop: () => void;
   // 先停下这次运行，再按这条消息开始（C010）
   onInterrupt?: () => void;
@@ -28,10 +35,29 @@ export function Composer({
   // 现在不能输入：输入框禁用，占位文字写原因
   lockedReason?: string | null;
   sendLabel?: string;
+  // 当前上下文占用；没有数据时不显示
+  context?: ContextUse | null;
 }) {
   const box = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  const [mode, setModeState] = useState<InterjectMode>(readInterjectMode);
+  // 设置「通用」页改默认值时（同窗口会手动派发 storage 事件）、开始一次运行时重新读一次
+  useEffect(() => {
+    setModeState(readInterjectMode());
+    const sync = (e: StorageEvent) => {
+      if (e.key === INTERJECT_MODE_KEY || e.key === null) {
+        setModeState(readInterjectMode());
+      }
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [running]);
+  const setMode = (next: InterjectMode) => {
+    setModeState(next);
+    writeInterjectMode(next);
+  };
+  const queue = running && mode === "queue";
   useLayoutEffect(() => {
     const el = box.current;
     if (el) {
@@ -98,16 +124,27 @@ export function Composer({
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
               e.preventDefault();
               if (canSend) {
-                onSend();
+                onSend(queue);
               }
             }
           }} />
+        {context && <ContextMeter use={context} />}
+        {running && (
+          <span className="interject" role="group" aria-label="运行中发送的方式">
+            <button className={mode === "steer" ? "on" : ""} aria-pressed={mode === "steer"}
+              title="插话：Agent 下一步就会看到" onClick={() => setMode("steer")}>插话</button>
+            <button className={mode === "queue" ? "on" : ""} aria-pressed={mode === "queue"}
+              title="排队：等这一轮做完，再作为新消息发出" onClick={() => setMode("queue")}>排队</button>
+          </span>
+        )}
         {running && onInterrupt && canSend && (
           <button className="textbtn" title="停下现在做的，马上按这条做" onClick={onInterrupt}>打断并发送</button>
         )}
         {running && <button className="sendbtn stop" title="停止" aria-label="停止" onClick={onStop}><Icon name="stop" size={14} /></button>}
-        <button className="sendbtn" title={attach?.uploading ? "附件还在上传" : running ? "插话（Enter）：Agent 下一步会看到" : sendLabel}
-          aria-label={running ? "插话" : sendLabel} disabled={!canSend} onClick={onSend}>
+        <button className="sendbtn"
+          title={attach?.uploading ? "附件还在上传" : !running ? sendLabel
+            : queue ? "排队（Enter）：这一轮做完后发出" : "插话（Enter）：Agent 下一步会看到"}
+          aria-label={!running ? sendLabel : queue ? "排队" : "插话"} disabled={!canSend} onClick={() => onSend(queue)}>
           <Icon name="send" size={16} />
         </button>
       </div>

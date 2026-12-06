@@ -12,9 +12,9 @@
 | `ApiErrors.java` | `@RestControllerAdvice` 全局异常处理，统一映射为 `{"error": "<原因>"}` 与对应 HTTP 状态码 |
 | `Views.java` | 只读视图组装器，构建 `JobView`（核心键经 `Job` 的强类型访问读取，查官网直接出 `PortalState.Check` / `PortalState.Proposal`）、`RoundView` 及折叠对话消息流：Agent 消息只出 `steps`（P-003 D 删了旧 `tools` 双轨），回报 / 结束说明按 `AgentRun.Turn.kind` 显示（不解码中文前缀）；P-002：Session 消息在压缩断点处插一条 `kind: "compaction"`，`text` 为摘要 |
 | `ProjectController.java` | `/api/projects`、`/api/jobs`：Project 列表/创建/更新/软删除、全局 Job 列表、新建 Session（201） |
-| `SessionController.java` | `/api/sessions/{id}`：读写对话、发消息（202 后台跑）、附件上传/读取、重生成与停止 |
-| `ApplicationController.java` | `/api/jobs/{jobId}`：投递段启动/状态/回复（202）、附件、停止、填写报告与工作区清理 |
-| `FollowupController.java` | `/api/jobs/{id}/followup`：投递后「后续」段对话、发消息（202）、附件、单岗查状态与停止 |
+| `SessionController.java` | `/api/sessions/{id}`：读写对话、发消息（202 后台跑；`queue: true` 运行中排队，P-004）、`DELETE /queued/{index}` 取消排队、视图带 `queued` 与上下文占用 `context`（`{tokens, window, parts}`，T04 起带按类别明细）、附件上传/读取、重生成与停止 |
+| `ApplicationController.java` | `/api/jobs/{jobId}`：投递段启动/状态/回复（202；`queue: true` 排队，`DELETE /application/queued/{index}` 取消，状态带 `queued`、`usage.context/window/parts`，P-004）、附件、停止、填写报告与工作区清理 |
+| `FollowupController.java` | `/api/jobs/{id}/followup`：投递后「后续」段对话、发消息（202；`queue` 排队、`DELETE /queued/{index}` 取消、视图带 `queued`，P-004）、附件、单岗查状态与停止 |
 | `JobController.java` | `/api/jobs/{id}`：Job 详情、候选池 `PATCH /lead`、手动标记已投/未投、结果记录、重开与轮次复盘读取 |
 | `EventController.java` | `GET /api/events` SSE 实时事件流（支持 `session`/`job` 过滤、`Last-Event-ID` 补发与 25 秒心跳） |
 | `SubRunController.java` | `/api/sessions/{id}/subruns`、`/api/jobs/{id}/subruns`、`/api/projects/{project}/subruns/{subId}` 子运行查询 |
@@ -24,7 +24,7 @@
 | `AssetController.java`、`SourceController.java`、`ImportRunController.java` | `/api/assets` 原件上传/备注/删除、`/api/sources` 来源登记与目录浏览、`/api/import-runs` 估算/整理/决策 |
 | `ProfileController.java` | `/api/profile` 事实分组浏览、项目卡中英修改与画像生成/确认 |
 | `ModelSettingsController.java`、`PersonalSettingsController.java` | `/api/settings/models`（提供方/Key/测试/用途/ChatGPT SIWC 登录）、`/api/settings/personal`（C 级敏感信息） |
-| `WorkerSettingsController.java`、`CheckSettingsController.java`、`ToolCallSettingsController.java` | 申请并发数、查状态间隔天数（全局与 Project 覆盖）、工具调用上限设置 |
+| `WorkerSettingsController.java`、`CheckSettingsController.java`、`ToolCallSettingsController.java`、`CompactionSettingsController.java` | 申请并发数、查状态间隔天数（全局与 Project 覆盖）、工具调用上限设置；自动压缩阈值 `GET/PUT /api/settings/compaction`（`{threshold, defaultThreshold}`，P-004 T04） |
 | `UsageController.java` | `GET /api/usage?range=all|30d|7d` 设置页「用量」聚合（总览 KPI、按日、按模型；只有 Token 与缓存命中率，不计价；range 不合法 400） |
 | `SkillController.java` | `/api/skills`（P-002）：列出 skill、`POST /import`（本机目录）与 `POST /import/zip`（multipart）导入、`PATCH /{name}` 启停、`DELETE /{name}` 软删进回收站 |
 | `AppStorageController.java`、`RagController.java`、`package-info.java` | `/api/app/storage` 数据目录检查与迁移配置、`/api/rag` 本地嵌入模型状态与下载触发、包说明 |

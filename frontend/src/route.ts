@@ -9,8 +9,10 @@ export type Route =
   | { kind: "job"; id: string }
   | { kind: "settings"; tab: SettingsTab };
 
-// 设置页的标签：模型、资料、用量（P-002，#/settings/usage）
-export type SettingsTab = "models" | "profile" | "usage";
+// 设置浮窗（P-004）的分类：通用、模型、资料、用量（P-002，#/settings/usage）。#/settings 不带分类时落到「模型」
+export type SettingsTab = "general" | "models" | "profile" | "usage";
+
+const SETTINGS_TABS: SettingsTab[] = ["general", "models", "profile", "usage"];
 
 export function parseRoute(hash: string): Route {
   const [kind, raw] = hash.replace(/^#\/?/, "").split("/");
@@ -20,7 +22,7 @@ export function parseRoute(hash: string): Route {
     case "job":
       return id ? { kind, id } : { kind: "global" };
     case "settings":
-      return { kind: "settings", tab: id === "profile" || id === "usage" ? id : "models" };
+      return { kind: "settings", tab: (SETTINGS_TABS as string[]).includes(id) ? (id as SettingsTab) : "models" };
     case "project":
     case "global":
       return id ? { kind: "global", project: id } : { kind: "global" };
@@ -132,6 +134,47 @@ export async function back() {
   } finally {
     backing = false;
   }
+}
+
+// ---- 设置浮窗（P-004）：设置仍是 #/settings/<分类> 路由（深链、刷新照常），但画成盖在原页面上的模态框 ----
+
+// 打开设置前最后看的那一页（不含设置本身）：浮窗下面继续渲染它，关掉时回到它。直接打开深链时没有，背景用 Dashboard
+let pageBehind: Route | null = null;
+
+function rememberPage(route: Route) {
+  if (route.kind !== "settings") {
+    pageBehind = route;
+  }
+}
+
+rememberPage(parseRoute(window.location.hash));
+window.addEventListener("hashchange", () => rememberPage(parseRoute(window.location.hash)));
+
+/** 设置浮窗下面显示的页面。 */
+export function pageBehindSettings(): Route {
+  return pageBehind ?? { kind: "global" };
+}
+
+/** 打开设置（侧栏入口）；浮窗已开着时只换分类，不再压一层返回栈。 */
+export function openSettings(tab: SettingsTab) {
+  if (parseRoute(window.location.hash).kind === "settings") {
+    replaceRoute({ kind: "settings", tab });
+  } else {
+    go({ kind: "settings", tab });
+  }
+}
+
+/** 关掉设置浮窗：把栈顶连续的设置页弹掉，回到打开前那一页（replace，不在浏览器历史里多加一条）。 */
+export function closeSettings() {
+  while (stack.length > 0 && parseRoute(stack[stack.length - 1]).kind === "settings") {
+    stack.pop();
+  }
+  const target = href(pageBehindSettings());
+  if (stack[stack.length - 1] !== target) {
+    stack.push(target);
+  }
+  listeners.forEach((l) => l());
+  window.location.replace(target);
 }
 
 export function useCanGoBack(): boolean {

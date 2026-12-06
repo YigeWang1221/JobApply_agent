@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import jobapply.domain.AgentRun;
+import jobapply.domain.ContextUse;
 import jobapply.domain.ApplicationState;
 import jobapply.domain.Fact;
 import jobapply.domain.FactClass;
@@ -60,6 +61,10 @@ public final class Workbench {
     private ApplicationState state;
     private long modelCalls;
     private long tokens;
+    /** 最近一次模型调用的上下文 token、窗口与明细（P-004）。 */
+    private long context;
+    private int window;
+    private List<ContextUse.Part> contextParts = List.of();
     private PageSnapshot latest;
     private List<JobAnswers.Answer> answers = List.of();
     private Map<String, ResolvedFact> profileZh = Map.of();
@@ -123,6 +128,9 @@ public final class Workbench {
         this.state = run.state();
         this.modelCalls = run.usage().modelCalls();
         this.tokens = run.usage().tokens();
+        this.context = run.usage().context();
+        this.window = run.usage().window();
+        this.contextParts = run.usage().parts();
         this.fresh = run.conversation().size() <= 1;
         if (!fresh) {
             reports.load(run.project(), run.job()).ifPresent(report -> {
@@ -233,6 +241,13 @@ public final class Workbench {
         log(RunLog.Entry.modelCall(run.session(), step(), in, out));
     }
 
+    /** 这次发出的上下文 token、窗口与明细（P-004 上下文占用，{@code BaseAgent} 在会压缩的 Mode 里交来）。 */
+    public void contextUsed(ContextUse use) {
+        context = use.tokens();
+        window = use.window();
+        contextParts = use.parts();
+    }
+
     public void log(RunLog.Entry entry) {
         runLog.append(run.project(), run.job(), entry);
     }
@@ -261,7 +276,8 @@ public final class Workbench {
     /** 到现在的运行记录：文件、申请状态、用量、对话和最后的页面地址（接着做时按它认回原页）。 */
     public AgentRun current(List<AgentRun.Turn> turns, int callsThisRun) {
         AgentRun progressed = run.withFiles(files)
-                .withProgress(state, new AgentRun.Usage(modelCalls, toolCalls(callsThisRun), tokens), turns);
+                .withProgress(state, new AgentRun.Usage(modelCalls, toolCalls(callsThisRun), tokens, context, window,
+                        contextParts), turns);
         String url = latest != null ? latest.url() : run.lastPage() == null ? null : run.lastPage().url();
         return progressed.withLastPage(new AgentRun.LastPage(url, null, false));
     }

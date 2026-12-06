@@ -37,9 +37,10 @@ public class ApplicationController {
      * @param answers 问题编号 → 回答
      * @param files   每个上传位置一个原件键，顺序同状态里的 {@code fileSlots}；跳过的选填位置写空字符串
      * @param attachments 先上传的附件编号（C006 附件）；有附件时 {@code text} 可以为空
+     * @param queue   运行中时 true 为排队（P-004，这次运行结束后发出），false / 不写为插话（C010）
      */
     public record ReplyRequest(String session, String text, Map<String, String> answers, List<String> files,
-                               List<String> attachments) {
+                               List<String> attachments, Boolean queue) {
     }
 
     public record DiscardRequest(Boolean deleteJob) {
@@ -72,8 +73,17 @@ public class ApplicationController {
         // 回复交给这个 Job 的线程：投递段还是后续段只看 job.md 的 phase（C030）；返回投递段的状态，没有投递段时 404
         runner.status(jobId);
         runner.reply(jobId, new JobThreadService.Reply(
-                request.session(), request.text(), request.answers(), request.files(), request.attachments()));
+                request.session(), request.text(), request.answers(), request.files(), request.attachments(),
+                Boolean.TRUE.equals(request.queue())));
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(runner.status(jobId));
+    }
+
+    /** 取消第 {@code index} 条排队的消息（P-004）；已经发出了时什么都不做。 */
+    @DeleteMapping("/application/queued/{index}")
+    public ApplicationStatus unqueue(@PathVariable String jobId, @PathVariable int index) {
+        runner.status(jobId);
+        runner.unqueue(jobId, index);
+        return runner.status(jobId);
     }
 
     /** 上传一个附件（C006 附件），按 phase 存进这一段的附件目录（投递段 {@code uploads/<job-id>/attachments/}）；回复时带上返回的 {@code id}。Job 不存在时 404。 */

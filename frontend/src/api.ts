@@ -396,7 +396,11 @@ export interface ApplicationStatus {
   assets?: Asset[] | null;
   disconnected?: boolean;
   state?: ApplicationState | null;
-  usage?: { modelCalls: number; toolCalls: number; tokens: number } | null;
+  // context / window（P-004）：最近一次模型调用的上下文 token 与那时的窗口；还没调过模型时为 0。parts：按类别的明细（T04）
+  usage?: {
+    modelCalls: number; toolCalls: number; tokens: number; context?: number; window?: number;
+    parts?: ContextPart[] | null;
+  } | null;
   prepState?: PrepState | null;
   // 报告的状态：draft（填写中的草稿）、final（停在提交前时定稿）；还没有报告时为 null。正文用 api.report 读
   report?: "draft" | "final" | null;
@@ -406,6 +410,8 @@ export interface ApplicationStatus {
   attachments?: SentAttachment[] | null;
   // 运行中插了、Agent 还没看到的话（C010）
   inserted?: string[] | null;
+  // 运行中排队、等这次运行结束后发出的话（P-004）
+  queued?: string[] | null;
 }
 
 export interface ReplyBody {
@@ -416,6 +422,28 @@ export interface ReplyBody {
   files?: string[];
   // 这次回复附的文件（C006-fix），上传接口返回的编号
   attachments?: string[];
+  // 运行中：true 排队（本轮结束后发出，P-004），不写为插话（C010）
+  queue?: boolean;
+}
+
+// 当前上下文占用（P-004）：最近一次模型调用的输入 token（与自动压缩同一口径）和模型上下文窗口
+export interface ContextUse {
+  tokens: number;
+  window: number;
+  // 按类别的明细（T04），各项之和等于 tokens；旧数据没有
+  parts?: ContextPart[] | null;
+}
+
+// 上下文明细的一类（T04）：key 为 system / tools / skills / memory / state / page / summary / messages
+export interface ContextPart {
+  key: string;
+  tokens: number;
+}
+
+// 自动压缩阈值（T04）：上下文窗口的比例，全局设置
+export interface CompactionSettings {
+  threshold: number;
+  defaultThreshold: number;
 }
 
 // 回复里附的文件、图片（C006-fix）：选中后立刻上传拿到编号，发送时只带编号
@@ -717,6 +745,10 @@ export interface SessionView {
   activity?: Activity | null;
   // 运行中插了、Agent 还没看到的消息（C010）
   inserted?: string[] | null;
+  // 运行中排队、等这次运行结束后发出的消息（P-004）
+  queued?: string[] | null;
+  // 当前上下文占用（P-004）；还没调过模型时为 null
+  context?: ContextUse | null;
 }
 
 export interface JobEventView {
@@ -751,6 +783,7 @@ export interface FollowupView {
   messages: ChatMessage[];
   activity?: Activity | null;
   inserted?: string[] | null;
+  queued?: string[] | null;
 }
 
 // 同时申请（C012）：两个上限和此刻在跑、排队的个数
@@ -832,6 +865,10 @@ export interface UsageDay {
   messages: number;
   tokens: number;
   models: Record<string, number>;
+  // P-004 热力图悬浮提示：当天输入（含缓存命中）、缓存命中的输入与命中率（没有输入时为 null）。旧后端没有这几个字段
+  input?: number;
+  cacheRead?: number;
+  cacheHitRate?: number | null;
 }
 
 export interface UsageModel {
@@ -908,6 +945,9 @@ export const api = {
   toolCallSettings: () => request<ToolCallSettings>("GET", "/api/settings/tool-calls"),
   saveToolCallSettings: (perRun: number, perMessage: number) =>
     request<ToolCallSettings>("PUT", "/api/settings/tool-calls", { perRun, perMessage }),
+  compactionSettings: () => request<CompactionSettings>("GET", "/api/settings/compaction"),
+  saveCompactionSettings: (threshold: number) =>
+    request<CompactionSettings>("PUT", "/api/settings/compaction", { threshold }),
   usage: (range: UsageRange) => request<UsageReport>("GET", `/api/usage?range=${range}`),
   skills: () => request<SkillListing>("GET", "/api/skills"),
   importSkillDir: (path: string) => request<SkillEntry>("POST", "/api/skills/import", { path }),
@@ -969,9 +1009,12 @@ export const api = {
   // 删除（C013）：挪进 storage/.trash/。Session 还在跑时先停下再挪走（status: deleting）
   deleteSession: (id: string) => request<{ id: string; status: "deleted" | "deleting" }>("DELETE", `/api/sessions/${enc(id)}`),
   deleteProject: (id: string) => request<{ id: string }>("DELETE", `/api/projects/${enc(id)}`),
-  sendMessage: (id: string, text: string, attachments: string[] = []) =>
+  // queue（P-004）：运行中排队，本轮结束后发出；不写为插话（C010）
+  sendMessage: (id: string, text: string, attachments: string[] = [], queue = false) =>
     request<SessionView>("POST", `/api/sessions/${enc(id)}/messages`,
-      attachments.length > 0 ? { text, attachments } : { text }),
+      { text, ...(attachments.length > 0 ? { attachments } : {}), ...(queue ? { queue } : {}) }),
+  unqueueSession: (id: string, index: number) =>
+    request<SessionView>("DELETE", `/api/sessions/${enc(id)}/queued/${index}`),
   sessionAttachment: (id: string, file: File) => uploadFile<Attachment>(`/api/sessions/${enc(id)}/attachments`, file),
   sessionAttachmentUrl: (id: string, attachment: string) => `/api/sessions/${enc(id)}/attachments/${enc(attachment)}`,
   stopSession: (id: string) => request<SessionView>("POST", `/api/sessions/${enc(id)}/stop`),
@@ -1000,13 +1043,17 @@ export const api = {
   application: (jobId: string) => request<ApplicationStatus>("GET", jobPath(jobId)),
   reply: (jobId: string, body: ReplyBody) => request<ApplicationStatus>("POST", `${jobPath(jobId)}/reply`, body),
   stop: (jobId: string) => request<ApplicationStatus>("POST", `${jobPath(jobId)}/stop`),
+  unqueueReply: (jobId: string, index: number) =>
+    request<ApplicationStatus>("DELETE", `${jobPath(jobId)}/queued/${index}`),
   discardWorkspace: (jobId: string, deleteJob: boolean) =>
     request<{ id: string; mode: "thread" | "job" }>("DELETE", `/api/jobs/${enc(jobId)}/workspace`, { deleteJob }),
   jobAttachment: (jobId: string, file: File) => uploadFile<Attachment>(`${jobPath(jobId)}/attachments`, file),
   // 后续段（C022）：发消息（运行中是插话）、附件、停止
-  followupMessage: (jobId: string, text: string, attachments: string[] = []) =>
+  followupMessage: (jobId: string, text: string, attachments: string[] = [], queue = false) =>
     request<FollowupView>("POST", `/api/jobs/${enc(jobId)}/followup/messages`,
-      attachments.length > 0 ? { text, attachments } : { text }),
+      { text, ...(attachments.length > 0 ? { attachments } : {}), ...(queue ? { queue } : {}) }),
+  unqueueFollowup: (jobId: string, index: number) =>
+    request<FollowupView>("DELETE", `/api/jobs/${enc(jobId)}/followup/queued/${index}`),
   followupAttachment: (jobId: string, file: File) =>
     uploadFile<Attachment>(`/api/jobs/${enc(jobId)}/followup/attachments`, file),
   stopFollowup: (jobId: string) => request<FollowupView>("POST", `/api/jobs/${enc(jobId)}/followup/stop`),

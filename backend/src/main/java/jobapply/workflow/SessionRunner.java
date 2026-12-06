@@ -15,6 +15,7 @@ import jobapply.domain.AgentRun;
 import jobapply.domain.SessionRecord;
 import jobapply.agents.AgentLauncher;
 import jobapply.agents.BaseAgent;
+import jobapply.harness.runtime.LoopObserver;
 import jobapply.harness.runtime.RunControl;
 import jobapply.tools.AgentServices;
 import jobapply.tools.ResearchTools;
@@ -158,6 +159,14 @@ public final class SessionRunner implements AutoCloseable {
 
     /** 发一条消息，带上用户附的文件（{@link #attachments(String)} 里的编号，C006 附件）。只有附件时文字可以为空。 */
     public synchronized void send(String sessionId, String text, List<String> attachmentIds) {
+        send(sessionId, text, attachmentIds, false);
+    }
+
+    /**
+     * 发一条消息。正在跑时 {@code queue} 为 false 是插话（C010，Agent 下一步看到）；为 true 是排队（P-004）：这次运行里
+     * 模型看不到，运行结束后作为新消息接着跑。没在跑时两者一样，直接开始一次运行。
+     */
+    public synchronized void send(String sessionId, String text, List<String> attachmentIds, boolean queue) {
         String projectId = project(sessionId);
         requireNotDeleting(sessionId);
         String message = text == null ? "" : text.strip();
@@ -170,7 +179,7 @@ public final class SessionRunner implements AutoCloseable {
         if (message.length() > MAX_TEXT) {
             throw new ApplicationException.BadRequest("消息不能超过 " + MAX_TEXT + " 个字符");
         }
-        boolean first = inserted(sessionId).isEmpty() && sessions.readTurns(projectId, sessionId).stream()
+        boolean first = inserted(sessionId).isEmpty() && queued(sessionId).isEmpty() && sessions.readTurns(projectId, sessionId).stream()
                 .noneMatch(timed -> AgentRun.Turn.USER.equals(timed.turn().role()));
         if (first && sessions.load(projectId, sessionId).title().startsWith(UNTITLED)) {
             sessions.rename(projectId, sessionId, title(message.isEmpty() ? attached.getFirst().name() : message));
@@ -179,8 +188,13 @@ public final class SessionRunner implements AutoCloseable {
         AgentRun.Turn turn = AgentRun.Turn.user(message, attached);
         RunTable.Run<Void> live = runs.get(sessionId);
         if (live != null) {
-            // 运行中插话（C010）：不拒绝、不打断正在执行的工具；循环下一次调模型之前取走
-            live.say(turn);
+            // 运行中插话（C010）：不拒绝、不打断正在执行的工具；循环下一次调模型之前取走。
+            // 排队（P-004）：循环不取，这次运行结束后接着跑
+            if (queue) {
+                live.enqueue(turn);
+            } else {
+                live.say(turn);
+            }
             events.changed(sessionId, null);
             return;
         }
@@ -192,6 +206,21 @@ public final class SessionRunner implements AutoCloseable {
     public synchronized List<AgentRun.Turn> inserted(String sessionId) {
         RunTable.Run<Void> live = runs.get(sessionId);
         return live == null ? List.of() : live.peek();
+    }
+
+    /** 运行中排队、等这次运行结束后发出的消息（P-004）。 */
+    public synchronized List<AgentRun.Turn> queued(String sessionId) {
+        RunTable.Run<Void> live = runs.get(sessionId);
+        return live == null ? List.of() : live.queued();
+    }
+
+    /** 取消第 {@code index} 条排队的消息（P-004）；已经发出了（这次运行已经结束）时什么都不做。 */
+    public synchronized void unqueue(String sessionId, int index) {
+        project(sessionId);
+        RunTable.Run<Void> live = runs.get(sessionId);
+        if (live != null && live.unqueue(index)) {
+            events.changed(sessionId, null);
+        }
     }
 
     /** 这个 Session 的附件（C006 附件）；没有这个 Session 时 404。 */
@@ -280,7 +309,7 @@ public final class SessionRunner implements AutoCloseable {
         if (live != null) {
             live.deleteWhenDone = true;
             live.requestStop();
-            live.take();
+            live.drain();
             events.changed(sessionId, null);
             return Deletion.DELETING;
         }
@@ -398,8 +427,18 @@ public final class SessionRunner implements AutoCloseable {
         try {
             List<AgentRun.Turn> history = sessions.readTurns(projectId, sessionId).stream()
                     .map(SessionRepository.TimedTurn::turn).toList();
+            // 上下文占用（P-004）：每次调模型后记进 session.md 并发一次 changed，界面上输入框旁的指示马上跟着刷新
+            //（不等工具做完；交给子任务这种长工具期间也是最新的）
+            LoopObserver observer = events.observer(sessionId, null).withContext(use -> {
+                try {
+                    sessions.writeContext(projectId, sessionId, use);
+                    events.changed(sessionId, null);
+                } catch (RuntimeException e) {
+                    log.warn("Session {} 的上下文占用没有记下：{}", sessionId, rootMessage(e));
+                }
+            });
             launcher.session(projectId, sessionId, history, new RunControl(live::stopRequested, live::take,
-                    events.observer(sessionId, null), applications.toolCallLimits()::perMessage),
+                    observer, applications.toolCallLimits()::perMessage),
                     turn -> sessions.appendTurn(projectId, sessionId, turn));
         } catch (RuntimeException e) {
             error = rootMessage(e);
@@ -446,7 +485,8 @@ public final class SessionRunner implements AutoCloseable {
     /** 有没被看到的插话时写进对话、再开始一次运行。调用方持有锁。写不进去时记日志，不再跑。 */
     private boolean resumeWithInserted(String projectId, RunTable.Run<Void> ended) {
         String sessionId = ended.id;
-        List<AgentRun.Turn> said = ended.take();
+        // 没被看到的插话和排队的消息（P-004）一起接上
+        List<AgentRun.Turn> said = ended.drain();
         if (said.isEmpty()) {
             return false;
         }

@@ -335,7 +335,29 @@ public record AgentRun(
     public record Attachment(String id, String name, String contentType, Integer file) {
     }
 
-    /** 累计用量。 */
-    public record Usage(long modelCalls, long toolCalls, long tokens) {
+    /**
+     * 累计用量。
+     *
+     * @param context 当前上下文已用 token（P-004）：最近一次模型调用的输入 token，口径同 {@code CompactionPlugin}；还没有时为 0
+     * @param window  那次调用时主模型的上下文窗口；还没有时为 0
+     *                （两项用包装类型：P-004 之前存下的运行记录里没有，读回时为 0）
+     * @param parts   上下文按类别的明细（P-004 T04，{@link ContextUse.Part}），各项之和等于 {@code context}；没有时为空
+     */
+    public record Usage(long modelCalls, long toolCalls, long tokens, Long context, Integer window,
+                        List<ContextUse.Part> parts) {
+
+        public Usage {
+            context = context == null ? 0L : context;
+            window = window == null ? 0 : window;
+            parts = parts == null ? List.of() : List.copyOf(parts);
+        }
+
+        public Usage(long modelCalls, long toolCalls, long tokens) {
+            this(modelCalls, toolCalls, tokens, 0L, 0, List.of());
+        }
+
+        public Usage(long modelCalls, long toolCalls, long tokens, Long context, Integer window) {
+            this(modelCalls, toolCalls, tokens, context, window, List.of());
+        }
     }
 }

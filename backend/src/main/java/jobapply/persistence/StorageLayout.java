@@ -134,6 +134,11 @@ public record StorageLayout(Path root) {
         return settingsDir().resolve("tool-calls.yaml");
     }
 
+    /** 自动压缩阈值（P-004，设置里上下文面板写入）。 */
+    public Path compactionYaml() {
+        return settingsDir().resolve("compaction.yaml");
+    }
+
     /** API key（开发代理不读）。 */
     public Path envFile() {
         return settingsDir().resolve(".env");

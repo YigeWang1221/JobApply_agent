@@ -48,6 +48,8 @@ final class RunTable<P> implements AutoCloseable {
         private volatile boolean stop;
         private volatile boolean discarded;
         private final List<AgentRun.Turn> inbox = new ArrayList<>();
+        /** 排队的消息（P-004）：循环不取，等这次运行结束后和剩下的插话一起作为新消息开始下一次运行。 */
+        private final List<AgentRun.Turn> queue = new ArrayList<>();
 
         Run(String id, String lane, String site, State state, P payload) {
             this.id = id;
@@ -95,6 +97,34 @@ final class RunTable<P> implements AutoCloseable {
         /** 还没被取走的插话（界面上显示「已插入」）。 */
         synchronized List<AgentRun.Turn> peek() {
             return List.copyOf(inbox);
+        }
+
+        /** 排队（P-004）：原话放进排队，这次运行里模型看不到，结束后作为新消息接着跑。 */
+        synchronized void enqueue(AgentRun.Turn turn) {
+            queue.add(turn);
+        }
+
+        /** 排着队的消息（界面上显示「排队中」）。 */
+        synchronized List<AgentRun.Turn> queued() {
+            return List.copyOf(queue);
+        }
+
+        /** 取消第 {@code index} 条排队的消息；已经没有这一条（运行结束时已经发出）时返回 false。 */
+        synchronized boolean unqueue(int index) {
+            if (index < 0 || index >= queue.size()) {
+                return false;
+            }
+            queue.remove(index);
+            return true;
+        }
+
+        /** 收尾时取走剩下的全部：先是没被看到的插话，再是排队的消息（按到达的顺序）。 */
+        synchronized List<AgentRun.Turn> drain() {
+            List<AgentRun.Turn> all = new ArrayList<>(inbox);
+            all.addAll(queue);
+            inbox.clear();
+            queue.clear();
+            return all;
         }
     }
 

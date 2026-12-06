@@ -7,10 +7,12 @@ import java.util.function.Consumer;
 import jobapply.config.ChatGptResponsesChatModel;
 import jobapply.config.OpenCodeSession;
 import jobapply.domain.AgentRun;
+import jobapply.domain.ContextUse;
 import jobapply.domain.SubRun;
 import jobapply.config.ModelPresets;
 import jobapply.harness.context.StateView;
 import jobapply.harness.plugins.CompactionPlugin;
+import jobapply.harness.plugins.ContextMeterPlugin;
 import jobapply.harness.plugins.ApplicationStatePlugin;
 import jobapply.harness.plugins.EndingPlugin;
 import jobapply.harness.plugins.FollowupContextPlugin;
@@ -25,9 +27,11 @@ import jobapply.harness.plugins.UsagePlugin;
 import jobapply.harness.runtime.AgentLoopEngine;
 import jobapply.harness.runtime.Loop;
 import jobapply.harness.runtime.LoopEnd;
+import jobapply.harness.runtime.LoopObserver;
 import jobapply.harness.runtime.RunControl;
 import jobapply.harness.runtime.ToolBox;
 import jobapply.harness.runtime.ToolRegistry;
+import jobapply.persistence.CompactionSettingsFile;
 import jobapply.persistence.UsageLog;
 import jobapply.persistence.SessionCompactions;
 import jobapply.tools.AgentServices;
@@ -185,10 +189,36 @@ public final class BaseAgent {
                 : ctx.slot(SubagentExecutor.Frame.class).subagent() ? EndingPlugin.Style.HAND_BACK
                 : EndingPlugin.Style.REPLY;
         plugins.add(new EndingPlugin(mode.limitNote(), style));
-        // 用量（P-002）：每次运行都记，不用写进 Mode；申请工作台另外按它计数、记过程日志
+        // 用量（P-002）：每次运行都记，不用写进 Mode；申请工作台另外按它计数、记过程日志。
+        // 上下文占用（P-004）：会自动压缩的 Mode 把这次的输入 token（与 CompactionPlugin 同一口径）、窗口和按类别的明细
+        // （T04：ContextMeterPlugin 量最终要发的那份，放在收尾插件之后、用量插件之前）报给工作台与观察者
+        Workbench bench = ctx.has(Workbench.class) ? ctx.slot(Workbench.class) : null;
+        boolean compacts = mode.plugins().contains("compaction");
+        ContextMeterPlugin meter = compacts ? new ContextMeterPlugin() : null;
+        if (meter != null) {
+            plugins.add(meter);
+        }
+        LoopObserver observer = ctx.has(RunControl.class) ? ctx.slot(RunControl.class).observer() : LoopObserver.NONE;
+        UsagePlugin.Listener listener = bench == null && !compacts ? null : (in, out) -> {
+            if (bench != null) {
+                bench.modelCalled(in, out);
+            }
+            if (meter != null && in > 0) {
+                ContextUse use = meter.use(in, contextWindow);
+                if (bench != null) {
+                    bench.contextUsed(use);
+                    // 马上存一次盘（工作台随 changed 重读），不等这一轮工具做完：长工具（子任务）期间也看得到最新占用
+                    if (ctx.has(Loop.class)) {
+                        Loop loop = ctx.slot(Loop.class);
+                        bench.saveProgress(loop.turns(), loop.calls());
+                    }
+                }
+                observer.context(use);
+            }
+        };
         plugins.add(new UsagePlugin(new UsageLog(services.layout(), services.clock()), provider(model),
                 model.getDefaultOptions() == null ? null : model.getDefaultOptions().getModel(), mode.name(),
-                ctx.session(), ctx.job(), ctx.has(Workbench.class) ? ctx.slot(Workbench.class)::modelCalled : null));
+                ctx.session(), ctx.job(), listener));
         return new PluginChain(plugins);
     }
 
@@ -204,8 +234,11 @@ public final class BaseAgent {
         }
         SessionCompactions store = session ? new SessionCompactions(services.layout(), ctx.project(), ctx.session())
                 : SessionCompactions.forJob(services.layout(), ctx.project(), ctx.job());
+        // 阈值（P-004 T04）：设置里的全局值，每次调模型前读一次
+        CompactionSettingsFile threshold = new CompactionSettingsFile(services.layout());
         return new CompactionPlugin(model, provider(model), contextWindow, store, services.clock(),
-                mode.template(Mode.COMPACTION, Map.of()), bench == null ? null : () -> StateView.render(null, bench.state()));
+                mode.template(Mode.COMPACTION, Map.of()), bench == null ? null : () -> StateView.render(null, bench.state()),
+                threshold::threshold);
     }
 
     /** 主模型的接口格式（用量按它换算缓存字段）。 */

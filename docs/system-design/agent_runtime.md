@@ -25,6 +25,7 @@
 - 对外的 `done`（用户已经定下：已提交、在提交、结束了，且不在跑）是**投递段的线程结束**，不是申请结束；界面写「投递段已结束」，不上卡片（C024-fix，2026-10-31）。
 - 申请线程由一个 Worker 池跑（C011 方案 A，默认 3 个同时），每个 Worker 一个浏览器会话、自己的标签页，超出的排队；用户随时可以「停止」，停在当前工具调用之后。
 - 运行中插话（C010，用户批准 2026-10-24）：Session 对话、申请线程在跑时（申请线程排队时也一样）用户发的消息不拒绝，放进这个 Session / Job 的收件箱；循环每次调模型之前先查停止、再把收件箱全部取走，作为用户消息加进对话，不打断正在执行的工具。运行结束时（包括排队时被停下）还没被看到的写进对话，接着开始下一次运行；申请线程停在提交前时这算一轮修改，用户已经定下的（已提交、结束了）不再跑，只记日志。Session 里插的话可以带附件；申请工作台只收文字。「打断并发送」是界面先「停止」再「发送」，没有单独的后端接口。
+- 排队（P-004，用户批准 2026-12-05）：输入框旁可切「插话 / 排队」（选择记在 localStorage `jobapply.interjectMode`，设置「通用」页可改默认）。排队的消息放进同一条运行记录（`RunTable.Run`）上另一份列表，循环不取；运行结束时先取剩下的插话、再取排队的，走上面「接着开始下一次运行」的同一条路径作为新消息发出。发消息请求带 `queue: true`，视图里 `queued` 列出排队中的原文，`DELETE …/queued/{index}` 取消一条。和插话一样只在内存里：切页面、刷新不丢，后端重启丢。
 
 ### 7.2 给模型的工具
 
@@ -120,7 +121,7 @@
   - `tools`（按当前 Mode 暴露允许的工具集）
   - `context`（构建与裁剪发送给模型的消息视图）
   - `response`（处理模型输出与状态更新）
-  - `compaction`（上下文压缩钩子）：P-002 落地为 `CompactionPlugin`（挂在 `context`，排在 Mode `plugins:` 最后）+ `overflow(error)` 钩子——估算达到窗口 80% 时写摘要锚点、只发「锚点 + 最近原文」；服务商报上下文超长时 `AgentLoopEngine` 让插件强制压缩后重试一次。窗口取 `models.yaml` 的 `assignments.main.context_window`，没写时按模型名取默认值（`ModelPresets.contextWindow`）。断点存 `sessions/<id>/compactions.jsonl`，`transcript.jsonl` 原文不改
+  - `compaction`（上下文压缩钩子）：P-002 落地为 `CompactionPlugin`（挂在 `context`，排在 Mode `plugins:` 最后）+ `overflow(error)` 钩子——估算达到窗口的自动压缩阈值时写摘要锚点、只发「锚点 + 最近原文」（阈值默认 80%；P-004 T04 起是全局设置 `settings/compaction.yaml`，在上下文面板里选 50% / 65% / 80% / 90%，`GET/PUT /api/settings/compaction`，`CompactionPlugin` 每次调模型前读，改了下一次调模型就生效）；服务商报上下文超长时 `AgentLoopEngine` 让插件强制压缩后重试一次。窗口取 `models.yaml` 的 `assignments.main.context_window`，没写时按模型名取默认值（`ModelPresets.contextWindow`）。断点存 `sessions/<id>/compactions.jsonl`，`transcript.jsonl` 原文不改。上下文明细（P-004 T04）：会压缩的 Mode 另由 `BaseAgent` 接一个只量不改的 `ContextMeterPlugin`（收尾插件之后、用量插件之前），按类别（系统提示词、工具定义、skill 目录、资料与记忆、申请状态、页面快照、压缩摘要、消息）字符估算最终要发的那份，再按服务商报的真实 promptTokens 等比校正，随上下文占用经 `LoopObserver.context(ContextUse)` 存进 `session.md` / `AgentRun.Usage.parts`
   - `toolBefore` / `toolAfter`（工具执行前后的策略拦截、占位符替换、日志与遮值）
   - `on`（监听生命周期与摩擦事件）
 - **6 个 Capability Plugins**：

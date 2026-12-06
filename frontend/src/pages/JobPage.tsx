@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, awaitingSubmit, type JobDetail, type OutcomeKind, type ReplyBody } from "../api";
 import { ChatSkeleton } from "../chat/ChatSkeleton";
+import { ContextBar, contextOf, contextTitle, levelNote, levelOf, percentText, shortTokens, useCompactThreshold, useContextPanel } from "../chat/contextUse";
 import { eventsUrl, subscribe } from "../chat/eventStream";
 import { Composer } from "../chat/Composer";
 import { Icon } from "../chat/icons";
@@ -122,6 +123,12 @@ export default function JobPage({ id, onChanged }: { id: string; onChanged?: () 
     }
   }
 
+  // 上下文占用（P-004）与明细面板（T04）：hook 要在下面的提前返回之前
+  const usage = detail?.application?.usage;
+  const contextUse = contextOf(usage?.context, usage?.window, usage?.parts);
+  const compactAt = useCompactThreshold();
+  const contextPanel = useContextPanel(contextUse);
+
   if (!detail) {
     return pollError ? <p className="error pad">{pollError}</p> : <ChatSkeleton />;
   }
@@ -171,7 +178,8 @@ export default function JobPage({ id, onChanged }: { id: string; onChanged?: () 
     missingFiles.length > 0 && `还有 ${missingFiles.length} 个必填上传位置没选，Agent 会再问`,
   ].filter(Boolean) as string[];
 
-  async function send() {
+  // queue（P-004）：运行中排队，本轮结束后发出；否则运行中是插话（C010）
+  async function send(queue = false) {
     if (!status || !replyAs) {
       toast("这个申请没有 Session", "error");
       return;
@@ -180,8 +188,8 @@ export default function JobPage({ id, onChanged }: { id: string; onChanged?: () 
       answerable.filter((q) => current.answers[q.id]?.trim()).map((q) => [q.id, current.answers[q.id].trim()]),
     );
     if (running) {
-      // 运行中插话（C010）：只发这一句，附件留在输入框里等它停下再发
-      if (await call(() => api.reply(job.id, { session: replyAs, text: text.trim() }))) {
+      // 运行中插话（C010）/ 排队（P-004）：只发这一句，附件留在输入框里等它停下再发
+      if (await call(() => api.reply(job.id, { session: replyAs, text: text.trim(), ...(queue ? { queue } : {}) }))) {
         setText("");
       }
       return;
@@ -204,9 +212,9 @@ export default function JobPage({ id, onChanged }: { id: string; onChanged?: () 
 
   const followup = detail.followup ?? null;
 
-  async function sendFollowup() {
+  async function sendFollowup(queue = false) {
     const files = followupAttach.ready.map((file) => file.id);
-    if (await call(() => api.followupMessage(job.id, followupText.trim(), files))) {
+    if (await call(() => api.followupMessage(job.id, followupText.trim(), files, queue))) {
       setFollowupText("");
       followupAttach.clear();
     }
@@ -306,6 +314,8 @@ export default function JobPage({ id, onChanged }: { id: string; onChanged?: () 
           <>
             <MessageList messages={followup.messages} running={followupRunning} jobs={[job]}
               inserted={followup.inserted ?? []} error={followup.error}
+              queued={followup.queued ?? []}
+              onUnqueue={(index) => void call(() => api.unqueueFollowup(job.id, index))}
               activity={sse.activity !== undefined ? sse.activity : followup.activity} streaming={sse.streaming}
               onStop={() => void call(() => api.stopFollowup(job.id))}
               before={<FillSegment steps={steps} job={job}
@@ -318,7 +328,7 @@ export default function JobPage({ id, onChanged }: { id: string; onChanged?: () 
             <div className="composerwrap">
               <Composer value={followupText} onChange={setFollowupText} running={followupRunning} disabled={busy}
                 attach={followupAttach}
-                onSend={() => void sendFollowup()}
+                onSend={(queue) => void sendFollowup(queue)}
                 onStop={() => void call(() => api.stopFollowup(job.id))}
                 onInterrupt={() => void call(async () => {
                   await api.stopFollowup(job.id);
@@ -332,6 +342,8 @@ export default function JobPage({ id, onChanged }: { id: string; onChanged?: () 
         ) : (
         <>
         <MessageList messages={steps} running={running} jobs={[job]} inserted={status?.inserted ?? []}
+          queued={status?.queued ?? []}
+          onUnqueue={(index) => void call(() => api.unqueueReply(job.id, index))}
           activity={sse.activity !== undefined ? sse.activity : detail.activity} streaming={sse.streaming}
           onStop={() => void call(() => api.stop(job.id))}
           empty={
@@ -349,7 +361,7 @@ export default function JobPage({ id, onChanged }: { id: string; onChanged?: () 
           <Composer value={text} onChange={setText} running={running} disabled={busy}
             attach={attach} allowEmpty={!ready && !running} blocked={hints.length > 0} lockedReason={lockedReason}
             sendLabel={ready ? "要求修改" : status?.status === "failed" ? "重试" : "回复，继续"}
-            onSend={() => void send()}
+            onSend={(queue) => void send(queue)}
             onStop={() => void call(() => api.stop(job.id))}
             onInterrupt={replyAs ? () => void call(async () => {
               await api.stop(job.id);
@@ -402,7 +414,21 @@ export default function JobPage({ id, onChanged }: { id: string; onChanged?: () 
           )}
           {status?.usage && (
             <Fold title="用量" remember="usage" open={false}
-              meta={`工具 ${status.usage.toolCalls.toLocaleString()} · 模型 ${status.usage.modelCalls.toLocaleString()} · token ${status.usage.tokens.toLocaleString()}`}>
+              meta={`${contextUse ? `上下文 ${percentText(contextUse)} · ` : ""}工具 ${status.usage.toolCalls.toLocaleString()} · 模型 ${status.usage.modelCalls.toLocaleString()} · token ${status.usage.tokens.toLocaleString()}`}>
+              {/* 上下文占用（P-004）：最近一次调模型发出的上下文 / 模型窗口，到阈值自动压缩；还没调过模型时不显示。点开看明细（T04） */}
+              {contextUse && (
+                <button ref={contextPanel.anchor} type="button" className={`ctxcard ${levelOf(contextUse, compactAt)}`}
+                  title={contextPanel.open ? undefined : contextTitle(contextUse, compactAt)} aria-expanded={contextPanel.open}
+                  onClick={contextPanel.toggle}>
+                  <div className="ctxcard-h">
+                    <span className="muted small">上下文</span>
+                    <span><strong>{shortTokens(contextUse.tokens)}</strong> / {shortTokens(contextUse.window)} · {percentText(contextUse)}</span>
+                  </div>
+                  <ContextBar use={contextUse} />
+                  <span className="muted small">{levelNote(contextUse, compactAt)}</span>
+                </button>
+              )}
+              {contextPanel.panel}
               <div className="stats">
                 <div><strong>{status.usage.toolCalls.toLocaleString()}</strong><span className="muted small">工具调用</span></div>
                 <div><strong>{status.usage.modelCalls.toLocaleString()}</strong><span className="muted small">模型调用</span></div>

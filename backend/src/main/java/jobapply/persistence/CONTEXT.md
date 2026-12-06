@@ -13,7 +13,7 @@
 | `PlaybookSeeder.java` | 将 classpath `playbook/skills/` 的 `BUNDLED` 预置 skill 复制到 `playbook/skills/`（按 frontmatter `version` 增量更新）；`isBundled(path)` 判断是否预置 |
 | `AtomicFiles.java`、`StorageLock.java`、`StorageWrites.java` | 同目录临时文件原子替换、`StorageLock.WRITES` 进程级可重入写锁、进程级写入监听通知 `StorageWrites.listen` |
 | `FrontmatterFile.java`、`MarkdownTable.java`、`BilingualSections.java`、`CsvWriter.java`、`IdSequence.java` | YAML frontmatter + 正文往返、Markdown 表格读写、中英双语小节解析、UTF-8 BOM CSV 导出、连续序号生成 |
-| `ProjectRepository.java`、`JobRepository.java`、`SessionRepository.java` | `project.md`、`job.md`、`session.md` 与 `transcript.jsonl` 读写 |
+| `ProjectRepository.java`、`JobRepository.java`、`SessionRepository.java` | `project.md`、`job.md`、`session.md` 与 `transcript.jsonl` 读写（`session.md` frontmatter 另存上下文占用 `context_tokens` / `context_window` / `context_parts`，P-004） |
 | `JobLedger.java` | Job 写操作唯一入口（校验→状态机→`job.md`→`events.jsonl`→登记派生文件）；自身是核心状态变更（入池、跳转、准备推进、调研备注、记为已投递、反馈、投递失败 / 不投了、撤销），其余方法簇转发给同包的类 |
 | `LedgerCore.java`、`CheckCycles.java`、`PortalLedger.java`、`ResumeLedger.java`、`RoundLedger.java` | P-003 D 拆分：共用的仓库 / 校验 / 事件 / 写锁与出锁通知；查看周期（间隔与重排）；官网核查与状态建议核准 / 驳回；简历选择；轮次与复盘 |
 | `DerivedFiles.java` | P-003 D：`session.md` 的 tags / jobs、`tracker/*`、`jobs-index.md`、`exports/applications.csv`、复盘汇总在后台线程上去抖（300 ms）异步生成，读和渲染在 `StorageLock.WRITES` 外，只在写文件时进锁；`flush()`（`JobLedger.awaitDerivedFiles()`）等它写完 |
@@ -26,8 +26,8 @@
 | `FactsFile.java`、`ConflictsFile.java`、`EvidenceCardFile.java`、`ProjectCardFile.java`、`ProfileSummaryFile.java`、`GlossaryFile.java` | `base/` 事实条目（强制 C 级占位符）、冲突记录、证据卡、项目卡、画像摘要与中英术语表 |
 | `AssetRegistry.java`、`SourceRegistry.java`、`SiteRegistry.java`、`SiteNotes.java`、`MemoryNotes.java`、`RoundReviews.java`、`ReviewWriter.java` | 原件/来源/站点登录登记、站点与公司/经验笔记（4000 字上限）、轮次复盘及跨 Project 题库与公司汇总 |
 | `EnvFile.java`、`PersonalEnv.java`、`ChatGptTokenStore.java` | 600 权限 `.env`、`personal.env`（C 级真值）与 `chatgpt-auth.json`/`chatgpt-client.json` |
-| `UsageLog.java`、`UsageStats.java` | 模型用量账本 `usage/YYYY-MM.jsonl`（每次调模型一行，只记 Token / 缓存命中 / 模型 / 接口格式 / Mode / Session·Job，不计价）与 `all`/`30d`/`7d` 聚合（总览 KPI、按日、按模型） |
-| `ModelSettingsFile.java`、`WorkerSettingsFile.java`、`CheckSettingsFile.java`、`ToolCallsFile.java` | `settings/*.yaml` 模型、并发数、查状态间隔与工具调用上限配置 |
+| `UsageLog.java`、`UsageStats.java` | 模型用量账本 `usage/YYYY-MM.jsonl`（每次调模型一行，只记 Token / 缓存命中 / 模型 / 接口格式 / Mode / Session·Job，不计价）与 `all`/`30d`/`7d` 聚合（总览 KPI、按日、按模型；P-004 起按日 `Day` 末尾追加 `input` / `cacheRead` / `cacheHitRate` 供热力图悬浮提示，旧字段不变） |
+| `ModelSettingsFile.java`、`WorkerSettingsFile.java`、`CheckSettingsFile.java`、`ToolCallsFile.java`、`CompactionSettingsFile.java` | `settings/*.yaml` 模型、并发数、查状态间隔、工具调用上限与自动压缩阈值（P-004 T04 `compaction.yaml`，全局，0.3–0.95，缺省 0.8）配置 |
 | `DuplicateLeadException.java`、`StorageFormatException.java`、`package-info.java` | 重复岗位异常、存储格式异常与包说明 |
 
 ## 核心对外接口 / 入口

@@ -7,6 +7,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import jobapply.domain.AgentRun;
+import jobapply.domain.ContextUse;
 import jobapply.domain.SessionRecord;
 import jobapply.persistence.JobRepository;
 import jobapply.persistence.SessionCompactions;
@@ -44,14 +45,25 @@ public class SessionController {
      * @param jobs     这个 Session 涉及的 Job
      * @param activity 现在在做什么；没在跑时为 null
      */
-    /** @param inserted 运行中插了、Agent 还没看到的消息原文（C010） */
+    /**
+     * @param inserted 运行中插了、Agent 还没看到的消息原文（C010）
+     * @param queued   运行中排队、等这次运行结束后发出的消息原文（P-004）
+     * @param context  当前上下文占用（P-004）：最近一次模型调用的输入 token 与窗口；还没调过模型时为 null
+     */
     public record SessionView(Views.SessionSummary session, String status, String error,
                               List<Views.ChatMessage> messages, List<Views.JobView> jobs, Views.Activity activity,
-                              List<String> inserted) {
+                              List<String> inserted, List<String> queued, ContextUse context) {
     }
 
-    /** @param attachments 先上传的附件编号（C006 附件）；有附件时 {@code text} 可以为空 */
-    public record MessageRequest(String text, List<String> attachments) {
+    /**
+     * @param attachments 先上传的附件编号（C006 附件）；有附件时 {@code text} 可以为空
+     * @param queue       运行中时 true 为排队（P-004，这次运行结束后发出），false / 不写为插话（C010）
+     */
+    public record MessageRequest(String text, List<String> attachments, Boolean queue) {
+
+        boolean queued() {
+            return Boolean.TRUE.equals(queue);
+        }
     }
 
     public record RenameRequest(String title) {
@@ -80,8 +92,16 @@ public class SessionController {
 
     @PostMapping(path = "/messages", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<SessionView> send(@PathVariable String id, @RequestBody MessageRequest request) {
-        runner.send(id, request == null ? null : request.text(), request == null ? null : request.attachments());
+        runner.send(id, request == null ? null : request.text(), request == null ? null : request.attachments(),
+                request != null && request.queued());
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(view(layout, clock, runner, applications, id));
+    }
+
+    /** 取消第 {@code index} 条排队的消息（P-004）；已经发出了时什么都不做。 */
+    @DeleteMapping("/queued/{index}")
+    public SessionView unqueue(@PathVariable String id, @PathVariable int index) {
+        runner.unqueue(id, index);
+        return view(layout, clock, runner, applications, id);
     }
 
     /** 上传一个附件（C006 附件），存进这个 Session；发消息时带上返回的 {@code id}。 */
@@ -150,7 +170,9 @@ public class SessionController {
                         "/api/sessions/" + sessionId + "/attachments",
                         new SessionCompactions(layout, project, sessionId).read()), touched,
                 Views.activity(runner.events().sessionActivity(sessionId)),
-                runner.inserted(sessionId).stream().map(SessionController::insertedText).toList());
+                runner.inserted(sessionId).stream().map(SessionController::insertedText).toList(),
+                runner.queued(sessionId).stream().map(SessionController::insertedText).toList(),
+                sessions.context(project, sessionId).orElse(null));
     }
 
     /** 插话的原文；只有附件时写附件名。 */
