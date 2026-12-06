@@ -27,6 +27,7 @@
 
 ## 关键不变量与注意事项
 
+- **Web Search（P-004 T05）**：`ApplicationConfiguration.webSearch` 用 `WebSearchSettingsFile`（`persistence`）的 `provider` / `key` 两个回调构造 `WebSearch`，每次搜索前读，设置改了立即生效；`SearchProperties` 只剩 `searxng-url`（Brave key 也改在设置里填，`.env` 的 `BRAVE_API_KEY` 与同名环境变量继续认）。
 - **启动零副作用**：`ApplicationConfiguration`、`SettingsConfiguration`、`ImportConfiguration`、`RagConfiguration` 在应用启动时不连接 Chrome、不读写 `storage/`（未选数据目录时不建立默认文件夹）、不预创建 `ChatModel` 或下载 RAG 模型。
 - **禁止 SDK 隐式回退环境变量**：`ModelFactory.create` 必须显式传入 `baseUrl` 与 `apiKey`（本地模型传 `""` 而非 `null`），避免 Spring AI SDK 回退读取进程 `OPENAI_API_KEY`/`ANTHROPIC_BASE_URL`；`withTools` 必须显式设置 `model` 防止合并选项时被 SDK 默认模型名覆盖。
 - **ChatGPT SIWC 与 Responses 约束**：`ChatGptResponsesChatModel` 固定 `store:false`、`stream:true` 且忽略 `temperature`/`maxTokens`/`topP`；`system` 消息合入 `instructions`；通过内存 LRU 表按工具调用 ID 补回加密推理项（`reasoning.encrypted_content`）。

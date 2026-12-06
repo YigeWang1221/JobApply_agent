@@ -12,6 +12,7 @@ import SkillSettings from "./SkillSettings";
 import StorageLocationSettings from "./StorageLocation";
 import ToolCallSettings from "./ToolCallSettings";
 import UsageSettings from "./UsageSettings";
+import WebSearchSettings from "./WebSearchSettings";
 import WorkerSettings from "./WorkerSettings";
 
 type Sub = "models" | "run" | "personal" | "data";
@@ -44,12 +45,16 @@ function RunSettings() {
   );
 }
 
-// 设置浮窗左侧的分类（P-004）：通用、模型（C004-A，子页签见上）、资料（原件、来源、整理与确认、事实与画像）、用量（P-002）
+// 设置浮窗左侧的分类（P-004）：通用、模型（C004-A，子页签见上）、Web Search（T05）、资料（原件、来源、整理与确认、
+// 事实与画像）、用量（P-002）
 const TABS: [SettingsTab, string, IconName][] = [
-  ["general", "通用", "gear"], ["models", "模型", "think"], ["profile", "资料", "file"], ["usage", "用量", "monitor"],
+  ["general", "通用", "gear"], ["models", "模型", "think"], ["search", "Web Search", "web"],
+  ["profile", "资料", "file"], ["usage", "用量", "monitor"],
 ];
 
-const TITLES: Record<SettingsTab, string> = { general: "通用", models: "模型", profile: "资料", usage: "用量" };
+const TITLES: Record<SettingsTab, string> = {
+  general: "通用", models: "模型", search: "Web Search", profile: "资料", usage: "用量",
+};
 
 // 设置（P-004 改为类 ChatGPT 的悬浮窗口）：半透明遮罩上的居中模态框，左边竖排分类、右边内容（内容多时在框里滚动）。
 // 仍是 #/settings/<分类> 路由；Esc、点遮罩、右上角 × 都关掉，回到打开前那一页（App 在下面照常渲染它）
@@ -132,7 +137,8 @@ export default function Settings({ tab }: { tab: SettingsTab }) {
                   {sub === "personal" && <PersonalSettings />}
                   {sub === "data" && <><RagSettings /><StorageLocationSettings /></>}
                 </>
-              ) : tab === "usage" ? <UsageSettings /> : <Assets />}
+              ) : tab === "search" ? <WebSearchSettings />
+              : tab === "usage" ? <UsageSettings /> : <Assets />}
           </div>
         </div>
       </div>

@@ -4,7 +4,7 @@ description: 用户要撒网找岗位时用：从画像和偏好拆出方向、�
 applies_to:
   url_patterns: []
   page_markers: []
-version: 2
+version: 3
 observed_count: 0
 ---
 
@@ -27,11 +27,13 @@ observed_count: 0
   - `https://boards-api.greenhouse.io/v1/boards/<company>/jobs`
   - `https://api.lever.co/v0/postings/<company>?mode=json`
   - `https://api.ashbyhq.com/posting-api/job-board/<company>`
-- 搜索被限流或没结果：换一个搜索来源（web_search 的 provider）、换个说法，或者直接用 web_fetch / 浏览器去招聘站、搜索引擎的结果页。
+- 找岗位、读详情都走 web_search / web_fetch：搜索提供方由用户在 设置 → Web Search 里选，默认 auto 会在几家之间自动回退，一般不用点名 provider。
+- 搜索没结果：换个说法（更短、中英文互换、加公司名或 `site:`），或者直接 web_fetch 已知的招聘站 / ATS 公开列表。各家都被限流、额度用完或报 key 无效时告诉用户（可以在 设置 → Web Search 填 key）。
+- 浏览器只用于官网核验（skill verify-official）、需要用户登录的站和投递；不要为了搜索或读 JD 开浏览器。
 
 ## 读结果
 
-- 搜索结果只是线索。打开（web_fetch）看起来是具体岗位的链接，读 JD 原文再判断。
+- 搜索结果只是线索。用 web_fetch 读看起来是具体岗位的链接，读 JD 原文再判断（单页应用它会自动经读取服务读，读不到才开 Chrome）。
 - 招聘站、聚合站上的岗位都可以放；过期的往年岗位不放。能找到官方链接时优先用官方链接，或者之后做官网核验。
 - 初步核对：方向对不对、城市对不对、学历和毕业时间是否符合、要求几年经验。拿不准的也可以放，note 里写清楚要核对什么。
 - 同一家公司找到多个岗位时都可以放，告诉用户时按公司归在一起。

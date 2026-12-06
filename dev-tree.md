@@ -167,6 +167,13 @@ ContextDoc: [frontend](frontend/src/CONTEXT.md) | [workflow](backend/src/main/ja
   Code: docs/dev-plans/P-004-SettingsUsageInterject.md, frontend/src/CONTEXT.md, backend/src/main/java/jobapply/harness/CONTEXT.md
   Verify: mvn -B clean verify 与 npm run build 退出码 0；用户目测面板。
 
+### 3. Web Search 提供方
+
+- [ ] **Web Search 设置与多提供方搜索/读取（浏览器只留给核验与投递）** <!-- id: P004-T05 -->
+  Context: 用户 2026-12-05 批准：设置加「Web Search」，provider = auto/deepseek/exa/parallel/firecrawl/tavily/zhipu/brave/searxng/off；DeepSeek 单独填官方 key（不复用模型 key），走 /v1/tools/search 与 /v1/tools/fetch；auto 顺序：DeepSeek（填了才用）→ 无 key Parallel/Exa（会话粘住、失败换）→ Firecrawl → 已填 key 的 Tavily/智谱/Brave → DuckDuckGo/SearXNG；429 冷却 Retry-After/60s、额度用完冷却 15 分钟、401/403 不回退直接报、点名不回退；web_fetch 直读不够先走 DeepSeek/Parallel/Firecrawl fetch 再开 Chrome；提示词/skill 改为找岗位读详情走接口、浏览器只用于官网核验/登录站/投递。不做 deep_search，不改调研页开关策略，不用 Tavily/TinyFish 无 key 模式。
+  Code: docs/dev-plans/P-004-SettingsUsageInterject.md, backend/src/main/java/jobapply/tools/CONTEXT.md, backend/src/main/java/jobapply/config/CONTEXT.md, frontend/src/CONTEXT.md
+  Verify: mvn -B clean verify 与 npm run build 退出码 0；用户实测 Session 找岗位时不再频繁开关页面。
+
 ## system-structure-html 系统架构可视化（长期维护）
 Design: [system-structure-html](docs/dev-plans/system-structure-html.md) | [architecture](docs/system-design/architecture.md) | [agent_runtime](docs/system-design/agent_runtime.md)
 ContextDoc: [harness](backend/src/main/java/jobapply/harness/CONTEXT.md) | [workflow](backend/src/main/java/jobapply/workflow/CONTEXT.md) | [tools](backend/src/main/java/jobapply/tools/CONTEXT.md) | [frontend](frontend/src/CONTEXT.md)

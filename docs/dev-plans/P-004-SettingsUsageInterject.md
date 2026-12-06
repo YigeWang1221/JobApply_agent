@@ -16,6 +16,8 @@
 3. **设置改为悬浮窗口**：类 ChatGPT 设置——遮罩上的居中模态框，左侧分类导航（模型 / 资料 / 用量 / 通用），右侧内容；Esc、点遮罩、× 关闭，关闭后回到原页面；侧栏「模型设置」入口与 `#/settings/...` 深链继续可用。
 4. **可选插话模式**：输入框旁可切换「插话」（现状：Agent 下一步就看到，C010 steer）与「排队」（等本轮运行结束后作为新消息发出）；「打断并发送」保留；选择记住，「通用」设置页可改默认值。
 
+5. **Web Search 设置与多提供方搜索 / 读取**（T05，用户 2026-12-05 批准）：设置浮窗加「Web Search」分类（provider 下拉 auto / deepseek / exa / parallel / firecrawl / tavily / zhipu / brave / searxng / duckduckgo / off，各家 key 只回显是否已填）；auto 顺序 DeepSeek（填了官方 key）→ Parallel / Exa（会话粘住）→ Firecrawl → 填了 key 的 Tavily / 智谱 / Brave → DuckDuckGo / SearXNG，429 / 额度冷却、401/403 不回退、点名不回退；`web_fetch` 直读不够先走 DeepSeek / Parallel / Firecrawl 读取再开 Chrome；提示词与 skill 改为找岗位、读详情走 `web_search` / `web_fetch`，浏览器只用于官网核验、登录站和投递。不做 deep_search，不改调研页开关策略，不用 Tavily / TinyFish 无 key 模式。
+
 ## 明确不做
 
 - 不改 `AgentLoopEngine` 主循环；排队在 Runner / 收件箱层或前端实现。

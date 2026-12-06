@@ -25,6 +25,7 @@
 | `ProfileController.java` | `/api/profile` 事实分组浏览、项目卡中英修改与画像生成/确认 |
 | `ModelSettingsController.java`、`PersonalSettingsController.java` | `/api/settings/models`（提供方/Key/测试/用途/ChatGPT SIWC 登录）、`/api/settings/personal`（C 级敏感信息） |
 | `WorkerSettingsController.java`、`CheckSettingsController.java`、`ToolCallSettingsController.java`、`CompactionSettingsController.java` | 申请并发数、查状态间隔天数（全局与 Project 覆盖）、工具调用上限设置；自动压缩阈值 `GET/PUT /api/settings/compaction`（`{threshold, defaultThreshold}`，P-004 T04） |
+| `WebSearchSettingsController.java` | 设置「Web Search」（P-004 T05）：`GET/PUT /api/settings/web-search`（`{provider, providers, keys:[{id, keySet, stored, env}]}`，provider 不认识 400）、`PUT /keys/{id}`（`{key}`，写 `.env`）、`DELETE /keys/{id}`；只回是否已填，不回显 key |
 | `UsageController.java` | `GET /api/usage?range=all|30d|7d` 设置页「用量」聚合（总览 KPI、按日、按模型；只有 Token 与缓存命中率，不计价；range 不合法 400） |
 | `SkillController.java` | `/api/skills`（P-002）：列出 skill、`POST /import`（本机目录）与 `POST /import/zip`（multipart）导入、`PATCH /{name}` 启停、`DELETE /{name}` 软删进回收站 |
 | `AppStorageController.java`、`RagController.java`、`package-info.java` | `/api/app/storage` 数据目录检查与迁移配置、`/api/rag` 本地嵌入模型状态与下载触发、包说明 |

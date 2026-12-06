@@ -3,7 +3,7 @@ package jobapply.config;
 import jobapply.memory.ExperienceIndex;
 import java.nio.file.Path;
 import java.time.Clock;
-import jobapply.persistence.EnvFile;
+import jobapply.persistence.WebSearchSettingsFile;
 import jobapply.persistence.ModelSettingsFile;
 import jobapply.persistence.PersonalEnv;
 import jobapply.persistence.StorageLayout;
@@ -83,8 +83,9 @@ public class ApplicationConfiguration {
 
     @Bean
     WebSearch webSearch(SearchProperties properties, StorageLayout layout) {
-        EnvFile env = new EnvFile(layout.envFile());
-        return new WebSearch(properties.searxngUrl(), () -> env.get(SearchProperties.BRAVE_KEY));
+        // 提供方与各家 key 来自设置浮窗「Web Search」（P-004 T05）：每次搜索前读，改了马上生效
+        WebSearchSettingsFile settings = new WebSearchSettingsFile(layout);
+        return new WebSearch(properties.searxngUrl(), settings::provider, settings::key);
     }
 
     @Bean

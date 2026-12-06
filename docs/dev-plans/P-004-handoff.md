@@ -102,3 +102,34 @@
 - 阈值是全局的，所有模型、Session、投递段共用；改了以后已在跑的运行下一次调模型就按新值判断。调低到当前占用以下时，下一次调模型前会立刻压缩一次。
 - 投递段每次调模型后多存一次 `runs/*.json`（为了长工具期间也能显示最新占用）。
 
+
+## T05 Web Search 设置与多提供方搜索 / 读取
+
+**改动文件**
+- 后端：`tools/WebSearch.java`（重写为编排：设置、auto 顺序、冷却、会话粘住、缓存、`read`）、新增 `tools/SearchProviders.java`（各家 HTTP / MCP 调用与失败归类）、`tools/ResearchTools.java`（`web_search` / `web_fetch` / `browser_navigate` 描述、搜索结果与 `web_fetch` 回退）、新增 `persistence/WebSearchSettingsFile.java`、新增 `api/WebSearchSettingsController.java`、`config/ApplicationConfiguration.java`、`config/SearchProperties.java`（删 `BRAVE_KEY` 常量）、`resources/application.yml`（注释）。
+- 提示词：`resources/modes/session.md`、`resources/modes/web-research.md`（只改指引，browser 工具保留）、`resources/playbook/skills/research/broad-search/SKILL.md`（version 2 → 3，已有本机副本启动时会被覆盖更新）；`verify-official` 未改。
+- 前端：新增 `pages/WebSearchSettings.tsx`；`pages/Settings.tsx`（左侧分类加「Web Search」）、`route.ts`（`SettingsTab` 加 `search`）、`api.ts`（`WebSearchSettings` 类型与 4 个接口）。
+- 文档：本节、计划 Scope 第 5 条、`tools` / `config` / `api` / `persistence` / `frontend` CONTEXT.md、`agent_runtime.md`（Capability Plugins 的 `WebSearch` 一条）、`decision_log.md` 一条。
+
+**实现**
+- 设置：`storage/settings/web-search.yaml` 存 `provider`（缺省 `auto`）；key 和模型 key 一样只经 `EnvFile` 写 `storage/settings/.env`（变量名 `DEEPSEEK_SEARCH_API_KEY` / `EXA_API_KEY` / `PARALLEL_API_KEY` / `FIRECRAWL_API_KEY` / `TAVILY_API_KEY` / `ZHIPU_SEARCH_API_KEY` / `BRAVE_API_KEY`），读时先 `.env` 再进程环境变量（`BRAVE_API_KEY` 兼容保留）。`WebSearch` 每次搜索前读设置，改了马上生效。
+- 接口：`GET/PUT /api/settings/web-search` → `{provider, providers, keys:[{id, keySet, stored, env}]}`；`PUT /api/settings/web-search/keys/{id}` `{key}`；`DELETE /api/settings/web-search/keys/{id}`。不回显 key。
+- auto 顺序：DeepSeek（有 key）→ Parallel / Exa（会话键 = Session id，没有时用 tabOwner；成功的那家记为该会话首选，失败时试另一家，成功就换过去）→ Firecrawl → 有 key 的 Tavily / 智谱 / Brave → DuckDuckGo → SearXNG（配了地址）。冷却：429 按 Retry-After（无则 60 秒），402 / 432 / MCP `isError` 15 分钟；auto 时跳过冷却中的并写进「试过」。401 / 403（带了 key 时）立即停止，`Outcome.badKey` 告诉模型哪家 key 无效、请用户去设置改。设置点名某家（或模型在 auto 下点名）只试那一家。结果最多 8 条、每条摘要截到 600 字。
+- `web_fetch`：后端直读 → 不够（< 500 字）或失败时 `WebSearch.read`：DeepSeek Fetch（有 key；其 403 / 404 只算这页读不了）→ Parallel `web_fetch` → Firecrawl `firecrawl_scrape`（各家 < 300 字算没读到）→ 都不行才开 Chrome，原因串在返回语里。`off` 时搜索直接返回「已关闭」，读取直接走 Chrome。
+- MCP：直接 JSON-RPC `tools/call`（`Accept: application/json, text/event-stream`，`User-Agent: JobApply/1.0`），不先 `initialize`；整段 JSON 或 SSE `data:` 行里取带 id、不带 method 的那条。
+
+**实测**（2026-12-05，一次性 main 调编译后的 `WebSearch`，脚本已删）
+- 无 key：`exa`（约 0.4–0.6 秒）、`parallel`（约 0.8 秒）、`firecrawl`（0.2–4.5 秒）对「字节跳动 2026 校园招聘 后端开发」「腾讯 2026届 校园招聘 产品经理」都返回中文校招结果（jobs.bytedance.com、join.qq.com 岗位详情、牛客、BOSS 等）；`auto` 落到 `parallel`。
+- `duckduckgo`：HTTP 202 被限流（按限流处理、冷却 60 秒）——这也是之前频繁改开浏览器的原因之一。
+- 读取：字节校招岗位详情页（单页应用）`parallel` 读到 2,247 字、`firecrawl` 读到 4,566 字 Markdown，含完整职位描述与要求。
+- 无效 key：DeepSeek / Tavily / 智谱用假 key 均返回 401，归为 key 无效、不回退（auto 下 DeepSeek 401 即停）；`read` 时 DeepSeek 401 记一句后继续用 Parallel 读到。确认了三家的端点与鉴权头可用；有效 key 的返回字段按官方文档实现，未用真实 key 实测。
+- `mvn -B clean verify`：退出码 0（513 + 1 个测试，0 失败）。`npm run build`：退出码 0（仅既存的 chunk > 500 kB 警告）。
+- 未运行：设置浮窗目测、真实 Session 找岗位时是否不再频繁开关页面（等用户重新打包后试）。
+
+**坑点**
+- DeepSeek 的 401 回包里会回显打码 key（`****xxxx`），所以 401 / 403 的失败信息只写 HTTP 状态，不带对方回包。
+- Exa 填 key 时 key 放在 URL 查询参数 `exaApiKey`（官方 MCP 的做法）；异常信息里不拼 URL。
+- 免费 MCP 额度用完时是 HTTP 200 + `isError`，按额度冷却 15 分钟；冷却和粘住只在内存，重启清空。
+- Exa 的摘要有时只有标题重复（页面是单页应用），Parallel 的摘录常含 JD 全文；所以 auto 把 Parallel 排在 Exa 前。
+- 智谱用 `search_engine: search_std`；Tavily 只在填 key 时用，不用无 key 模式。
+- 模型的 `provider` 参数只在设置为 `auto` 时生效；设置点名后模型点名别家会被忽略。

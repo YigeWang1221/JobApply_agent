@@ -27,7 +27,9 @@ Agent 工具网关与外部运行环境接入层：统一封装 `Tool` 定义/�
 | `FollowupTools.java` | 投递后跟进工具：`record_status`、`record_round`、`save_review`、`record_portal_check` 等 |
 | `WorkbenchTools.java` | 工作台共用工具：`mark_submitted`、`record_outcome` 与经验检索组合 |
 | `ExperienceTools.java` / `DelegateTools.java` / `ReflectTools.java` | 经验检索 `search_experience`、子 Mode 委派 `delegate` 与投递复盘 `read_apply_record` |
-| `WebFetch.java` / `WebSearch.java` / `GitHubPublicReader.java` | 网页抓取（黑名单/缓存）、搜索（SearXNG/Brave）与公开 GitHub 仓库只读读取 |
+| `WebFetch.java` / `GitHubPublicReader.java` | 后端直读网页（黑名单/缓存）与公开 GitHub 仓库只读读取 |
+| `WebSearch.java` | 搜索与远程读取的编排（P-004 T05）：按设置的提供方（`auto` 顺序 / 点名 / `off`）试、429 与额度冷却、401/403 不回退（`Outcome.badKey`）、Parallel / Exa 按会话粘住、20 分钟结果缓存；`read(url)` 是 `web_fetch` 直读不够时的 DeepSeek / Parallel / Firecrawl 读取回退 |
+| `SearchProviders.java` | 各家 HTTP 调用（包内）：DeepSeek `/v1/tools/search`·`/fetch`、Exa / Parallel / Firecrawl 公开 MCP（JSON-RPC `tools/call`，SSE 或 JSON）、Tavily、智谱、Brave、SearXNG、DuckDuckGo HTML；失败归类 `Failure(Kind)`，信息不含 key |
 | `LocalDirectoryScanner.java` / `DirectoryBrowser.java` / `SecretFileRules.java` | 本地来源目录扫描、路径浏览与秘密文件/生成目录按名跳过规则 |
 | `SkillScriptTools.java` / `SkillScriptRunner.java` | `run_skill_script`（工具集 `skill-scripts`，P-002）：执行已启用 skill 的 `scripts/` 里的文件；干净环境变量、超时/停止中止、输出截断 |
 | `ResumeMatch.java` | 按岗位/项目匹配并读取当前选定简历文件（`readChosen`） |
@@ -46,6 +48,8 @@ Agent 工具网关与外部运行环境接入层：统一封装 `Tool` 定义/�
 - **用户当前 Chrome 前提**：`BrowserSession` 与 `OwnerBrowser` 直接附着用户正在运行的 Chrome；`tabOwner` 仅按 URL 与自身会话追踪自己打开的页，绝不关闭用户自有或转交的标签页。
 
 - **Skill 脚本执行（P-002）**：`SkillScriptRunner` 只执行 `skill 目录/scripts/` 里的普通文件（规范化路径与 `toRealPath` 都要在 `scripts/` 内，符号链接指出去拒绝），工作目录为 skill 目录、stdin 关闭；子进程环境 `environment().clear()` 后只放 `PATH`（系统目录 + App 自带 node）、`HOME`、`USER`、`LANG`、`TMPDIR`、`PYTHONIOENCODING`、`SKILL_DIR`，不继承 JVM 环境变量；解释器（`python3`/`bash`/`node`）在构造的 `PATH` 里找；默认 60 秒、最长 300 秒，超时或 `RunControl.stop`（`BaseAgent` 放进 `RunContext`）为真时连同子孙进程强制结束；合并输出截断到 12,000 字符。只隔离环境变量，脚本仍以用户身份运行、能读磁盘文件（未加 OS 沙箱，按 P-002 计划范围）。
+
+- **搜索与读取（P-004 T05）**：`web_search` 的提供方由设置决定（模型的 `provider` 参数只在设置为 `auto` 时生效）；`web_fetch` 顺序为后端直读 → `WebSearch.read`（第三方读取服务）→ Chrome 调研标签页。第三方读取前网址同样先过 `WebFetch.checkUrl`。key 只从 `WebSearchSettingsFile.key` 取，放请求头 / 查询参数，401/403 报错时不带对方回包（有的服务会回显打码 key）。
 
 ## 验证命令
 ```bash

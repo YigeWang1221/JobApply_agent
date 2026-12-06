@@ -125,7 +125,7 @@
   - `toolBefore` / `toolAfter`（工具执行前后的策略拦截、占位符替换、日志与遮值）
   - `on`（监听生命周期与摩擦事件）
 - **6 个 Capability Plugins**：
-  1. `WebSearch`：搜索与页面正文抽取；
+  1. `WebSearch`：搜索与页面正文抽取。**搜索提供方（P-004 T05，照 OpenCode websearch）**：设置浮窗「Web Search」选 `auto`（默认）/ `deepseek` / `exa` / `parallel` / `firecrawl` / `tavily` / `zhipu` / `brave` / `searxng` / `duckduckgo` / `off`（存 `settings/web-search.yaml`，key 存 `settings/.env`，`GET/PUT /api/settings/web-search`、`PUT/DELETE /api/settings/web-search/keys/{id}`）。auto 顺序：DeepSeek `/v1/tools/search`（单独填官方 key 才用）→ Parallel / Exa 公开 MCP（不要 key，每个会话粘住成功过的那家、失败才换）→ Firecrawl 公开 MCP → 填了 key 的 Tavily / 智谱 / Brave → DuckDuckGo → 本机 SearXNG。429 冷却 Retry-After（无则 60 秒）、402 / 432 / MCP `isError` 冷却 15 分钟、401 / 403 不回退直接报哪家 key 无效、设置点名的不回退、全失败把每家原因交给模型；冷却与粘住只在内存。`web_fetch` 后端直读内容不够时先走 DeepSeek `/v1/tools/fetch`（有 key）→ Parallel `web_fetch` → Firecrawl `firecrawl_scrape`，都不行才开 Chrome。提示词里找岗位、读详情走 `web_search` / `web_fetch`，浏览器只用于官网核验、需要登录的站和投递；
   2. `BrowserRead`：只读快照、页面查看、标签页读取；
   3. `BrowserFill`：表单填写、点击、上传；**硬提交守卫与 C 级 `{KEY}` 占位符替换 / 快照遮值内嵌在此插件内部**；
   4. `ApplicationState`：申请字段清单与进度状态（`update_state`、`finish`）；

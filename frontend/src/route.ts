@@ -9,10 +9,10 @@ export type Route =
   | { kind: "job"; id: string }
   | { kind: "settings"; tab: SettingsTab };
 
-// 设置浮窗（P-004）的分类：通用、模型、资料、用量（P-002，#/settings/usage）。#/settings 不带分类时落到「模型」
-export type SettingsTab = "general" | "models" | "profile" | "usage";
+// 设置浮窗（P-004）的分类：通用、模型、Web Search（T05）、资料、用量（P-002，#/settings/usage）。#/settings 不带分类时落到「模型」
+export type SettingsTab = "general" | "models" | "search" | "profile" | "usage";
 
-const SETTINGS_TABS: SettingsTab[] = ["general", "models", "profile", "usage"];
+const SETTINGS_TABS: SettingsTab[] = ["general", "models", "search", "profile", "usage"];
 
 export function parseRoute(hash: string): Route {
   const [kind, raw] = hash.replace(/^#\/?/, "").split("/");

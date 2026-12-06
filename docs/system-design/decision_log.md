@@ -1040,6 +1040,13 @@
 
 未决：K01–K26 题卡复跑与真实投递试用尚未运行，等用户试用后再定是否需要补 skill。
 
+## 2026-12-05 · P-004 T05：Web Search 多提供方——DeepSeek 单独官方 key、不用 Tavily 无 key 模式
+
+- 原意：Session 找岗位时频繁在 Chrome 里开关页面（DuckDuckGo HTML 常被限流、国内校招站直读读不到正文），用户要找岗位、读详情走接口，浏览器只留给官网核验、登录站和投递。
+- **DeepSeek 单独填官方 key，不复用模型 key**：模型设置里的 DeepSeek 可能走 OpenCode、OpenRouter 等中转或别的 baseUrl，那把 key 未必能调 `api.deepseek.com/v1/tools/*`；搜索按次计费，单独一把 key 用户能看清花在哪，也不会因为换模型提供方让搜索突然失效。所以变量名用 `DEEPSEEK_SEARCH_API_KEY`，不读 `DEEPSEEK_API_KEY`。
+- **不用 Tavily 无 key 模式（也不接 TinyFish）**：OpenCode 能无 key 调 Tavily 靠的是它自己的客户端标识 / 合作额度，照搬就是冒充别的产品；Tavily 只在用户填了自己的 key 时用。Exa / Parallel / Firecrawl 的公开 MCP 端点本身对匿名开放，用通用客户端名 `JobApply/1.0` 调用。
+- 取舍：只用 `java.net.http` 直接发 JSON-RPC `tools/call`（实测三家都不需要先 `initialize`，Exa / Firecrawl 回 SSE、Parallel 回普通 JSON），不引 MCP SDK；冷却、会话粘住只放内存，重启清空；key 无效（401 / 403）不回退，免得用户以为填的 key 在用、其实一直在走免费档。
+
 ## 2026-12-05 · P-004：运行中「排队」放在 RunTable 记录上，不做纯前端排队
 
 - 原意：用户想要「不打扰这一轮、做完再说」的发法（deepagents CLI / langgraph enqueue 那种），插话（C010）保留为默认。

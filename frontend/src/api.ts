@@ -817,6 +817,21 @@ export interface ToolCallSettings {
   defaultPerMessage: number;
 }
 
+// Web Search 设置（P-004 T05）：provider 当前选择；keys 只回「填了没有」，不回显 key。
+// keySet = 有可用 key（.env 或环境变量），stored = 填在 .env 里（能在设置里清掉），env = .env 变量名
+export interface WebSearchKeyState {
+  id: string;
+  keySet: boolean;
+  stored: boolean;
+  env: string;
+}
+
+export interface WebSearchSettings {
+  provider: string;
+  providers: string[];
+  keys: WebSearchKeyState[];
+}
+
 // Skill 管理（P-002）：playbook/skills/ 下的一个 skill。bundled = 预置（删掉后下次启动补回），hasScripts = 带 scripts/
 export interface SkillEntry {
   name: string;
@@ -948,6 +963,13 @@ export const api = {
   compactionSettings: () => request<CompactionSettings>("GET", "/api/settings/compaction"),
   saveCompactionSettings: (threshold: number) =>
     request<CompactionSettings>("PUT", "/api/settings/compaction", { threshold }),
+  webSearchSettings: () => request<WebSearchSettings>("GET", "/api/settings/web-search"),
+  saveWebSearchProvider: (provider: string) =>
+    request<WebSearchSettings>("PUT", "/api/settings/web-search", { provider }),
+  saveWebSearchKey: (id: string, key: string) =>
+    request<WebSearchSettings>("PUT", `/api/settings/web-search/keys/${encodeURIComponent(id)}`, { key }),
+  removeWebSearchKey: (id: string) =>
+    request<WebSearchSettings>("DELETE", `/api/settings/web-search/keys/${encodeURIComponent(id)}`),
   usage: (range: UsageRange) => request<UsageReport>("GET", `/api/usage?range=${range}`),
   skills: () => request<SkillListing>("GET", "/api/skills"),
   importSkillDir: (path: string) => request<SkillEntry>("POST", "/api/skills/import", { path }),
