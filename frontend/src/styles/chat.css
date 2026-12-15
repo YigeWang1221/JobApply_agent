@@ -536,7 +536,8 @@
   color: var(--crit-ink);
 }
 
-.stepstatus.rejected {
+.stepstatus.rejected,
+.stepstatus.unknown {
   color: var(--warn-ink);
 }
 
@@ -968,6 +969,25 @@
   margin: 6px auto 0;
   padding-top: 0;
   border-top: 0;
+}
+
+/* 本机操作沿用插话切换的样式。接管入口单独占一行，窄窗口也能留出打字空间。 */
+.desktopbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 9px;
+}
+
+.desktopbar button {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.desktopbar > button {
+  margin-left: auto;
 }
 
 /* ---- P-004：输入框旁的上下文占用指示、插话 / 排队切换、排队中的消息 ---- */

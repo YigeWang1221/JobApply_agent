@@ -357,7 +357,7 @@ button.ms-panel-head {
   margin-bottom: 0;
 }
 
-/* 「通用」：一行说明 + 两张可选卡片 */
+/* 「通用」：消息发送方式与投递浏览器开关 */
 .settings-group {
   display: flex;
   flex-direction: column;
@@ -413,6 +413,48 @@ button.ms-panel-head {
 
 .settings-choices button.active b {
   color: var(--accent);
+}
+
+.computer-use-setting {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.settings-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  font-size: var(--fs-sm);
+}
+
+.settings-switch i {
+  width: 36px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--muted);
+}
+
+.settings-switch i::before {
+  content: "";
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--surface);
+  transition: transform var(--ease);
+}
+
+.settings-switch[aria-checked="true"] i {
+  background: var(--accent);
+}
+
+.settings-switch[aria-checked="true"] i::before {
+  transform: translateX(14px);
 }
 
 /* 窄窗口：分类导航改为顶部横排 */

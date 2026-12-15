@@ -110,7 +110,7 @@
 - Hermes：浏览器工具走 agent-browser CLI，每条命令默认 30 秒超时（`browser.command_timeout`），没有上传工具；原生对话框交给 CDP supervisor 记成 `pending_dialogs`，模型用单独的 `browser_dialog` 回应；兜底是原样转发任意 CDP 命令的 `browser_cdp`（理论上能 `DOM.setFileInputFiles`，没有专门写）。
 - deepagents、deep-agents-ui、OpenMAIC：没有浏览器自动化，没有上传控件的处理（只搜到测试里的无关文件）。
 
-**结论（JobApply 怎么做）**
+**C006 当时的实现与实测（当前方案见 [P-005](#p-005-computer-use)）**
 
 1. 上传不靠点按钮：`browser_file_upload` 加可选 `target`（上传按钮 / 上传区域的 ref）。带 target 时，系统在过完白名单（ref 在最新快照里、文件都在 `storage/uploads/<job>/`）之后，用**固定模板**经 `browser_run_code_unsafe` 调 `setInputFiles`：从 ref 指的元素往外找最近的 `input[type=file]`。模型不能提交代码，模板只嵌 ref 和路径两个 JSON 字符串。不带 target 时照旧交给已经打开的文件选择框。
 2. 不开 `browser_drop`：和点击一样会被遮罩挡住，多一个工具没用。
@@ -144,7 +144,7 @@
 
 - 同一个 playwright-core（1.64.0-alpha，@playwright/mcp 0.0.83 的 npx 缓存）：命中检查失败时 Playwright 会换几种滚动对齐（end / center / start）重试，所以单纯在页面底部、被固定底栏挡住的按钮多半能自己滚开；一直超时多半是盖在按钮上的透明层或没关掉的浮层遮罩。超时错误不带调用日志，MCP 返回给模型的只有 `Timeout … exceeded`。
 - `click({force:true})` 只跳过可操作性检查，仍在元素中心的屏幕坐标上发鼠标事件，被盖住时点到的是上层元素，解决不了遮挡。直接在元素上派发事件（`dispatchEvent` / `element.click()`）不经过坐标，盖在上面的层收不到。
-- 结论：超时后系统用固定模板只读检查一次（滚到中间、`elementFromPoint`、fixed / sticky 层、还开着的浮层），写进错误；点击目标只是被盖住时系统直接点一次。点击守卫在这之前已经放行这个 ref。见 `PlaywrightMcpClient.DIAGNOSE`、`CLICK_THROUGH`。
+- C006 旧版在超时后用固定模板只读检查一次（滚到中间、`elementFromPoint`、fixed / sticky 层、还开着的浮层），写进错误；点击目标只是被盖住时系统直接点一次。点击守卫在这之前已经放行这个 ref。见 `PlaywrightMcpClient.DIAGNOSE`、`CLICK_THROUGH`。
 
 ## 删除会话 / 项目（2026-10-24）
 
@@ -175,7 +175,7 @@
 
 | Hermes | 做法 |
 | --- | --- |
-| 两个有上限的 md 文件 | `USER.md`（用户是谁）、`MEMORY.md`（Agent 的笔记），条目用 `§` 分开，字数上限（2200 / 1375）；当前内容放进提示词，模型写之前看得到已有的 |
+| 两个有上限的 md 文件 | `USER.md`（用户是谁）、`MEMORY.md`（Agent 的笔记），条目用 ``` 分开，字数上限（2200 / 1375）；当前内容放进提示词，模型写之前看得到已有的 |
 | 一个工具 `memory` | `action: add / replace / remove`；replace / remove 用 `old_text`（一小段唯一的原文）找条目：没对上报错，对上几条（内容不同）报「Be more specific」；add 一模一样的返回「already exists」；超过上限报错「Replace or remove existing entries first」，逼模型合并，不一直追加 |
 | 说明里写什么时候记 | 用户纠正和偏好 > 环境事实 > 做法；不记任务进度、临时状态、一眼能再发现的东西、大段原文 |
 | skill | `skill_manage` 的 `patch`（old_string / new_string，要唯一匹配，修小问题首选），`edit` 整篇重写只用于大改；「用了某个 skill 遇到它没写到的问题，马上 patch」 |
@@ -195,3 +195,58 @@
 用户说明早期已与开发代理讨论过 SillyTavern（酒馆），本项目从中获得了「上层概要 + 下层原始资料 + 链接按需展开」的启发。模型先读上层资料，根据任务需要再通过引用读取详情。原始、清洗整理、运行阶段的数据分别保留，避免仅按语义相似度召回时丢失同一 Project / Job 的逻辑关系。
 
 来源为用户本次明确说明，未提供当时阅读的提交或源码路径；本次没有补造研究版本，也未核验 SillyTavern 内部实现。Master memory.md 已记录选型理由，README 将其作为设计借鉴介绍，不声称实现了通用链接递归读取器。
+
+## P-005 Computer Use
+
+2026-12-14 · [开发计划](../dev-plans/P-005-LocalComputerUse.md) · [产品与执行方式调研](research-computer-use.md)
+
+**本项目的选择。** 同一安装包保留两种互斥的 Chrome 驱动。设置中的 Computer Use 默认关闭，沿用 Playwright MCP、原提示和结构化工具，不提供网页截图或 `computer_use`。用户手动开启后，所有 Chrome 连接由 Java 25 经 WebSocket 直连日常 Chrome，使用 CDP，不启动、注册或调用 Playwright MCP。仅投递从首次观察岗位页起给模型画面。模型用 `computer_use` 按图操作并检查新画面，AX 辅助定位、保护与核对。调研和查状态在两种模式下都只读。
+
+设置持久保存。投递正在运行或浏览器正在执行调用时，切换请求返回 HTTP 409。空闲切换会断开旧连接，下一次操作前重新绑定目标，不重放输入。驱动失败时明确提示，不自动降级。Session 的「本机操作」独立启动，`desktop` 由 Swift 操作选定的 macOS 窗口，与投递共用 Java 模型循环和图像回传方式。下表中的外部产品实现仅供对照。
+
+**证据范围。** 本机安装包能回答这一版客户端包含哪些调用路径，官方仓库能核对可复用的具体算法。以下只读检查已分发的 JS、包清单、原生符号与部分调用关系，未启动目标应用或测量速度。未确认每个分支在当前账号上启用，也没有证据把某段代码认定为 Skydive 的实时视频推理实现。
+
+### 本机安装包
+
+下表的偏移是从相应文件开头计的十进制字节，起点为 0。ASAR 条目以条目内容为准。摘要为 SHA-256 前 16 位，供复核同版文件。AX 指系统或浏览器提供的辅助功能信息。
+
+**ChatGPT.app 26.1209.41427（40556，`com.openai.codex`）**。在 `Contents/Resources/cua_node/lib/node_modules/@oai/cua/dist/` 中核对了 `@oai/cua` 0.2.9。下表的 JS 路径相对该目录。
+
+| 包内证据 | 静态代码能确认什么 | 对应任务 |
+| --- | --- | --- |
+| `lib/js/oai_js_cua/src/tinysky_alt/bind_mac_app.js`，`1c210ebf411e1966`，646、1032 | `getAXStateAndScreenshot` 从一次应用状态请求取文字和可选截图。点击接受元素编号或一对坐标。另有选中文本、直接设值与输入文字的入口 | T01 让同一窗口的结构信息和画面能一起使用。保留看图直接点击的能力 |
+| `project/cua/sky_js/src/targets/mac/client.js`，`25acfeedfd8379c0`，99、989、1376 | 应用状态读取与 `performAction` 经原生管道客户端调用。安装包的 `@oai/sky` 另带原生 `SkyComputerUseService`，其导入表包含 AX 元素查找、执行动作与屏幕采集符号 | T01 借鉴工具和原生执行分工。仅凭导入表不能判断采集频率 |
+| `lib/js/oai_js_cua/src/tinysky_alt/bind_tab.js`，`e888f0628421f14e`，541、637、719、1714 | 有浏览器 AX 接口时可以一次请求结构和图像。缺少它时，组合观察分支并发读取 Playwright 页面结构与截图。此分支的输入仍需使用可用的浏览器操作接口 | T03 按标签页取观察。两份并发结果未必来自同一时刻，页面重绘时要重新定位 |
+
+**Claude.app 19.9903.1**。以下两个条目位于 `Contents/Resources/app.asar` 的 `.vite/build/`，已核对条目内容摘要与归档索引一致。
+
+| 包内证据 | 静态代码能确认什么 | 对应任务 |
+| --- | --- | --- |
+| `index.chunk-3DSdfPR-.js`，`500bc1552e9b926b`，160028、211880–213550、262384、264108 | 窗口截图路径关联应用、实际窗口 ID、窗口边界和 AX 摘要。按画面宽高与窗口逻辑宽高的比例映射目标点，点击和拖动路径都做转换 | T01–02 用本次观察的尺寸换算。裁剪图还要考虑裁剪原点，不能直接拿图像像素当屏幕逻辑点 |
+| `index.chunk-7rAXeZx9.js`，`d7a7173f020f4f1d`，2350614–2355557、2472812 | 一条操作路径先探查窗口与 AX 元素，部分动作经原生事件执行。输入过程中区分尚未输入、已输入部分字符和已完成。用户正在打字时，是否已送出字符会影响重试。另有 `cancelAll` 路径 | T02 停止时保留部分完成的事实，恢复后先回读实际文本，再决定补什么 |
+| 同一条目，3927052–3935486、3955530–3956040 | Chrome 工具包括读页面、按 ref 填表、坐标操作和批处理。分发时通过 `tabId` 找已连接的客户端 | T03 让坐标和结构化动作都指向当前 Job 持有的页，避免错误地操作前台窗口 |
+
+**Claude Code CLI 2.1.347**。本机 `@anthropic-ai/claude-code/bin/claude.exe` 是 arm64 Mach-O，摘要 `5dc9dac5dede526b`。其内嵌 Swift 模块中，窗口截取与局部放大指向同一个 `CaptureWindow.render`（319955912、319962568）。另一条 `runAppScopedProbe` 路径可解析窗口和附属子窗口、查找坐标处的 AX 元素并分发动作（319972284–319975480）。T02 可据此覆盖对话框出现、窗口切换后重定位的场景。静态分支关系不能证明运行时总是按这一顺序处理。
+
+### 公开源码与本项目落点
+
+| 任务 | 固定版本的官方实现 | 采用与调整 |
+| --- | --- | --- |
+| T01 | OpenAI Agents SDK [Computer 接口](https://github.com/openai/openai-agents-python/blob/27255a638b5075005cc2ce20d6256202713b693a/src/agents/computer.py#L8-L70)、[ComputerAction.execute](https://github.com/openai/openai-agents-python/blob/27255a638b5075005cc2ce20d6256202713b693a/src/agents/run_internal/tool_actions.py#L147-L182) | 执行器负责操作，工具结果按原调用 ID 回传观察。复用 [AgentLoopEngine](../../backend/src/main/java/jobapply/harness/runtime/AgentLoopEngine.java) 和 [Conversation](../../backend/src/main/java/jobapply/harness/context/Conversation.java)，图片只走内存，持久化动作摘要 |
+| T01–02 | Anthropic 的 macOS 参考实现 [权限检查](https://github.com/anthropics/claude-quickstarts/blob/e8af19b80b483eb805b54e1559a3498a32006535/computer-use-best-practices/computer_use/preflight.py#L61-L78)、[Retina 截图与坐标换算](https://github.com/anthropics/claude-quickstarts/blob/e8af19b80b483eb805b54e1559a3498a32006535/computer-use-best-practices/computer_use/tools/computer.py#L255-L294) | 分开处理录屏权限和辅助功能权限。参考双向换算，扩展到选定窗口与局部图。避免样例的全屏直接发送或保存图像轨迹 |
+| T02 | [Codex 的停止与中断收尾](https://github.com/openai/codex/blob/753549cc325cec9b21b912e761f3fb96505b57e9/codex-rs/plugin/src/bundled_hooks.rs#L75-L111)、[Claude Agent SDK 的 interrupt](https://github.com/anthropics/claude-agent-sdk-python/blob/272b4f1403be935ce33325239a79837b1a195309/src/claude_agent_sdk/_internal/query.py#L1098-L1101)、[Claude 示例的中断回执](https://github.com/anthropics/claude-quickstarts/blob/e8af19b80b483eb805b54e1559a3498a32006535/computer-use-best-practices/computer_use/loop.py#L516-L543) | 用 [RunControl](../../backend/src/main/java/jobapply/harness/runtime/RunControl.java) 的停止信号阻断后续动作，正常结束和中断都释放本次输入。已发出但未确认的操作不作成功或未执行处理，恢复后重新观察 |
+| T03 | OpenAI [Playwright 驱动](https://github.com/openai/openai-cua-sample-app/blob/6dd34b40acc1d002696ccd41aaf0a1f2f2be290c/javascript-app/examples/sdk_booking.ts#L21-L68)、Anthropic [CDP 左键点击](https://github.com/anthropics/claude-quickstarts/blob/e8af19b80b483eb805b54e1559a3498a32006535/browser-toolset/python/cdp_browser.py#L226-L241) | 开启 Computer Use 后，[CdpConnection](../../backend/src/main/java/jobapply/tools/CdpConnection.java) 按 `targetId` 绑定岗位页，画面、AX 和输入共用 [CdpSession](../../backend/src/main/java/jobapply/tools/CdpSession.java) 的 `sessionId`。看图操作与结构化写入后都重新观察。释放按下的键和鼠标，保留提交拦截、编号上传和字段读回 |
+| T05 | [OpenAI 动作与批尾截图](https://github.com/openai/openai-agents-python/blob/27255a638b5075005cc2ce20d6256202713b693a/src/agents/run_internal/tool_actions.py#L225-L320)、[Anthropic 批量工具](https://github.com/anthropics/claude-quickstarts/blob/e8af19b80b483eb805b54e1559a3498a32006535/computer-use-best-practices/computer_use/tools/batch.py#L69-L105) | 前者复用批尾已有截图，后者逐项运行、首错停止并说明跳过数量。功能通过后再测是否值得引入，只考虑相互独立的动作 |
+
+### 复核范围
+
+P-005 施工前也核对了以下本机只读源码，均为 2026-12-14 的本地提交。
+
+- Deep Agents `3e7d5faa` 的 `middleware/filesystem.py` 先补齐整批工具结果，再按调用 ID 追加媒体消息。OpenMAIC `dff201b4` 的 `lib/agent/runtime/stream-fn.ts` 把工具画面明确标成观察数据。JobApply 沿用这两点，图片只在下一次模型请求组装时加入。
+- Hermes `e5dad4ac` 的 `run_agent.py` 对视觉模型沿用既有协议适配器。LangGraph.js `c6675bf0` 的 `prebuilt/tool_node.ts` 与 Deep Agents UI `f6a4f345` 的 `ChatInterface.tsx` 按调用 ID 对应结果。这里保留现有模型适配器、工具回执和事件流，界面只接收文字。
+
+REA 静态分析记录按目标列在下面。可用上表版本、路径和字节偏移重新核对，不依赖本机分析会话。只核对与本计划有关的文件，未追踪服务端实现。
+
+- ChatGPT 应用和标签页绑定 `ev_0a4f91d584aa44efac3d9c5a111ae6a91f3610ed0eb30a58f37de69c60493d96`，Mac 客户端 `ev_74230ddce66a80916fd6c5f63264372ba5b6153fbdf54e8417147f54b1066b70`。
+- Claude 桌面端两个条目依次为 `ev_846cff06c9d815ca1d6837be1ac8c5f41f50b9cf0029b43607834eeae18f465a`、`ev_0ff2acc551ad0eb758bf8d1393da1ea27446df0c91c120752493fbe331c095a3`。第二项的完整分析受内存限制，相关结论来自直接核对条目字节。另有 9 个解包配套文件的摘要不一致，未用作以上判断依据，原因未核实。
+- Claude Code CLI 根文件 `ev_a99cce1ae8931db009b7b19941ea168aff4aa304392bc5893065af226f70c1bb`，调用关系来自内嵌 Swift 模块的符号和分支目标。

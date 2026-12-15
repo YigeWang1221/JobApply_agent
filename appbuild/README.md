@@ -13,7 +13,8 @@ appbuild/
 ├── macos/
 │   ├── build.sh         # macOS 打包脚本（编译前端、后端、裁剪 JRE、编译 Swift 外壳、打 dmg）
 │   ├── JobApply/
-│   │   └── main.swift   # Swift 原生外壳源码（WKWebView + 进程守护 + 文件夹选择桥）
+│   │   ├── main.swift   # Swift 原生外壳（WKWebView + 进程守护 + 文件夹选择桥）
+│   │   └── Desktop*.swift  # 原生应用的窗口观察、输入和接管
 │   └── make-icon.swift  # 生成 AppIcon.icns 工具
 ├── linux/
 │   └── build.sh         # Linux x64 jpackage 打包脚本（--type app-image 绿色版）
@@ -24,6 +25,10 @@ appbuild/
 ---
 
 ## 架构与跨平台方案
+
+三平台的安装包都支持两种 Chrome 投递方式。设置中的 Computer Use 默认关闭，投递时使用 Playwright MCP。开启后，Java 通过 CDP 直连用户正在使用的 Chrome，投递循环不启动或调用 Playwright MCP。直连失败时报告错误，不自动切回。macOS 的原生应用操作通过 Session 中的「本机操作」单独启动。
+
+构建时 npm 编译前端并安装固定版本的 Playwright MCP。资源目录中的 `node/node`（macOS、Linux）或 `node/node.exe`（Windows）供 JavaScript Skill 脚本和 Playwright MCP 共用。三平台的 MCP 入口均为 `node/lib/node_modules/@playwright/mcp/cli.js`，构建时会检查入口文件是否存在。
 
 1. **macOS 平台**
    - **外壳方案**：Swift 原生 AppKit + WKWebView 窗口外壳。
@@ -37,7 +42,7 @@ appbuild/
      - `--main-class org.springframework.boot.loader.launch.JarLauncher`
      - Spring Boot 会自动读取内部清单启动主程序 `JobApplyApplication`，不需要额外的启动器类。
    - **浏览器交互**：后端激活 `desktop` profile，Spring 就绪后由 `OpenBrowser` Bean 自动调用系统的默认浏览器打开 `http://127.0.0.1:8088/`，不做原生窗口外壳。
-   - **资源布局**：前端静态网页（`dist`）以及预装的 Node 与 Playwright MCP 存放在 `resources/` 目录中，JVM 启动参数通过 `-Djobapply.desktop.resources=...` 与 `-DJOBAPPLY_RESOURCES=...` 传递给后端；Node 可执行文件统一命名为 `node`（Windows 下额外保留 `node.exe`）。
+   - **资源布局**。前端页面放在 `$APPDIR/resources/web`，Node 和 Playwright MCP 放在 `$APPDIR/resources/node`。启动器通过 `-Djobapply.desktop.resources` 与 `-DJOBAPPLY_RESOURCES` 指定资源目录。
    - **产物形态**：
      - Linux: `releases/JobApply-linux-x64/`
      - Windows: `releases/JobApply-windows-x64/`
@@ -106,5 +111,5 @@ powershell -ExecutionPolicy Bypass -File .\appbuild\windows\build.ps1
 
 ## 注意事项
 
-- 当前开发机器为 macOS，macOS 构建流程已实机跑通。
+- 当前开发机器为 macOS。新版安装包需要在同一台机器上分别验证两种投递模式及切换行为。
 - Linux 与 Windows 脚本严格按照跨平台规范编写，但开发机非对应原生操作系统，未在真实 Linux/Windows 机器上执行实际构建。在对应系统首次打包若有微调需求，可根据日志做针对性调试。

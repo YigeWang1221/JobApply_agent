@@ -737,6 +737,10 @@ export interface Activity {
 
 export interface SessionView {
   session: SessionSummary;
+  // 本机操作（P-005）：本次或上次运行的模式、外壳是否可用、正在交还或已交还控制
+  desktop: boolean;
+  desktopAvailable: boolean;
+  desktopPaused: boolean;
   // interrupted：上一轮没跑完就断了（例如后端重启），error 写着原因
   status: "running" | "idle" | "interrupted";
   error: string | null;
@@ -963,6 +967,9 @@ export const api = {
   compactionSettings: () => request<CompactionSettings>("GET", "/api/settings/compaction"),
   saveCompactionSettings: (threshold: number) =>
     request<CompactionSettings>("PUT", "/api/settings/compaction", { threshold }),
+  computerUseSettings: () => request<{ enabled: boolean }>("GET", "/api/settings/computer-use"),
+  saveComputerUseSettings: (enabled: boolean) =>
+    request<{ enabled: boolean }>("PUT", "/api/settings/computer-use", { enabled }),
   webSearchSettings: () => request<WebSearchSettings>("GET", "/api/settings/web-search"),
   saveWebSearchProvider: (provider: string) =>
     request<WebSearchSettings>("PUT", "/api/settings/web-search", { provider }),
@@ -1032,9 +1039,9 @@ export const api = {
   deleteSession: (id: string) => request<{ id: string; status: "deleted" | "deleting" }>("DELETE", `/api/sessions/${enc(id)}`),
   deleteProject: (id: string) => request<{ id: string }>("DELETE", `/api/projects/${enc(id)}`),
   // queue（P-004）：运行中排队，本轮结束后发出；不写为插话（C010）
-  sendMessage: (id: string, text: string, attachments: string[] = [], queue = false) =>
+  sendMessage: (id: string, text: string, attachments: string[] = [], queue = false, desktop = false) =>
     request<SessionView>("POST", `/api/sessions/${enc(id)}/messages`,
-      { text, ...(attachments.length > 0 ? { attachments } : {}), ...(queue ? { queue } : {}) }),
+      { text, desktop, ...(attachments.length > 0 ? { attachments } : {}), ...(queue ? { queue } : {}) }),
   unqueueSession: (id: string, index: number) =>
     request<SessionView>("DELETE", `/api/sessions/${enc(id)}/queued/${index}`),
   sessionAttachment: (id: string, file: File) => uploadFile<Attachment>(`/api/sessions/${enc(id)}/attachments`, file),

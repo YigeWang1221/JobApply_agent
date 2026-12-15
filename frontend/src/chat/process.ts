@@ -6,8 +6,8 @@ import type { IconName } from "./icons";
 // 申请线程的回报不显示（2026-11-07 用户改动：状态看侧栏圆点），但仍在那里断开一轮，前后的消息不合并。
 // 过程只读后端的 steps（P-003 D 起旧的 tools 摘要已删）。思考只在 steps 里真的有时出现
 
-export interface Step extends ProcessStep {
-  status: StepStatus;
+export interface Step extends Omit<ProcessStep, "status"> {
+  status: StepStatus | "unknown";
 }
 
 // text：Agent 的一段话；ask：ask_user 的原话；steps：折叠的过程；status：系统写的结束说明
@@ -119,10 +119,20 @@ function textBlocks(text: string, steps: Step[]): Block[] {
 function stepsOf(message: AssistantMessage, live: boolean): Step[] {
   return (message.steps ?? [])
     .filter((s) => s.kind === "tool" || s.text?.trim())
-    .map((s) => ({ ...s, status: s.status ?? (live ? "running" : "done") }));
+    .map((s) => {
+      // App 中途退出可能只留下动作请求。已结束的对话里，缺失的回执无法证明是否执行。
+      if (!live && isVisualTool(s.name) && s.result == null) {
+        return { ...s, status: "unknown", result: "结果未知，恢复后需重新观察。" };
+      }
+      return { ...s, status: s.status ?? (live ? "running" : "done") };
+    });
 }
 
 // ---- 说明文字 ----
+
+export function isVisualTool(name: Step["name"]) {
+  return name === "desktop" || name === "computer_use";
+}
 
 const BROWSER_ACTION: Record<string, string> = {
   browser_click: "点击",
@@ -136,6 +146,18 @@ const BROWSER_ACTION: Record<string, string> = {
   browser_tabs: "切换标签页",
   browser_file_upload: "上传文件",
   browser_handle_dialog: "处理弹窗",
+};
+
+const VISUAL_ACTION: Record<string, string> = {
+  open: "打开应用",
+  observe: "查看画面",
+  click: "点击",
+  double_click: "双击",
+  move: "移动鼠标",
+  drag: "拖拽",
+  scroll: "滚动",
+  type: "输入文字",
+  key: "按键",
 };
 
 const OTHER: Record<string, [IconName, string]> = {
@@ -190,6 +212,13 @@ export function describeTool(step: { name?: string | null; summary?: string | nu
   if (name === "browser_navigate") {
     return { icon: "browser", label: `在 Chrome 打开：${url ? shortUrl(url) : summary}` };
   }
+  if (isVisualTool(name)) {
+    const action = typeof step.args?.action === "string" ? step.args.action : summary;
+    const label = VISUAL_ACTION[action] ?? "操作";
+    return name === "desktop"
+      ? { icon: "monitor", label: `在本机${label}` }
+      : { icon: "browser", label: `在 Chrome 里${label}` };
+  }
   if (name.startsWith("browser_")) {
     const action = BROWSER_ACTION[name] ?? name.replace("browser_", "");
     return { icon: "browser", label: summary ? `浏览器${action}：${summary}` : `浏览器${action}` };
@@ -207,6 +236,9 @@ export function activityText(activity: Activity | null): string {
     return "正在思考";
   }
   const step = { name: activity.name, summary: activity.summary ?? "" };
+  if (isVisualTool(activity.name)) {
+    return `正${describeTool(step).label}`;
+  }
   const url = urlOf(step);
   switch (activity.name) {
     case "web_search":
@@ -238,7 +270,9 @@ export function summarize(steps: Step[], live: boolean): string {
   const delegated = count(tool("delegate"));
   const updated = count(tool("update_lead"));
   const browser = count((s) => !!s.name?.startsWith("browser_") && s.name !== "browser_navigate");
-  const known = thinking + searches + pages + added + updated + browser + delegated;
+  const computer = count(tool("computer_use"));
+  const desktop = count(tool("desktop"));
+  const known = thinking + searches + pages + added + updated + browser + computer + desktop + delegated;
   const other = steps.length - known;
   if (thinking) parts.push("思考");
   if (searches) parts.push(`搜索了 ${searches} 次`);
@@ -246,11 +280,15 @@ export function summarize(steps: Step[], live: boolean): string {
   if (added) parts.push(`加了 ${added} 个候选`);
   if (updated) parts.push(`更新了 ${updated} 个候选`);
   if (delegated) parts.push(`交出 ${delegated} 个子任务`);
+  if (computer) parts.push(`Chrome Computer Use ${computer} 步`);
   if (browser) parts.push(`在浏览器里操作了 ${browser} 步`);
+  if (desktop) parts.push(`本机操作 ${desktop} 步`);
   if (other) parts.push(`${known ? "其他 " : ""}${other} 步`);
   const failed = count((s) => s.status === "failed" || s.status === "rejected");
+  const unknown = count((s) => s.status === "unknown");
   let text = parts.join("，") || "过程";
   if (failed) text += `（${failed} 步没成功）`;
+  if (unknown) text += `（${unknown} 步结果未知）`;
   if (live) return `${text} · 进行中`;
   const from = steps.find((s) => s.startedAt)?.startedAt ?? null;
   const to = [...steps].reverse().find((s) => s.endedAt)?.endedAt ?? null;

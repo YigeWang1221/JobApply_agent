@@ -13,6 +13,8 @@ import jobapply.persistence.JobRepository;
 import jobapply.persistence.SessionCompactions;
 import jobapply.persistence.SessionRepository;
 import jobapply.persistence.StorageLayout;
+import jobapply.tools.DesktopTools;
+import jobapply.workflow.ApplicationException;
 import jobapply.workflow.JobThreadService;
 import jobapply.workflow.SessionRunner;
 import org.springframework.core.io.Resource;
@@ -32,7 +34,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 /**
  * Session 对话（C005）：读对话和状态、发消息（后台跑，返回 202）、重新生成最后一条回复、停止、推送在 {@code GET /api/events?session=<id>}（{@link EventController}）。
- * Agent 还在回上一条消息时发消息、重新生成都是 409。
+ * 运行中可以插话或排队。重新生成仅适用于空闲的调研对话。
  */
 @RestController
 @RequestMapping("/api/sessions/{id}")
@@ -44,22 +46,25 @@ public class SessionController {
      * @param messages 对话（{@code steps} 带参数、结果、状态和时间）
      * @param jobs     这个 Session 涉及的 Job
      * @param activity 现在在做什么；没在跑时为 null
-     */
-    /**
      * @param inserted 运行中插了、Agent 还没看到的消息原文（C010）
      * @param queued   运行中排队、等这次运行结束后发出的消息原文（P-004）
      * @param context  当前上下文占用（P-004）：最近一次模型调用的输入 token 与窗口；还没调过模型时为 null
+     * @param desktop 用户最近一条消息是否选择了本机操作（P-005）
+     * @param desktopAvailable 当前后端是否连接了 macOS 外壳
+     * @param desktopPaused 正在停止或已交还控制，排队消息等待继续
      */
     public record SessionView(Views.SessionSummary session, String status, String error,
                               List<Views.ChatMessage> messages, List<Views.JobView> jobs, Views.Activity activity,
-                              List<String> inserted, List<String> queued, ContextUse context) {
+                              List<String> inserted, List<String> queued, ContextUse context,
+                              boolean desktop, boolean desktopAvailable, boolean desktopPaused) {
     }
 
     /**
      * @param attachments 先上传的附件编号（C006 附件）；有附件时 {@code text} 可以为空
      * @param queue       运行中时 true 为排队（P-004，这次运行结束后发出），false / 不写为插话（C010）
+     * @param desktop     true 为本机操作（P-005），false / 不写为调研
      */
-    public record MessageRequest(String text, List<String> attachments, Boolean queue) {
+    public record MessageRequest(String text, List<String> attachments, Boolean queue, Boolean desktop) {
 
         boolean queued() {
             return Boolean.TRUE.equals(queue);
@@ -92,8 +97,12 @@ public class SessionController {
 
     @PostMapping(path = "/messages", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<SessionView> send(@PathVariable String id, @RequestBody MessageRequest request) {
+        boolean desktop = request != null && Boolean.TRUE.equals(request.desktop());
+        if (desktop && !DesktopTools.available()) {
+            throw new ApplicationException.Conflict("请在 macOS 版 JobApply 中使用本机操作。");
+        }
         runner.send(id, request == null ? null : request.text(), request == null ? null : request.attachments(),
-                request != null && request.queued());
+                request != null && request.queued(), desktop);
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(view(layout, clock, runner, applications, id));
     }
 
@@ -165,14 +174,16 @@ public class SessionController {
         LocalDate today = LocalDate.now(clock);
         List<Views.JobView> touched = session.jobs().stream().filter(job -> jobs.exists(project, job))
                 .map(job -> Views.job(jobs.load(project, job), applications, today)).toList();
+        List<SessionRepository.TimedTurn> turns = sessions.readTurns(project, sessionId);
         return new SessionView(Views.session(session, runner), status.status(), status.error(),
-                Views.timed(sessions.readTurns(project, sessionId), runner.events().sessionInFlight(sessionId),
+                Views.timed(turns, runner.events().sessionInFlight(sessionId),
                         "/api/sessions/" + sessionId + "/attachments",
                         new SessionCompactions(layout, project, sessionId).read()), touched,
                 Views.activity(runner.events().sessionActivity(sessionId)),
                 runner.inserted(sessionId).stream().map(SessionController::insertedText).toList(),
                 runner.queued(sessionId).stream().map(SessionController::insertedText).toList(),
-                sessions.context(project, sessionId).orElse(null));
+                sessions.context(project, sessionId).orElse(null), SessionRunner.desktop(turns),
+                DesktopTools.available(), runner.desktopPaused(sessionId));
     }
 
     /** 插话的原文；只有附件时写附件名。 */

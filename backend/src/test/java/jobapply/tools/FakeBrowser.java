@@ -52,19 +52,19 @@ public final class FakeBrowser {
     }
 
     /** 用当前 JVM 的 java 和测试 classpath 启动假服务端。 */
-    public BrowserLaunch launch(Duration callTimeout) {
+    public PlaywrightLaunch launch(Duration callTimeout) {
         return launch(callTimeout, List.of(), null);
     }
 
     /** 同上，并声明 roots、管理输出目录。 */
-    public BrowserLaunch launch(Duration callTimeout, List<Path> roots, Path outputDir) {
+    public PlaywrightLaunch launch(Duration callTimeout, List<Path> roots, Path outputDir) {
         String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-        return new BrowserLaunch(java, List.of("-cp", System.getProperty("java.class.path"),
+        return new PlaywrightLaunch(java, List.of("-cp", System.getProperty("java.class.path"),
                 FakePlaywrightMcpServer.class.getName(), scenarioFile.toString(), callLog.toString()),
                 callTimeout, System.getenv("PATH"), System.getProperty("user.home"), roots, outputDir);
     }
 
-    public BrowserLaunch launch() {
+    public PlaywrightLaunch launch() {
         return launch(Duration.ofSeconds(10));
     }
 

@@ -12,14 +12,14 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 快照 YAML 里 ref → 角色、名字、祖先节点的索引，供守卫查目标元素。格式按 @playwright/mcp 0.0.83（playwright-core 的
- * {@code renderAriaSnapshotAsYaml}）：每行 {@code - role "名字" [属性]… [ref=e12]}，名字是 JSON 字符串；
- * 整个键需要转义时用单引号包起来；行尾可能带 {@code : 文字} 或 {@code :}（下面有子节点）。
+ * Chrome 无障碍树快照中，按 ref 查找角色、名字和祖先节点，供守卫核对目标。
+ * {@link ChromeView} 每行输出 {@code - role "名字" [属性]… [ref=e12]}，名字和行尾可选的字段值是 JSON 字符串。
+ * 缩进表示层级，历史快照里的单引号键也能解析。
  * 带 ref 但解析不出角色的行记为未知（{@link Node#known()} 为 false），不猜。
  */
 public final class SnapshotIndex {
 
-    /** ref 的格式：{@code e12}；iframe 里是 {@code f1e3}。 */
+    /** ref 的格式为 {@code e12}，数字取自 DOM 后端节点编号。历史内嵌页的 {@code f1e3} 仍可解析。 */
     public static final Pattern REF = Pattern.compile("(f\\d+)?e\\d+");
 
     private static final Pattern REF_ATTR = Pattern.compile("\\[ref=([^\\]\\s]+)]");
@@ -41,15 +41,17 @@ public final class SnapshotIndex {
     public record Ancestor(String role, String name) {
     }
 
-    private record Line(String role, String name, String text, String ref) {
+    private record Line(String role, String name, String text, String ref, boolean focused) {
     }
 
-    private static final SnapshotIndex EMPTY = new SnapshotIndex(Map.of());
+    private static final SnapshotIndex EMPTY = new SnapshotIndex(Map.of(), null);
 
     private final Map<String, Node> nodes;
+    private final String focused;
 
-    private SnapshotIndex(Map<String, Node> nodes) {
+    private SnapshotIndex(Map<String, Node> nodes, String focused) {
         this.nodes = nodes;
+        this.focused = focused;
     }
 
     public static SnapshotIndex empty() {
@@ -62,6 +64,7 @@ public final class SnapshotIndex {
 
     public static SnapshotIndex parse(String yaml) {
         Map<String, Node> nodes = new LinkedHashMap<>();
+        List<String> focused = new ArrayList<>();
         Deque<Map.Entry<Integer, Ancestor>> stack = new ArrayDeque<>();
         for (String raw : (yaml == null ? "" : yaml).replace("\r\n", "\n").split("\n")) {
             int indent = indentOf(raw);
@@ -77,6 +80,9 @@ public final class SnapshotIndex {
             if (line.isPresent()) {
                 Line parsed = line.get();
                 if (parsed.ref() != null) {
+                    if (parsed.focused()) {
+                        focused.add(parsed.ref());
+                    }
                     nodes.putIfAbsent(parsed.ref(), new Node(parsed.ref(), parsed.role(), parsed.name(), parsed.text(),
                             ancestors, true));
                 }
@@ -89,7 +95,12 @@ public final class SnapshotIndex {
                 stack.addLast(Map.entry(indent, new Ancestor(null, "")));
             }
         }
-        return new SnapshotIndex(Map.copyOf(nodes));
+        return new SnapshotIndex(Map.copyOf(nodes), focused.size() == 1 ? focused.getFirst() : null);
+    }
+
+    /** 仅认当前快照属性里的唯一焦点，控件名字或文字里的同名片段不算。 */
+    Optional<String> focusedRef() {
+        return Optional.ofNullable(focused);
     }
 
     public Optional<Node> find(String ref) {
@@ -161,7 +172,7 @@ public final class SnapshotIndex {
         } else if (!rest.isBlank()) {
             return Optional.empty();
         }
-        return Optional.of(new Line(roleName, name, text, refValue));
+        return Optional.of(new Line(roleName, name, text, refValue, attrs.contains("[focused]")));
     }
 
     /** 不带单引号的键到哪里结束：名字（JSON 字符串）外面的第一个 {@code :}。 */

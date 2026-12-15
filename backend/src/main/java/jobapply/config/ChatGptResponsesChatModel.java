@@ -12,10 +12,12 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -75,6 +77,30 @@ public final class ChatGptResponsesChatModel implements ChatModel {
 
     static final String USAGE_URL = "https://chatgpt.com/settings/usage";
     static final int MAX_REASONING_ENTRIES = 2048;
+
+    /**
+     * 挂在工具观察 {@link UserMessage} 上的内存 metadata 键（不落盘）：记录同轮工具返回的画面观察列表
+     * （{@code List<ToolObservation>}）。Responses API 将命中 {@code call_id} 的画面原生内联进对应
+     * {@code function_call_output.output} 数组；OpenAI Chat Completions 与 Anthropic Messages 忽略这些键，
+     * 直接发送该 {@link UserMessage} 的文本与 {@link Media}。
+     */
+    public static final String TOOL_OBSERVATIONS = "jobapply.toolObservations";
+    /** 单条工具观察的简化 metadata 键（可选）：当未设 {@link #TOOL_OBSERVATIONS} 时按该调用 ID 内联。 */
+    public static final String TOOL_CALL_ID = "toolCallId";
+    /** 观察消息合并了后续真实用户消息（如用户插话）时的非观察文本与图片。 */
+    public static final String USER_TEXT = "jobapply.userText";
+    public static final String USER_MEDIA = "jobapply.userMedia";
+    /** 附在观察消息末尾的系统尾部文本（如 {@code # 申请状态}）；无用户插话时并入最后一个工具结果。 */
+    public static final String TAIL_TEXT = "jobapply.tailText";
+
+    /** 单次工具调用返回的内存画面观察（不落盘；{@link #toString()} 不打印图片数据）。 */
+    public record ToolObservation(String callId, String toolName, String text, Media media) {
+        @Override
+        public String toString() {
+            return "ToolObservation[callId=" + callId + ", toolName=" + toolName + "]";
+        }
+    }
+
     private static final int MAX_REASON = 300;
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(30)).build();
@@ -323,7 +349,9 @@ public final class ChatGptResponsesChatModel implements ChatModel {
         body.put("model", requestModel);
         List<String> instructions = new ArrayList<>();
         ArrayNode input = body.putArray("input");
-        for (Message message : prompt.getInstructions()) {
+        List<Message> messages = prompt.getInstructions();
+        for (int i = 0; i < messages.size(); i++) {
+            Message message = messages.get(i);
             switch (message) {
                 case SystemMessage system -> {
                     if (system.getText() != null && !system.getText().isBlank()) {
@@ -332,12 +360,14 @@ public final class ChatGptResponsesChatModel implements ChatModel {
                 }
                 case UserMessage user -> input.add(userItem(user));
                 case AssistantMessage assistant -> assistantItems(assistant, requestModel, input);
-                case ToolResponseMessage tool -> tool.getResponses().forEach(r -> {
-                    ObjectNode item = input.addObject();
-                    item.put("type", "function_call_output");
-                    item.put("call_id", r.id());
-                    item.put("output", r.responseData() == null ? "" : r.responseData());
-                });
+                case ToolResponseMessage tool -> {
+                    UserMessage nextUser = i + 1 < messages.size() && messages.get(i + 1) instanceof UserMessage u
+                            && hasToolObservations(u) ? u : null;
+                    toolOutputItems(tool, nextUser, input);
+                    if (nextUser != null) {
+                        i++;
+                    }
+                }
                 default -> {
                     // 其它消息类型 JobApply 不用
                 }
@@ -381,6 +411,179 @@ public final class ChatGptResponsesChatModel implements ChatModel {
         return body;
     }
 
+    private static boolean hasToolObservations(UserMessage user) {
+        Object value = user.getMetadata().get(TOOL_OBSERVATIONS);
+        if (value instanceof List<?> list && !list.isEmpty()) {
+            return true;
+        }
+        return user.getMetadata().get(TOOL_CALL_ID) instanceof String id && !id.isBlank();
+    }
+
+    /**
+     * 将 {@link ToolResponseMessage} 编码为 {@code function_call_output}；若紧随其后的 {@link UserMessage} 携带
+     * 工具画面观察，则把匹配 {@code call_id} 的图片与说明原生内联进对应 {@code function_call_output.output} 数组，
+     * 避免凭空拆出孤立的 {@code role: "user"} 消息。若合并了真实用户插话或用户附件图片，则只把用户部分保留为
+     * {@code role: "user"}。
+     */
+    private static void toolOutputItems(ToolResponseMessage tool, UserMessage nextUser, ArrayNode input) {
+        List<ToolResponseMessage.ToolResponse> responses = tool.getResponses();
+        if (nextUser == null) {
+            responses.forEach(r -> {
+                ObjectNode item = input.addObject();
+                item.put("type", "function_call_output");
+                item.put("call_id", r.id());
+                item.put("output", r.responseData() == null ? "" : r.responseData());
+            });
+            return;
+        }
+
+        Set<String> callIds = new HashSet<>();
+        for (ToolResponseMessage.ToolResponse r : responses) {
+            callIds.add(r.id());
+        }
+        Map<String, List<ToolObservation>> byCall = new LinkedHashMap<>();
+        List<ToolObservation> unmatched = new ArrayList<>();
+        for (ToolObservation obs : extractObservations(nextUser)) {
+            if (obs.callId() != null && callIds.contains(obs.callId())) {
+                byCall.computeIfAbsent(obs.callId(), ignored -> new ArrayList<>()).add(obs);
+            } else {
+                unmatched.add(obs);
+            }
+        }
+
+        String userText = nextUser.getMetadata().get(USER_TEXT) instanceof String s && !s.isBlank() ? s : null;
+        List<Media> userMedia = mediaList(nextUser.getMetadata().get(USER_MEDIA));
+        String tailText = nextUser.getMetadata().get(TAIL_TEXT) instanceof String s && !s.isBlank() ? s : null;
+
+        boolean hasRemainderUser = userText != null || !userMedia.isEmpty() || !unmatched.isEmpty();
+        boolean attachTailToLastTool = !hasRemainderUser && tailText != null && !responses.isEmpty();
+
+        for (int idx = 0; idx < responses.size(); idx++) {
+            ToolResponseMessage.ToolResponse r = responses.get(idx);
+            ObjectNode item = input.addObject();
+            item.put("type", "function_call_output");
+            item.put("call_id", r.id());
+            String baseText = r.responseData() == null ? "" : r.responseData();
+            String extraTail = attachTailToLastTool && idx == responses.size() - 1 ? tailText : null;
+            List<ToolObservation> obsList = byCall.get(r.id());
+            if (obsList == null || obsList.isEmpty()) {
+                String out = extraTail == null ? baseText
+                        : (baseText.isEmpty() ? extraTail : baseText + "\n\n" + extraTail);
+                item.put("output", out);
+                continue;
+            }
+            StringBuilder text = new StringBuilder(baseText);
+            List<Media> images = new ArrayList<>();
+            for (ToolObservation obs : obsList) {
+                if (obs.text() != null && !obs.text().isBlank()) {
+                    if (!text.isEmpty()) {
+                        text.append('\n');
+                    }
+                    text.append(obs.text());
+                }
+                if (obs.media() != null) {
+                    images.add(obs.media());
+                }
+            }
+            if (extraTail != null) {
+                if (!text.isEmpty()) {
+                    text.append("\n\n");
+                }
+                text.append(extraTail);
+            }
+            if (images.isEmpty()) {
+                item.put("output", text.toString());
+            } else {
+                ArrayNode output = item.putArray("output");
+                if (!text.isEmpty()) {
+                    output.addObject().put("type", "input_text").put("text", text.toString());
+                }
+                for (Media image : images) {
+                    output.addObject().put("type", "input_image").put("image_url", imageUrl(image));
+                }
+            }
+        }
+
+        if (hasRemainderUser || (tailText != null && !attachTailToLastTool)) {
+            ObjectNode item = input.addObject();
+            item.put("type", "message");
+            item.put("role", "user");
+            ArrayNode content = item.putArray("content");
+            StringBuilder text = new StringBuilder();
+            List<Media> images = new ArrayList<>();
+            for (ToolObservation obs : unmatched) {
+                if (obs.text() != null && !obs.text().isBlank()) {
+                    if (!text.isEmpty()) {
+                        text.append("\n\n");
+                    }
+                    text.append(obs.text());
+                }
+                if (obs.media() != null) {
+                    images.add(obs.media());
+                }
+            }
+            if (userText != null) {
+                if (!text.isEmpty()) {
+                    text.append("\n\n");
+                }
+                text.append(userText);
+            }
+            if (tailText != null && !attachTailToLastTool) {
+                if (!text.isEmpty()) {
+                    text.append("\n\n");
+                }
+                text.append(tailText);
+            }
+            images.addAll(userMedia);
+            if (!text.isEmpty()) {
+                content.addObject().put("type", "input_text").put("text", text.toString());
+            }
+            for (Media image : images) {
+                content.addObject().put("type", "input_image").put("image_url", imageUrl(image));
+            }
+            if (content.isEmpty()) {
+                content.addObject().put("type", "input_text").put("text", "");
+            }
+        }
+    }
+
+    private static List<ToolObservation> extractObservations(UserMessage user) {
+        List<ToolObservation> out = new ArrayList<>();
+        Object raw = user.getMetadata().get(TOOL_OBSERVATIONS);
+        if (raw instanceof List<?> list && !list.isEmpty()) {
+            for (Object entry : list) {
+                if (entry instanceof ToolObservation obs) {
+                    out.add(obs);
+                }
+            }
+            return out;
+        }
+        if (user.getMetadata().get(TOOL_CALL_ID) instanceof String callId && !callId.isBlank()) {
+            List<Media> media = user.getMedia();
+            if (media.isEmpty()) {
+                out.add(new ToolObservation(callId, null, user.getText(), null));
+            } else {
+                for (int i = 0; i < media.size(); i++) {
+                    out.add(new ToolObservation(callId, null, i == 0 ? user.getText() : null, media.get(i)));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static List<Media> mediaList(Object raw) {
+        if (!(raw instanceof List<?> list) || list.isEmpty()) {
+            return List.of();
+        }
+        List<Media> out = new ArrayList<>(list.size());
+        for (Object item : list) {
+            if (item instanceof Media media) {
+                out.add(media);
+            }
+        }
+        return out;
+    }
+
     private static ObjectNode userItem(UserMessage user) {
         ObjectNode item = JSON.createObjectNode();
         item.put("type", "message");
@@ -406,6 +609,9 @@ public final class ChatGptResponsesChatModel implements ChatModel {
         }
         if (data instanceof String url) {
             return url;
+        }
+        if (data instanceof URI uri) {
+            return uri.toString();
         }
         throw new IllegalArgumentException("不支持的图片数据：" + (data == null ? "空" : data.getClass().getSimpleName()));
     }

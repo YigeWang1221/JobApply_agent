@@ -84,7 +84,7 @@ storage/                              # 整个目录被主仓库 .gitignore 忽�
 │
 ├── playbook/                         # 流程记忆（跨 Project 共享，和个人侧重无关）；按「它是什么」组织，不按站点（用户确认，2026-10-22）
 │   ├── skills/                       # 格式兼容 Hermes / agentskills（见 research-hermes.md §5）；上下文里只放名字和描述，需要时读正文
-│   │   ├── apply-form/SKILL.md       # 通用：读快照、多页表单、保存并回读、按钮用途怎么判断
+│   │   ├── apply-form/SKILL.md       # 通用：观察页面、多页表单、保存并回读、按钮用途怎么判断
 │   │   ├── components/<name>/SKILL.md  # 按 UI 组件：级联城市、日期、只读下拉、上传、简历解析校正……任何公司官网都能用
 │   │   └── platforms/<name>/SKILL.md   # 按招聘系统：Moka、飞书、Workday……观察到再加
 │   └── sites/<host>.md               # 不是 skill：平台猜测、站点观察记录
@@ -92,14 +92,17 @@ storage/                              # 整个目录被主仓库 .gitignore 忽�
 ├── companies/<company>.md            # 公司记忆（跨 Project 共享）：招聘项目、额度规则及证据、已用额度、账号标识、排除原因
 ├── jobs-index.md                     # 生成：所有 Project 的岗位与申请总台账（防止跨 Project 重复投递）
 ├── settings/                         # 应用设置，见 ui.md「模型设置」
+│   ├── computer-use.yaml             # Chrome 全局开关 enabled，默认 false。与 Session 的本机操作独立
 │   ├── models.yaml                   # 模型供应商、接口格式、Base URL、模型名、用途分配；只写 key 的变量名
 │   └── .env                          # API key（保存在本地 .env，底线见 dev-limit.md）
 ├── browser/sites.md                  # 站点登录登记（全局，因为浏览器只有一个）
-├── uploads/                          # MCP 允许读取的上传暂存区（等字节副本）
+├── uploads/                          # 已选文件的编号副本，按当前申请的文件清单上传
 ├── model/RAG/                        # C022：本地 ONNX 嵌入模型（multilingual-e5-small），第一次用时下载
-├── cache/                            # 可以随时删除：rag/（经验检索的向量索引，可重建）、lead-groups.json（候选池公司名 / 地点归并映射，可删除重建）、web/（抽取结果）、playwright-mcp/（MCP 输出目录，每次连接和关闭时清空）
+├── cache/                            # 可以随时删除：rag/（经验检索的向量索引，可重建）、lead-groups.json（候选池公司名 / 地点归并映射，可删除重建）、web/（抽取结果）、playwright-mcp/（默认模式的临时输出目录）
 └── exports/                          # 全局台账的 csv（各 Project 的 csv 在各自 tracker/ 下）
 ```
+
+默认 Playwright MCP 模式不向模型附加浏览器截图。开启 Computer Use 后的投递画面与 Session 本机操作的原生窗口画面只在内存中处理。经本机遮蔽后，画面仅供下一次模型请求使用，既不写入 `storage/`，也不作为用户上传的附件保存。
 
 ### 为什么这样分
 
@@ -269,7 +272,7 @@ Project 的 `overrides.md` 仍然覆盖第 3 层，继承规则不变（见「�
 | --- | --- | --- | --- |
 | A 普通事实 | 学校、专业、技能、项目描述、链接 | base / overrides | Agent 自动填写，在关卡 B 报告中列出 |
 | B 个人信息 | 姓名、手机、邮箱、照片、精确日期、地址 | base / overrides（`class: B`） | **Agent 能填的统一填完，再交给你在关卡 B 审核**（用户已确认，2026-10-22）；报告里高亮这一类字段 |
-| C 敏感 / 法律 | 证件号、工作授权、签证担保、人口统计、健康、薪资期望、法律声明 | 资料里只存占位符 `{KEY}`，真实值在用户自己维护的 `storage/settings/personal.env`（用户确认，2026-10-24，C014） | 有占位符且 personal.env 有值：Agent 填占位符，系统发给浏览器时换成真实值，模型、日志、报告只看到占位符；没有占位符的照旧由你在浏览器里亲自填写 |
+| C 敏感 / 法律 | 证件号、工作授权、签证担保、人口统计、健康、薪资期望、法律声明 | 资料里只存占位符 `{KEY}`，真实值在用户自己维护的 `storage/settings/personal.env`（用户确认，2026-10-24，C014） | 有占位符且 personal.env 有值：Agent 填占位符，本机结构化表单工具在写入目标控件时换成真实值，模型、日志、报告只看到占位符；没有占位符的照旧由你在浏览器里亲自填写 |
 
 ## Memory 写入（Agent 直接写入，用户确认，2026-10-24，C014；C030 补充）
 

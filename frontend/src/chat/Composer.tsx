@@ -21,7 +21,8 @@ export function Composer({
   onChange: (text: string) => void;
   // queue：运行中且选了「排队」时为 true
   onSend: (queue: boolean) => void;
-  onStop: () => void;
+  // 本机操作时，父页面把停止入口放在输入框上方的接管栏
+  onStop?: () => void;
   // 先停下这次运行，再按这条消息开始（C010）
   onInterrupt?: () => void;
   running: boolean;
@@ -140,7 +141,7 @@ export function Composer({
         {running && onInterrupt && canSend && (
           <button className="textbtn" title="停下现在做的，马上按这条做" onClick={onInterrupt}>打断并发送</button>
         )}
-        {running && <button className="sendbtn stop" title="停止" aria-label="停止" onClick={onStop}><Icon name="stop" size={14} /></button>}
+        {running && onStop && <button className="sendbtn stop" title="停止" aria-label="停止" onClick={onStop}><Icon name="stop" size={14} /></button>}
         <button className="sendbtn"
           title={attach?.uploading ? "附件还在上传" : !running ? sendLabel
             : queue ? "排队（Enter）：这一轮做完后发出" : "插话（Enter）：Agent 下一步会看到"}

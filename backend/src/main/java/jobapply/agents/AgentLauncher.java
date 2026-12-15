@@ -3,14 +3,17 @@ package jobapply.agents;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import jobapply.domain.AgentRun;
 import jobapply.domain.SubRun;
+import jobapply.harness.runtime.LoopEnd;
 import jobapply.harness.runtime.RunControl;
 import jobapply.persistence.PlaybookSeeder;
 import jobapply.tools.AgentServices;
+import jobapply.tools.Ending;
 import org.springframework.ai.chat.model.ChatModel;
 
 /**
@@ -30,6 +33,8 @@ public final class AgentLauncher {
     private final IntSupplier contextWindow;
     private final AgentServices services;
     private final AtomicBoolean seeded = new AtomicBoolean();
+    // 整次本机任务持有前台输入权，等待模型期间也不允许同一实例内另一条对话切走窗口；Chrome 按页操作不占用它。
+    private final ReentrantLock desktopLock = new ReentrantLock();
 
     /**
      * @param model         主模型，每次运行时才取
@@ -56,7 +61,9 @@ public final class AgentLauncher {
 
     /** 投递段跑一次（{@link BaseAgent#apply}），返回更新过的运行记录。 */
     public AgentRun apply(AgentRun run, RunControl control, Consumer<AgentRun> progress) {
-        return agent().apply(run, control, progress);
+        var browser = services.browser();
+        return browser == null ? agent().apply(run, control, progress)
+                : browser.duringApplication(() -> agent().apply(run, control, progress));
     }
 
     /** 后续段跑一次（{@link BaseAgent#followup}）。 */
@@ -69,6 +76,19 @@ public final class AgentLauncher {
     public void session(String projectId, String sessionId, List<AgentRun.Turn> history, RunControl control,
                         Consumer<AgentRun.Turn> appended) {
         agent().session(projectId, sessionId, history, control, appended);
+    }
+
+    /** 同一 Session 的本机操作：按实例独占前台输入权，把结束原因交回 Session 以决定排队消息何时恢复。 */
+    public LoopEnd desktop(String projectId, String sessionId, List<AgentRun.Turn> history, RunControl control,
+                           Consumer<AgentRun.Turn> appended) {
+        if (!desktopLock.tryLock()) {
+            return new LoopEnd.Ended(new Ending.Waiting("另一条对话正在操作本机。请先停止那里的操作，再回来继续。"));
+        }
+        try {
+            return agent().desktop(projectId, sessionId, history, control, appended);
+        } finally {
+            desktopLock.unlock();
+        }
     }
 
     /** 系统直接起一次 Subagent（{@link BaseAgent#subagent}，例如查状态的 {@code portal-check}）。 */

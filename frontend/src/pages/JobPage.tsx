@@ -148,7 +148,7 @@ export default function JobPage({ id, onChanged }: { id: string; onChanged?: () 
   const formKey = status ? replyKey(status) : "";
   const questions = waiting ? status?.questions ?? [] : [];
   const slots = waiting ? status?.fileSlots ?? [] : [];
-  // C008：简历的上传位置默认选中对话 Agent 排名选定的那份（只有一个上传位置时也选它），你仍可改选
+  // C008：简历的上传位置默认选中简历匹配选定的那份（只有一个上传位置时也选它），你仍可改选
   // C004-A-fix：选定的原件删了、或不属于这个 Project 时不预选（候选里没有它）
   const choiceKey = job.resumeChoice?.asset;
   const chosen = choiceKey && (status?.assets ?? []).some((a) => a.key === choiceKey) ? choiceKey : undefined;
@@ -167,7 +167,7 @@ export default function JobPage({ id, onChanged }: { id: string; onChanged?: () 
   const lockedReason = !status
     ? "还没有开始申请"
     : job.phase !== "prep"
-      ? `这个申请现在是「${phaseText(job)}」，你已经定下了，不用再回复申请 Agent`
+      ? `这个申请现在是「${phaseText(job)}」，你已经定下了，不用再回复投递段`
     : running || waiting ? null : "现在不需要回复";
   // 挡住发送的只有这一条；必填问题没答、上传位置空着都不挡，Agent 会再问（C006-fix 第 5 节、第 6 节）
   const hints = [
@@ -250,7 +250,7 @@ export default function JobPage({ id, onChanged }: { id: string; onChanged?: () 
                   最近查看 {md(job.lastCheckedAt)}{checkSource(job) && `（${checkSource(job)}）`} · 下次 {md(job.nextCheckAt)}
                 </span>
               )}
-              {job.resumeChoice?.file && <span title="对话 Agent 按这个岗位排名选定的简历">拟用简历：{job.resumeChoice.file}</span>}
+              {job.resumeChoice?.file && <span title="按这个岗位排名选定的简历">拟用简历：{job.resumeChoice.file}</span>}
               {job.url && <a href={job.url} target="_blank" rel="noreferrer">岗位链接</a>}
               {job.officialUrl && <a href={job.officialUrl} target="_blank" rel="noreferrer">官方链接</a>}
               {sse.reconnecting && <span className="reconnecting" title="和后端的推送断开了，正在自动重连">重新连接中…</span>}

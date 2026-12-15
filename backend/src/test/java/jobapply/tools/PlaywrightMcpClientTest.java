@@ -45,7 +45,7 @@ class PlaywrightMcpClientTest {
     }
 
     @Test
-    void navigatesAndSnapshotsOverHttp() {
+    void navigatesAndSnapshotsOverHttpWithoutForwardingComputerUse() {
         FakeBrowser fake = FakeBrowser.create(dir).page(JOB_URL, "Backend Engineer", FakeBrowser.jobPageSnapshot("u-1"));
 
         try (BrowserSession session = new BrowserSession(fake.launch())) {
@@ -56,6 +56,9 @@ class PlaywrightMcpClientTest {
             assertThat(opened.title()).isEqualTo("Backend Engineer");
             assertThat(opened.snapshot()).contains("我的投递");
             assertThat(again).isEqualTo(opened);
+            var model = BrowserToolPolicy.Context.model(SnapshotIndex.of(opened), List.of(JOB_URL), null);
+            assertThatThrownBy(() -> session.visual(JOB, Map.of("action", "observe"), model, () -> false))
+                    .isInstanceOf(BrowserException.ToolFailed.class).hasMessageContaining("未开启 Computer Use");
         }
         // 保活会话的一次列表；开页（新标签页、焦点模拟、快照）；取快照是只读的，不先列，从返回里核对（C011-fix）
         assertThat(fake.toolCalls()).containsExactly("browser_tabs", "browser_tabs", "browser_run_code_unsafe",
@@ -94,6 +97,9 @@ class PlaywrightMcpClientTest {
                     .isInstanceOf(ToolNotAllowedException.class);
             assertThatThrownBy(() -> client.call("browser_snapshot", Map.of("filename", "x.md")))
                     .isInstanceOf(ToolNotAllowedException.class);
+            var model = BrowserToolPolicy.Context.model(SnapshotIndex.empty(), List.of(JOB_URL), null);
+            assertThatThrownBy(() -> client.call(BrowserToolPolicy.VISUAL, Map.of("action", "observe"), model))
+                    .isInstanceOf(ToolNotAllowedException.class).hasMessageContaining("computer_use");
             // 关标签页只按序号（停下时系统关自己开的页）；不给序号就是关当前页，不允许
             assertThatThrownBy(() -> client.call("browser_tabs", Map.of("action", "close")))
                     .isInstanceOf(ToolNotAllowedException.class);
@@ -158,7 +164,7 @@ class PlaywrightMcpClientTest {
                         "--console-level", "error", "--image-responses", "omit", "--no-webmcp"), "",
                 Duration.ofSeconds(30), Duration.ofSeconds(60));
 
-        BrowserLaunch launch = properties.toLaunch(layout);
+        PlaywrightLaunch launch = properties.toLaunch(layout);
 
         assertThat(launch.args()).containsSequence("--output-dir", layout.mcpOutputDir().toString());
         // MCP 切标签页时不把 Chrome 拉到前面（C011-fix）：init page 写在输出目录以外（输出目录每次连接都清空）

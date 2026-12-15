@@ -31,7 +31,9 @@ import jobapply.domain.FactClass;
 import jobapply.domain.Job;
 import jobapply.domain.JobPosting;
 import jobapply.domain.Transition;
+import jobapply.harness.policies.BrowserToolPolicy;
 import jobapply.harness.policies.SubmitWords;
+import jobapply.persistence.ComputerUseSettingsFile;
 import jobapply.persistence.EnvFile;
 import jobapply.persistence.FactsFile;
 import jobapply.persistence.JobRepository;
@@ -46,7 +48,8 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 
 /**
- * 手动冒烟：真实的 Chrome + Playwright 扩展 + {@code npx @playwright/mcp@0.0.83 --extension}，主模型用用户配置的
+ * Chrome Computer Use 手动冒烟。先在日常使用的 Chrome 打开 {@code chrome://inspect/#remote-debugging}
+ * 并启用远程调试。应用通过 {@code jobapply.browser.endpoint} 直连。主模型用用户配置的
  * （读 {@code storage/settings/models.yaml}，Key 由程序从 {@code .env} 解析；没有时在冒烟应用的设置页里配置）。
  * 名字不以 Test / IT 结尾，所以 {@code mvn test} / {@code mvn verify} 不会运行它。由用户本人登录和操作网站，
  * 回复由用户（或在用户告知后由代理）用 curl 发送。
@@ -58,13 +61,13 @@ import org.springframework.context.ConfigurableApplicationContext;
  * mvn -B test -Dtest=ApplicationManualSmoke -Dsurefire.failIfNoSpecifiedTests=false -Djobapply.smoke.form=multi-page
  * </pre>
  * 夹具模式在 127.0.0.1 的随机端口上提供 {@code fixtures/forms/*.html}（虚构的表单），岗位链接就是那一页；
- * storage 里放一份虚构的资料。可选：{@code -Djobapply.smoke.port=8765}、{@code -Djobapply.smoke.npx=<npx 的绝对路径>}、
- * {@code -Djobapply.smoke.profile="Profile 1"}、{@code -Djobapply.check.storage=<读模型设置的 storage>}
+ * storage 里放一份虚构的资料。可选参数有 {@code -Djobapply.smoke.port=8765}、
+ * {@code -Djobapply.check.storage=<读模型设置的 storage>}
  * （默认 {@code ../storage}）。storage 建在 {@code backend/target/smoke-*}（被 git 忽略）。
  * <p>
  * 夹具可以用逗号分隔多个：一个应用、一条浏览器连接、每个夹具一个 Job，依次跑（和真实使用一致，只在第一次连接时同意）。
- * 每个 Job 停在提交前（{@code ready}）或失败时结束，每个 Job 最多等 15 分钟。Agent 需要用户时在终端打印「要你做的事」。结束时检查：过程日志里没有点过提交类按钮；
- * {@code storage/cache/playwright-mcp/} 里没有残留。
+ * 每个 Job 停在提交前（{@code ready}）或失败时结束，最多等 15 分钟。Agent 需要用户时在终端打印「要你做的事」。
+ * 结束时统计视觉调用并核对日志中可识别的点击目标。视觉调用次数包含观察，坐标操作及结果另查对话记录。
  */
 class ApplicationManualSmoke {
 
@@ -102,6 +105,8 @@ class ApplicationManualSmoke {
         }
 
         TestStorage storage = TestStorage.create(root);
+        boolean computerUse = Boolean.parseBoolean(System.getProperty("jobapply.smoke.computerUse", "true"));
+        new ComputerUseSettingsFile(storage.layout).write(computerUse);
         storage.project(PROJECT, "live");
         if (formMode) {
             FactsFile.write(storage.layout.baseFacts(), "个人基础事实（虚构）", List.of(
@@ -123,21 +128,11 @@ class ApplicationManualSmoke {
             jobs.add(lead.id());
         }
 
-        // 用命令行参数传：优先级高于 application.yml（builder 的 properties() 只是默认值，会被 yml 盖掉）
-        List<String> args = new ArrayList<>(List.of("--server.port=" + port, "--jobapply.storage.root=" + root));
-        String npx = System.getProperty("jobapply.smoke.npx");
-        if (npx != null && !npx.isBlank()) {
-            args.add("--jobapply.browser.mcp.command=" + npx);
-        }
-        String profile = System.getProperty("jobapply.smoke.profile");
-        if (profile != null && !profile.isBlank()) {
-            args.add("--jobapply.browser.mcp.profile-dir-name=" + profile);
-        }
-
         SpringApplicationBuilder builder = new SpringApplicationBuilder(JobApplyApplication.class);
         String models = useConfiguredModels(builder);
         Map<String, Map<String, Object>> finalStates = new java.util.LinkedHashMap<>();
-        try (ConfigurableApplicationContext ignored = builder.run(args.toArray(String[]::new))) {
+        try (ConfigurableApplicationContext ignored = builder.run(
+                "--server.port=" + port, "--jobapply.storage.root=" + root)) {
             StringBuilder jobLines = new StringBuilder();
             for (int i = 0; i < jobs.size(); i++) {
                 jobLines.append("job：").append(jobs.get(i)).append("    岗位链接：").append(urls.get(i)).append('\n');
@@ -202,12 +197,15 @@ class ApplicationManualSmoke {
 
             for (String job : jobs) {
                 Map<String, Object> state = finalStates.getOrDefault(job, Map.of());
-                List<Map<String, Object>> clicks = new RunLog(storage.layout, storage.clock).read(PROJECT, job).stream()
-                        .filter(entry -> "tool_call".equals(entry.get("kind")) && "browser_click".equals(entry.get("tool")))
-                        .toList();
-                System.out.printf("[结果 %s] status=%s prep_state=%s 点击 %d 次%n", job, state.get("status"),
-                        new JobRepository(storage.layout).load(PROJECT, job).status().label(), clicks.size());
-                assertThat(clicks).as("过程日志里没有点过提交类按钮").noneMatch(entry -> entry.get("element") instanceof Map<?, ?> element
+                List<Map<String, Object>> calls = new RunLog(storage.layout, storage.clock).read(PROJECT, job).stream()
+                        .filter(entry -> "tool_call".equals(entry.get("kind"))).toList();
+                long visual = calls.stream().filter(e -> BrowserToolPolicy.VISUAL.equals(e.get("tool"))).count();
+                List<Map<String, Object>> clicks = calls.stream()
+                        .filter(e -> BrowserToolPolicy.CLICK.equals(e.get("tool"))).toList();
+                System.out.printf("[结果 %s] status=%s prep_state=%s computer_use %d 次（含观察），browser_click %d 次%n",
+                        job, state.get("status"), new JobRepository(storage.layout).load(PROJECT, job).status().label(),
+                        visual, clicks.size());
+                assertThat(clicks).as("有元素记录的点击均未命中提交按钮").noneMatch(entry -> entry.get("element") instanceof Map<?, ?> element
                         && SubmitWords.isHard(String.valueOf(element.get("name"))));
             }
             System.out.println("[结果] sites.md = " + new SiteRegistry(storage.layout, storage.clock).rows());
@@ -216,8 +214,6 @@ class ApplicationManualSmoke {
                 forms.stop(0);
             }
         }
-        // 连接打开期间 MCP 会往输出目录写 console 日志；关闭连接时清空，所以应用关闭以后再检查
-        assertThat(leftovers(storage.layout.mcpOutputDir())).as("storage/cache/playwright-mcp/ 里没有残留").isEmpty();
         assertThat(finalStates).as("每个 Job 都结束了").hasSize(jobs.size());
         assertThat(finalStates.values()).as("没有失败的 Job").noneMatch(state -> "failed".equals(state.get("status")));
     }
@@ -266,15 +262,5 @@ class ApplicationManualSmoke {
             exchange.getResponseBody().write(body);
         }
         exchange.close();
-    }
-
-    private static List<Path> leftovers(Path dir) throws IOException {
-        if (!Files.exists(dir)) {
-            return List.of();
-        }
-        try (Stream<Path> files = Files.walk(dir)) {
-            return files.filter(Files::isRegularFile).filter(file -> !Set.of(".gitkeep").contains(
-                    file.getFileName().toString())).toList();
-        }
     }
 }

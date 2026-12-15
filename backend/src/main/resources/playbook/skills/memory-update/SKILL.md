@@ -4,7 +4,7 @@ description: 什么时候用 remember 写本地 memory、写哪一类、怎么�
 applies_to:
   url_patterns: []
   page_markers: []
-version: 1
+version: 2
 observed_count: 0
 ---
 
@@ -28,7 +28,7 @@ observed_count: 0
 
 ## 怎么写
 
-- **先看已有的**：个人事实看上下文里的资料键（对话 Agent 是「已有的资料键」，申请 Agent 是「有效资料」）；站点看「这个站点以前的记录」；remember 的结果会列出那个文件现在的条目。
+- **先看已有的**：个人事实看上下文里的资料键（Session 对话里是「已有的资料键」，投递段里是「有效资料」）；站点看「这个站点以前的记录」；remember 的结果会列出那个文件现在的条目。
 - **同一件事 replace，不 add**：已有 `education.masters.gpa` 时更新它，不另起 `education.gpa`；站点记录里已经有说同一个控件的条目时，用 old_text 找到那一条改掉。
 - **一个键一件事**：一个资料键只放一个值；中英文写法放同一个键的 zh / en。
 - **条目要短**：一条一行，写给以后的 Agent 看：在哪里、怎么做、为什么。
@@ -38,4 +38,4 @@ observed_count: 0
 
 ## 写完以后
 
-在回复里（申请 Agent 是 ask_user 的 message 或 finish 的 summary）用一句话告诉用户写了什么，用户觉得不对就再改。
+在回复里（投递段是 ask_user 的 message 或 finish 的 summary）用一句话告诉用户写了什么，用户觉得不对就再改。

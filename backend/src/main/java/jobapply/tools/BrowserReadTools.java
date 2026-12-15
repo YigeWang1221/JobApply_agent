@@ -28,7 +28,7 @@ public final class BrowserReadTools {
     public static final Set<String> FOLLOWUP = Set.of(BrowserToolPolicy.SNAPSHOT, BrowserToolPolicy.FIND,
             BrowserToolPolicy.CLICK, BrowserToolPolicy.WAIT_FOR);
 
-    static final String TABS_HEADER = "Chrome 里所有的标签页（序号是浏览器里的序号，select 用它）。（你的）= 你开的、点击弹出的、"
+    static final String TABS_HEADER = "Chrome 里所有的标签页（请用本次列表里的序号 select）。（你的）= 你开的、点击弹出的、"
             + "用户交给你的；（别的任务在用）= 别的申请或调研正在用，不要碰；其余是用户自己开着的页：\n";
 
     private final BrowserSession browser;

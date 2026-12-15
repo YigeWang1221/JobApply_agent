@@ -112,7 +112,7 @@ export function MessageList(props: MessageListProps) {
           <div key={`queued-${i}`} className="umsg queued">
             <div className="bubble">{text}</div>
             <div className="muted small queuedmeta">
-              排队中，这一轮做完后发出
+              {running ? "排队中，这一轮做完后发出" : "已保留，继续操作后再发出"}
               {props.onUnqueue && (
                 <button className="textbtn" title="取消这条排队的消息" onClick={() => props.onUnqueue?.(i)}>
                   <Icon name="cross" size={12} /> 取消
@@ -121,7 +121,7 @@ export function MessageList(props: MessageListProps) {
             </div>
           </div>
         ))}
-        {error && !running && (
+        {error && !running && (!errorInChat || props.onRetry) && (
           <div className="msgerror block">
             {!errorInChat && <span>出错：{error}</span>}
             {props.onRetry && <button className="textbtn" onClick={props.onRetry}><Icon name="retry" size={13} /> 重试</button>}

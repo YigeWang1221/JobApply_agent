@@ -13,7 +13,9 @@ import jobapply.config.ModelPresets;
 import jobapply.harness.context.StateView;
 import jobapply.harness.plugins.CompactionPlugin;
 import jobapply.harness.plugins.ContextMeterPlugin;
+import jobapply.harness.plugins.ContextView;
 import jobapply.harness.plugins.ApplicationStatePlugin;
+import jobapply.harness.plugins.DesktopPlugin;
 import jobapply.harness.plugins.EndingPlugin;
 import jobapply.harness.plugins.FollowupContextPlugin;
 import jobapply.harness.plugins.JobPagePlugin;
@@ -32,6 +34,7 @@ import jobapply.harness.runtime.RunControl;
 import jobapply.harness.runtime.ToolBox;
 import jobapply.harness.runtime.ToolRegistry;
 import jobapply.persistence.CompactionSettingsFile;
+import jobapply.persistence.AttachmentStore;
 import jobapply.persistence.UsageLog;
 import jobapply.persistence.SessionCompactions;
 import jobapply.tools.AgentServices;
@@ -86,6 +89,12 @@ public final class BaseAgent {
      */
     public LoopEnd run(Mode mode, RunContext ctx, List<AgentRun.Turn> history, RunControl control,
                        Consumer<AgentRun.Turn> appended) {
+        return run(mode, List.of(), List.of(), ctx, history, control, appended);
+    }
+
+    /** 允许在统一 Mode 上动态叠加工具集与插件（如 Session 开启本机原生应用操作）。 */
+    LoopEnd run(Mode mode, List<String> extraToolsets, List<Plugin> extraPlugins, RunContext ctx,
+                List<AgentRun.Turn> history, RunControl control, Consumer<AgentRun.Turn> appended) {
         if (!ctx.has(SubagentExecutor.Frame.class)) {
             // 树根：Session 是第 0 层；Job 线程（投递段、后续段）由 Session 开始，算第 1 层
             ctx.put(SubagentExecutor.Frame.class, ctx.job() == null
@@ -96,15 +105,25 @@ public final class BaseAgent {
         if (!mode.subagents().isEmpty()) {
             ctx.put(Subagents.class, new SubagentExecutor(this, services).bind(mode, ctx, control));
         }
-        // 工具里要看停止开关的（run_skill_script 中止子进程）从上下文取
+        // 工具里要看停止开关的（run_skill_script、desktop 中止执行）从上下文取
         ctx.put(RunControl.class, control);
-        ToolBox tools = ToolRegistry.toolsFor(mode.tools(), mode.allowTools(), ctx);
+        List<String> toolsets = mode.tools();
+        if (!extraToolsets.isEmpty()) {
+            List<String> merged = new ArrayList<>(mode.tools());
+            for (String extra : extraToolsets) {
+                if (!merged.contains(extra)) {
+                    merged.add(extra);
+                }
+            }
+            toolsets = merged;
+        }
+        ToolBox tools = ToolRegistry.toolsFor(toolsets, mode.allowTools(), ctx);
         for (String name : mode.allowTools()) {
             if (!tools.has(name)) {
                 throw new IllegalArgumentException(mode.source() + " 的 allow-tools 里的工具在 tools 的工具集里没有：" + name);
             }
         }
-        PluginChain plugins = plugins(mode, ctx);
+        PluginChain plugins = plugins(mode, extraPlugins, ctx);
         AgentLoopEngine engine = new AgentLoopEngine(model, mode.system(), mode.dropReplyWhenStopped(), tools,
                 plugins, control, services.clock(), history, appended);
         ctx.put(Loop.class, engine);
@@ -129,8 +148,27 @@ public final class BaseAgent {
     /** Session 的对话（{@link Modes#SESSION}）：每一条新对话交给 {@code appended}。 */
     public void session(String projectId, String sessionId, List<AgentRun.Turn> history, RunControl control,
                         Consumer<AgentRun.Turn> appended) {
-        run(Modes.get(services.layout(), Modes.SESSION),
-                new RunContext(services, projectId, sessionId, null, sessionId), history, control, appended);
+        session(projectId, sessionId, history, control, appended, false);
+    }
+
+    /**
+     * Session 的对话（{@link Modes#SESSION}）：{@code desktop} 为 true 时在统一 Session 能力上串行挂载
+     * {@code desktop} 工具集与 {@link DesktopPlugin}，保留简历、候选池、搜索、记忆与上下文压缩能力。
+     */
+    public LoopEnd session(String projectId, String sessionId, List<AgentRun.Turn> history, RunControl control,
+                           Consumer<AgentRun.Turn> appended, boolean desktop) {
+        RunContext ctx = new RunContext(services, projectId, sessionId, null, sessionId);
+        List<String> extraToolsets = desktop ? List.of("desktop") : List.of();
+        List<Plugin> extraPlugins = desktop ? List.of(new DesktopPlugin(services.layout(), projectId, sessionId))
+                : List.of();
+        return run(Modes.get(services.layout(), Modes.SESSION), extraToolsets, extraPlugins, ctx, history, control,
+                appended);
+    }
+
+    /** 开启本机原生应用操作的 Session 对话：走统一 {@link Modes#SESSION}，独占锁由 {@link AgentLauncher} 管理。 */
+    public LoopEnd desktop(String projectId, String sessionId, List<AgentRun.Turn> history, RunControl control,
+                           Consumer<AgentRun.Turn> appended) {
+        return session(projectId, sessionId, history, control, appended, true);
     }
 
     /**
@@ -161,9 +199,14 @@ public final class BaseAgent {
      * Mode 里写的插件，按顺序建；没有这个插件时抛出（Mode 写错了）。最后自动接上收尾（{@link EndingPlugin}）和用量
      * （{@link UsagePlugin}）。
      */
-    private PluginChain plugins(Mode mode, RunContext ctx) {
+    private PluginChain plugins(Mode mode, List<Plugin> extraPlugins, RunContext ctx) {
         List<Plugin> plugins = new ArrayList<>();
+        boolean insertedExtra = false;
         for (String name : mode.plugins()) {
+            if ("compaction".equals(name) && !extraPlugins.isEmpty() && !insertedExtra) {
+                addExtraPlugins(plugins, extraPlugins);
+                insertedExtra = true;
+            }
             switch (name) {
                 case "application-state" -> plugins.add(ctx.put(ApplicationStatePlugin.class,
                         new ApplicationStatePlugin(ctx.slot(Workbench.class), services.layout(), services.clock(),
@@ -173,6 +216,14 @@ public final class BaseAgent {
                 case "loop-reminder" -> plugins.add(new LoopReminderPlugin(services.limits(),
                         ctx.has(Workbench.class) ? ctx.slot(Workbench.class)::log : null));
                 case "old-results" -> plugins.add(new OldResultsPlugin(ResearchTools.OLD_PAGE));
+                case "session-attachments" -> plugins.add(new Plugin() {
+                    @Override
+                    public void context(ContextView view) {
+                        view.attachments(new AttachmentStore(services.layout().sessionAttachmentsDir(
+                                ctx.project(), ctx.session())));
+                    }
+                });
+                case "desktop" -> plugins.add(new DesktopPlugin(services.layout(), ctx.project(), ctx.session()));
                 case "research-context" -> plugins.add(new ResearchContextPlugin(services.layout(), services.clock(),
                         ctx.project(), ctx.session(), ControlTools.catalog(ctx), mode.skills()));
                 case "followup-context" -> plugins.add(new FollowupContextPlugin(services.layout(), services.clock(),
@@ -183,6 +234,9 @@ public final class BaseAgent {
                 }
                 default -> throw new IllegalArgumentException(mode.source() + " 的 plugins 里没有这个插件：" + name);
             }
+        }
+        if (!extraPlugins.isEmpty() && !insertedExtra) {
+            addExtraPlugins(plugins, extraPlugins);
         }
         // 收尾（P-003 合一）：申请 Mode 写进自己的申请状态；子运行交回父运行；其余的给用户一条回复
         EndingPlugin.Style style = mode.plugins().contains("application-state") ? EndingPlugin.Style.STATE
@@ -220,6 +274,14 @@ public final class BaseAgent {
                 model.getDefaultOptions() == null ? null : model.getDefaultOptions().getModel(), mode.name(),
                 ctx.session(), ctx.job(), listener));
         return new PluginChain(plugins);
+    }
+
+    private static void addExtraPlugins(List<Plugin> target, List<Plugin> extras) {
+        for (Plugin extra : extras) {
+            if (target.stream().noneMatch(existing -> existing.getClass().equals(extra.getClass()))) {
+                target.add(extra);
+            }
+        }
     }
 
     /**

@@ -552,6 +552,7 @@ final class Views {
             }
             case "browser_find" -> string(args.get("text"));
             case "browser_press_key" -> string(args.get("key"));
+            case "desktop", "computer_use" -> string(args.get("action"));
             default -> null;
         };
         return value == null ? "" : value;

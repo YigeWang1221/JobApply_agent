@@ -179,6 +179,15 @@ public final class ApplicationStatePlugin implements Plugin {
             FieldIntent field = call.fields().get(i);
             String value = i < values.size() ? values.get(i) : "";
             String label = label(field, index);
+            // 鼠标和焦点输入只证明事件已发出。没有从目标控件读到预期值时，保留来源，交给模型继续核对或在报告里列为未解决。
+            if (BrowserToolPolicy.VISUAL.equals(call.tool()) && !readBack) {
+                ApplicationState.Located at = bench.state().locate(field.field(), label);
+                bench.setState(at.state().update(at.id(), f -> f.filled(null,
+                        f.report() == null ? value : f.value(), f.report() == null ? field.fact() : f.source(),
+                        ApplicationState.TODO, f.report() == null ? "视觉操作后字段值待核对"
+                                : "视觉操作后字段值待核对，报告保留上次填写记录", f.report())));
+                continue;
+            }
             Language language = field.language() == null ? null : Language.of(field.language());
             FillReportWriter.Confidence confidence = confidence(field.confidence());
             String replaced = replacedValue(shown, field.ref(), value);
@@ -204,8 +213,8 @@ public final class ApplicationStatePlugin implements Plugin {
                 row = FillReportWriter.asRecorded(replaced == null ? filled : filled.replacing(replaced));
             }
             String widget = i < widgets.size() ? widgets.get(i) : null;
-            boolean verified = BrowserToolPolicy.SELECT_OPTION.equals(call.tool())
-                    || BrowserToolPolicy.SET_DATE.equals(call.tool()) ? readBack
+            boolean verified = BrowserToolPolicy.VISUAL.equals(call.tool())
+                    || BrowserToolPolicy.SELECT_OPTION.equals(call.tool()) || BrowserToolPolicy.SET_DATE.equals(call.tool()) ? readBack
                     : ("text".equals(widget) && now.find(field.ref()).filter(node -> TEXT_INPUTS.contains(node.role()))
                     .map(node -> node.text().strip().equals(value.strip())).orElse(false));
             ApplicationState.ReportRow cells = new ApplicationState.ReportRow(row.page(), row.value(), row.source(),
@@ -375,6 +384,7 @@ public final class ApplicationStatePlugin implements Plugin {
     /** 每个字段的控件（申请状态里的 widget），顺序同 {@link BrowserTools.Call#fields()}。 */
     private static List<String> widgets(BrowserTools.Call call) {
         return switch (call.tool()) {
+            case BrowserToolPolicy.VISUAL -> "type".equals(call.args().get("action")) ? List.of("text") : List.of();
             case BrowserToolPolicy.TYPE -> List.of("text");
             case BrowserToolPolicy.SET_DATE -> List.of("date");
             case BrowserToolPolicy.SELECT_OPTION -> List.of("select");

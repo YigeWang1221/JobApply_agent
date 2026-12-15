@@ -15,18 +15,9 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 交给模型的浏览器工具：定义和参数翻译（agent-runtime.md 7.2）。
- * <p>
- * 定义是 Spring AI 的 {@link ToolDefinition}，执行在 {@link BrowserFillTools}（申请）和 {@link BrowserReadTools}
- * （调研、后续段只读）。工具名和 MCP 的工具名相同，和 {@link BrowserToolPolicy}
- * 的模型白名单一一对应（不开放 {@code handle_dialog}；{@code browser_tabs} 另由 {@link #tabs()} 定义，系统代发）。
- * <p>
- * 比 MCP 多出来的参数：{@code browser_fill_form} 的每个字段、{@code browser_type}、{@code browser_select_option}、
- * {@code browser_set_date}（C016，不是 MCP 的工具，系统用固定脚本代发）可以带 {@code fact}、{@code confidence}、{@code language}（都可选，写了就进报告）
- * 和 {@code field}（申请状态里的字段 id，C019）（{@link FieldIntent}）；{@code browser_click} 可以带可选的
- * {@code purpose}、{@code evidence}（只进日志）（{@link SubmitGuard.ClickIntent}）；
- * {@code browser_file_upload} 只收文件编号（{@code files}，从 1 开始；可带上传位置的 {@code target}），系统换成 {@code storage/uploads/<job-id>/}
- * 下的路径，模型看不到路径。{@link #translate} 先取出这些参数并去掉，再交给白名单和守卫。
+ * Chrome 工具的模型定义和参数翻译。{@link BrowserFillTools} 提供 Computer Use 和结构化辅助，
+ * {@link BrowserReadTools} 只使用只读子集，标签页由 {@link BrowserSession} 管理。
+ * {@link #translate} 将字段来源、报告信息和点击意图与执行参数分开，并将允许上传的文件编号换成路径。
  */
 public final class BrowserTools {
 
@@ -34,11 +25,7 @@ public final class BrowserTools {
     private static final TypeReference<Map<String, Object>> MAP = new TypeReference<>() {
     };
 
-    /**
-     * 申请 Agent 的标签页工具（名字同 MCP 的 {@code browser_tabs}，但不在 {@link #definitions()} 里、不经 {@link #translate}）：
-     * 由 Harness 循环交给 {@link BrowserSession#tabs} / {@link BrowserSession#select}：列出 Chrome 里所有的标签页、能切到任何一页，
-     * 用哪一页由提示词约束。
-     */
+    /** 由 {@link BrowserSession#tabs} 和 {@link BrowserSession#select} 列出和选择标签页。 */
     public static final String TABS = BrowserToolPolicy.TABS;
 
     /** 文件上传的参数：文件编号。 */
@@ -47,18 +34,46 @@ public final class BrowserTools {
     /** 只读的工具。 */
     public static final Set<String> READ_ONLY = Set.of(BrowserToolPolicy.SNAPSHOT, BrowserToolPolicy.FIND);
 
-    private static final String FIELD_EXTRA = """
-            "fact":{"type":"string","description":"Optional: the profile key or answer id (ans-NNN) the value comes from; resume if taken from the resume text (read_resume); cover_letter for a cover letter you wrote; none if you inferred it"},\
+    private static final String FIELD_SCHEMA = """
+            "fact":{"type":"string","description":"%s: the profile key or answer id (ans-NNN) the value comes from; resume if taken from the resume text (read_resume); cover_letter for a cover letter you wrote; none if you inferred it"},\
             "confidence":{"type":"string","enum":["high","medium","low"],"description":"Optional"},\
             "language":{"type":"string","enum":["zh","en"],\
             "description":"Optional: use the value in this language instead of the page language"},\
             "field":{"type":"string","description":"Optional: the id of this field in the application state; the system records the result there"}""";
+    private static final String FIELD_EXTRA = FIELD_SCHEMA.formatted("Optional");
 
     private static final String TARGET = """
             "target":{"type":"string","description":"ref from the latest snapshot, e.g. e12"},\
             "element":{"type":"string","description":"Human-readable element description"}""";
 
     private static final List<ToolDefinition> DEFINITIONS = List.of(
+            definition(BrowserToolPolicy.VISUAL,
+                    "Primary way to operate this job's Chrome tab. Inspect the latest image, then send ONE action "
+                            + "using its frame. Observe again if missing or stale. Mouse coordinates (x, y, toX, toY) "
+                            + "and crop use the same image pixel coordinates from the top left. "
+                            + "Type inserts plain text (multiline supported) at the focused caret: first check focus "
+                            + "and existing content. element, fact, field, target, and value are all optional "
+                            + "(provide them only when tracking a field report or verifying readback). Key acts on focus "
+                            + "and supports navigation keys plus Cmd/Ctrl+A/C/X/V/Z and Cmd/Ctrl+Shift+Z. "
+                            + "Check the returned image and field readback before continuing. Never submit. "
+                            + "No placeholders or sensitive input here; use structured form tools for registered {KEY}.",
+                    """
+                    {"type":"object","properties":{
+                      "action":{"type":"string","enum":["observe","move","click","double_click","drag","scroll","type","key"]},
+                      "text":{"type":"string","description":"Plain text to insert for type (multiline supported)."},
+                      "key":{"type":"string","enum":["Tab","Shift+Tab","ArrowUp","ArrowDown","ArrowLeft","ArrowRight",
+                        "Escape","Backspace","Delete","Home","End","PageUp","PageDown",
+                        "Cmd+A","Cmd+C","Cmd+X","Cmd+V","Cmd+Z","Cmd+Shift+Z",
+                        "Ctrl+A","Ctrl+C","Ctrl+X","Ctrl+V","Ctrl+Z","Ctrl+Shift+Z"]},
+                      "frame":{"type":"string"},"x":{"type":"integer"},"y":{"type":"integer"},
+                      "toX":{"type":"integer"},"toY":{"type":"integer"},
+                      "deltaX":{"type":"integer"},"deltaY":{"type":"integer"},
+                      "crop":{"type":"object","description":"Region to return, in the current image's pixel coordinates (same coordinate space as x and y).",
+                        "properties":{"x":{"type":"integer"},"y":{"type":"integer"},
+                          "width":{"type":"integer"},"height":{"type":"integer"}},
+                        "required":["x","y","width","height"]},
+                      %s,"value":{"type":"string","description":"Optional: expected value for verification only."},%s
+                    },"required":["action"]}""".formatted(TARGET, FIELD_EXTRA)),
             definition(BrowserToolPolicy.SNAPSHOT,
                     "Read the current page as an accessibility snapshot. Use it when the page may have changed without a "
                             + "write (e.g. after waiting) or the last snapshot was omitted. Refs in the latest snapshot are "
@@ -157,8 +172,8 @@ public final class BrowserTools {
     /**
      * 一次模型调用翻译后的结果。
      *
-     * @param tool        MCP 工具名
-     * @param args        发给 MCP 的参数（多出来的参数已去掉，文件编号已换成路径）
+     * @param tool        模型调用的工具名
+     * @param args        发给 Chrome 执行端的参数（多出来的参数已去掉，文件编号已换成路径）
      * @param fields      写字段时每个字段的 {@link FieldIntent}，按顺序；不是写字段时为空
      * @param click       点击时的 {@link SubmitGuard.ClickIntent}；不是点击时为 null
      * @param fileNumbers 上传时模型给的文件编号；不是上传时为空
@@ -174,7 +189,8 @@ public final class BrowserTools {
 
         /** 会改变页面的调用（快照和查找以外的）。 */
         public boolean write() {
-            return !READ_ONLY.contains(tool) && !BrowserToolPolicy.WAIT_FOR.equals(tool);
+            return !READ_ONLY.contains(tool) && !BrowserToolPolicy.WAIT_FOR.equals(tool)
+                    && !(BrowserToolPolicy.VISUAL.equals(tool) && "observe".equals(args.get("action")));
         }
     }
 
@@ -191,9 +207,35 @@ public final class BrowserTools {
             "index":{"type":"integer","minimum":0,"description":"For select: an index from list"}},\
             "required":["action"]}""");
 
-    /** 填写角色的全部浏览器工具定义（执行在 {@link BrowserFillTools} / {@link BrowserReadTools}）。 */
+    /** 完整目录，供名称查询和只读工具筛选。投递运行必须按所选驱动装配。 */
     public static List<ToolDefinition> definitions() {
         return DEFINITIONS;
+    }
+
+    /** 当前投递可用的工具。开启时鼠标和普通按键只走最新画面，保留表单辅助。 */
+    public static List<ToolDefinition> definitions(boolean computerUse) {
+        if (!computerUse) {
+            return DEFINITIONS.stream().filter(d -> !BrowserToolPolicy.VISUAL.equals(d.name())).toList();
+        }
+        return DEFINITIONS.stream()
+                .filter(d -> !BrowserToolPolicy.CLICK.equals(d.name()) && !BrowserToolPolicy.PRESS_KEY.equals(d.name()))
+                .map(BrowserTools::computerUseDefinition).toList();
+    }
+
+    private static ToolDefinition computerUseDefinition(ToolDefinition tool) {
+        String description = switch (tool.name()) {
+            case BrowserToolPolicy.TYPE -> "Structured helper to replace a whole field, including multiline content "
+                    + "or a registered {KEY}. For ordinary focused typing use computer_use.";
+            case BrowserToolPolicy.FILL_FORM -> "Structured helper for several independent fields with known values "
+                    + "or registered {KEY} placeholders. Use computer_use for ordinary input.";
+            case BrowserToolPolicy.SELECT_OPTION -> "Choose by exact option label in a native HTML select. "
+                    + "For custom dropdowns and cascaders use computer_use.";
+            case BrowserToolPolicy.SET_DATE -> "Set a native HTML month, date or datetime-local input. "
+                    + "Use computer_use for custom calendars and wheels.";
+            case BrowserToolPolicy.WAIT_FOR -> "Wait up to 10 seconds for page text or loading. Check the returned image.";
+            default -> null;
+        };
+        return description == null ? tool : definition(tool.name(), description, tool.inputSchema());
     }
 
     /** 浏览器工具里名字是 {@code name} 的那个定义。 */
@@ -212,7 +254,7 @@ public final class BrowserTools {
     }
 
     /**
-     * 把模型的一次工具调用翻译成 MCP 调用。参数不是 JSON 对象、字段的 {@code language} 不对、
+     * 把模型的一次工具调用翻译成 Chrome 调用。参数不是 JSON 对象、字段的 {@code language} 不对、
      * 文件编号不存在时抛出 {@link IllegalArgumentException}（说明交给模型，调用没有发出）。
      * 白名单和守卫不在这里检查。
      *
@@ -220,6 +262,10 @@ public final class BrowserTools {
      * @param files         这次可以上传的文件（{@code storage/uploads/<job-id>/} 下的副本），编号 1 对应第一个
      */
     public static Call translate(String tool, String argumentsJson, List<Path> files) {
+        return translate(tool, argumentsJson, files, null);
+    }
+
+    static Call translate(String tool, String argumentsJson, List<Path> files, PageSnapshot latest) {
         if (!isBrowserTool(tool)) {
             throw new IllegalArgumentException("没有这个浏览器工具：" + tool);
         }
@@ -228,6 +274,22 @@ public final class BrowserTools {
             case BrowserToolPolicy.CLICK ->
                     new Call(tool, SubmitGuard.ClickIntent.strip(args), List.of(), SubmitGuard.ClickIntent.from(args),
                             List.of());
+            case BrowserToolPolicy.VISUAL -> {
+                boolean typing = "type".equals(args.get("action"));
+                // 看图输入不要求模型查找 ref。自动带上当前焦点用于执行端复核和填写后读回，不移动焦点。
+                if (typing && !args.containsKey("target")) {
+                    SnapshotIndex.of(latest).focusedRef().ifPresent(ref -> args.put("target", ref));
+                }
+                List<FieldIntent> fields = List.of();
+                boolean hasValue = args.containsKey("value");
+                boolean hasMeta = hasValue || nonBlank(args, "target") || nonBlank(args, "element")
+                        || nonBlank(args, FieldIntent.FIELD) || nonBlank(args, FieldIntent.FACT);
+                if (hasValue || (typing && hasMeta)) {
+                    FieldIntent intent = checked(tool, FieldIntent.from(args));
+                    fields = List.of(intent);
+                }
+                yield new Call(tool, FieldIntent.strip(args), fields, null, List.of());
+            }
             case BrowserToolPolicy.TYPE, BrowserToolPolicy.SELECT_OPTION, BrowserToolPolicy.SET_DATE -> {
                 FieldIntent intent = checked(tool, FieldIntent.from(args));
                 yield new Call(tool, FieldIntent.strip(args), List.of(intent), null, List.of());
@@ -306,5 +368,34 @@ public final class BrowserTools {
 
     private static ToolDefinition definition(String name, String description, String schema) {
         return ToolDefinition.builder().name(name).description(description).inputSchema(schema).build();
+    }
+
+    private static boolean nonBlank(Map<String, Object> args, String key) {
+        return args.get(key) instanceof String text && !text.isBlank();
+    }
+
+    /** 两种驱动共用的填写前控件判断。 */
+    static String cannotFill(Map<String, Object> info, String type) {
+        if (info == null || !("textbox".equals(type) || "combobox".equals(type))) {
+            return null;
+        }
+        if (Boolean.TRUE.equals(info.get("disabled"))) {
+            return "是禁用的（disabled），现在不能填";
+        }
+        boolean nativeSelect = Boolean.TRUE.equals(info.get("nativeSelect"));
+        if ("combobox".equals(type)) {
+            return nativeSelect ? null : "不是原生下拉框（select），fill_form 选不了：请用 computer_use 看图操作，或使用 browser_select_option";
+        }
+        if (nativeSelect) {
+            return "是原生下拉框（select）：用 browser_select_option，或用 computer_use 看图操作";
+        }
+        if (!Boolean.TRUE.equals(info.get("fillable"))) {
+            String role = info.get("role") instanceof String r && !r.isEmpty() ? " role=" + r : "";
+            return "不是输入框（<" + info.get("tag") + role + ">），键入不会生效：请用 computer_use 看图操作，或使用 browser_select_option / browser_set_date";
+        }
+        if (Boolean.TRUE.equals(info.get("readonly"))) {
+            return "是只读的显示框（readonly，日期和下拉控件常这样），键入不会生效：请用 computer_use 看图操作，或使用 browser_select_option / browser_set_date";
+        }
+        return null;
     }
 }

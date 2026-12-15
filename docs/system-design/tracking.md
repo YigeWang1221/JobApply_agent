@@ -196,7 +196,7 @@ closed      已结束
 
 ## 投递之后：在工作台同一 Job Thread 的 `followup` Mode 更新
 
-> **修订（C022 / C030）**：投递之后的更新统一在**该岗位的工作台**内进行，不再分散在 Session 里。确认已投递后，同一 Job Thread 插入 `SegmentBoundary` 并切换为 `followup` Mode（通过 `SegmentBoundaryPlugin` 隔离旧投递段填表快照，开场上下文带用的简历、JD 快照、`lead_note`、阶段与轮次、公司复盘）。`record_status` / `record_round` / `save_review` 都在工作台 `followup` Mode；官网查状态由只读 **`portal-check` 子 Agent** 执行；Session 只做找岗位和调研。跨工作台的经验通过 `search_experience` 检索（见 [memory.md](memory.md)「经验检索」）。
+> **修订（C022 / C030）**：投递之后的更新统一在**该岗位的工作台**内进行，不再分散在 Session 里。确认已投递后，同一 Job Thread 插入 `SegmentBoundary` 并切换为 `followup` Mode（通过 `SegmentBoundaryPlugin` 隔离旧投递段填表快照，开场上下文带用的简历、JD 快照、`lead_note`、阶段与轮次、公司复盘）。`record_status` / `record_round` / `save_review` 都在工作台 `followup` Mode；官网查状态由只读 **`portal-check` 子 Agent** 执行；Session 的调研和本机操作模式均不更新投递后记录。跨工作台的经验通过 `search_experience` 检索（见 [memory.md](memory.md)「经验检索」）。
 
 例如用户在工作台对话里反馈：
 

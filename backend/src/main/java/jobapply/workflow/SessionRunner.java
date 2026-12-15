@@ -4,8 +4,10 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -14,10 +16,12 @@ import java.util.function.Supplier;
 import jobapply.domain.AgentRun;
 import jobapply.domain.SessionRecord;
 import jobapply.agents.AgentLauncher;
-import jobapply.agents.BaseAgent;
+import jobapply.agents.Modes;
+import jobapply.harness.runtime.LoopEnd;
 import jobapply.harness.runtime.LoopObserver;
 import jobapply.harness.runtime.RunControl;
 import jobapply.tools.AgentServices;
+import jobapply.tools.Ending;
 import jobapply.tools.ResearchTools;
 import jobapply.persistence.AttachmentStore;
 import jobapply.persistence.ProjectRepository;
@@ -33,7 +37,7 @@ import org.springframework.ai.chat.model.ChatModel;
 
 /**
  * Session 对话的入口（C005）：新建 Session（空白对话，C005-fix 开场）、发消息、重新生成、停止、查状态。每条消息在后台跑一次
- * Base Agent 的 Session Mode（{@link BaseAgent#session}），对话一条一条写进 {@code transcript.jsonl}。在跑的 Session 在内存里；上一次运行的状态和错误
+ * 统一 Session Mode（用户开启本机操作时按插件挂载桌面工具与指引），对话一条一条写进 {@code transcript.jsonl}。在跑的 Session 在内存里；上一次运行的状态和错误
  * 记在 {@code session.md}（C006-agent），应用重启时还在跑的那次显示为「中断」。现在在做什么在 {@link #events()} 里。
  * 同一个 Session 同一时间只跑一次；不同 Session 可以同时跑（浏览器按使用者切换标签页）。
  * <p>
@@ -79,6 +83,8 @@ public final class SessionRunner implements AutoCloseable {
      * 跑的时候到的申请线程回报（{@code notes}：跑完再写进对话，不插进正在进行的工具调用中间）。只在本对象的锁里增删查。
      */
     private final RunTable<Void> runs = new RunTable<>("session-agent");
+    /** 交给用户后保留待发消息，空列表也代表已暂停。只保存已经结束的桌面运行，继续时交还给新运行。 */
+    private final Map<String, List<AgentRun.Turn>> pausedQueues = new HashMap<>();
     private final Trash trash;
     private final RuntimeEvents events;
 
@@ -130,8 +136,14 @@ public final class SessionRunner implements AutoCloseable {
      * 后续段（{@link JobThreadService} 的后续段）也用。
      */
     static void noteCrash(String error, Consumer<AgentRun.Turn> append) {
+        noteCrash(error, append, false);
+    }
+
+    private static void noteCrash(String error, Consumer<AgentRun.Turn> append, boolean desktop) {
         try {
-            append.accept(AgentRun.Turn.status("出错停下了：" + error + " 可以点「重试」，或者再说一遍要做什么。"));
+            String next = desktop ? " 可补充要求或点「继续操作」，我会先重新查看当前窗口。"
+                    : " 可以点「重试」，或者再说一遍要做什么。";
+            append.accept(AgentRun.Turn.status("出错停下了：" + error + next));
         } catch (RuntimeException e) {
             log.warn("出错说明没有写进对话：{}", rootMessage(e));
         }
@@ -167,8 +179,21 @@ public final class SessionRunner implements AutoCloseable {
      * 模型看不到，运行结束后作为新消息接着跑。没在跑时两者一样，直接开始一次运行。
      */
     public synchronized void send(String sessionId, String text, List<String> attachmentIds, boolean queue) {
+        send(sessionId, text, attachmentIds, queue, false);
+    }
+
+    /** 只有用户在 Session 显式选择桌面时才启用原生工具。插话与排队只发给当前模式。 */
+    public synchronized void send(String sessionId, String text, List<String> attachmentIds, boolean queue,
+                                  boolean desktop) {
         String projectId = project(sessionId);
         requireNotDeleting(sessionId);
+        RunTable.Run<Void> live = runs.get(sessionId);
+        if (live != null && desktop != Modes.DESKTOP.equals(live.lane)) {
+            throw new ApplicationException.Conflict("运行中不能切换调研和本机操作，请先停止。");
+        }
+        if (!desktop && !pausedQueues.getOrDefault(sessionId, List.of()).isEmpty()) {
+            throw new ApplicationException.Conflict("还有本机操作在排队，请先继续或取消排队。");
+        }
         String message = text == null ? "" : text.strip();
         AttachmentStore store = attachments(sessionId);
         List<AgentRun.Attachment> attached = (attachmentIds == null ? List.<String>of() : attachmentIds).stream()
@@ -185,8 +210,9 @@ public final class SessionRunner implements AutoCloseable {
             sessions.rename(projectId, sessionId, title(message.isEmpty() ? attached.getFirst().name() : message));
             events.changed(sessionId, null);
         }
-        AgentRun.Turn turn = AgentRun.Turn.user(message, attached);
-        RunTable.Run<Void> live = runs.get(sessionId);
+        AgentRun.Turn turn = desktop
+                ? new AgentRun.Turn(AgentRun.Turn.USER, message, null, null, null, attached, Modes.DESKTOP)
+                : AgentRun.Turn.user(message, attached);
         if (live != null) {
             // 运行中插话（C010）：不拒绝、不打断正在执行的工具；循环下一次调模型之前取走。
             // 排队（P-004）：循环不取，这次运行结束后接着跑
@@ -198,8 +224,29 @@ public final class SessionRunner implements AutoCloseable {
             events.changed(sessionId, null);
             return;
         }
+        if (desktop && queue && pausedQueues.containsKey(sessionId)) {
+            pausedQueues.get(sessionId).add(turn);
+            events.changed(sessionId, null);
+            return;
+        }
         sessions.appendTurn(projectId, sessionId, turn);
-        submit(projectId, sessionId);
+        submit(projectId, sessionId, desktop ? Modes.DESKTOP : Modes.SESSION);
+    }
+
+    /** 用最后一条用户消息上的模式标记，重启后也不会把桌面输入当成可重放的调研工具。 */
+    public static boolean desktop(List<SessionRepository.TimedTurn> turns) {
+        for (SessionRepository.TimedTurn timed : turns.reversed()) {
+            if (AgentRun.Turn.USER.equals(timed.turn().role())) {
+                return Modes.DESKTOP.equals(timed.turn().kind());
+            }
+        }
+        return false;
+    }
+
+    public synchronized boolean desktopPaused(String sessionId) {
+        RunTable.Run<Void> live = runs.get(sessionId);
+        return pausedQueues.containsKey(sessionId)
+                || live != null && Modes.DESKTOP.equals(live.lane) && live.stopRequested();
     }
 
     /** 运行中插了、Agent 还没看到的消息（C010）。 */
@@ -211,7 +258,7 @@ public final class SessionRunner implements AutoCloseable {
     /** 运行中排队、等这次运行结束后发出的消息（P-004）。 */
     public synchronized List<AgentRun.Turn> queued(String sessionId) {
         RunTable.Run<Void> live = runs.get(sessionId);
-        return live == null ? List.of() : live.queued();
+        return live == null ? List.copyOf(pausedQueues.getOrDefault(sessionId, List.of())) : live.queued();
     }
 
     /** 取消第 {@code index} 条排队的消息（P-004）；已经发出了（这次运行已经结束）时什么都不做。 */
@@ -220,6 +267,12 @@ public final class SessionRunner implements AutoCloseable {
         RunTable.Run<Void> live = runs.get(sessionId);
         if (live != null && live.unqueue(index)) {
             events.changed(sessionId, null);
+        } else if (live == null) {
+            List<AgentRun.Turn> held = pausedQueues.get(sessionId);
+            if (held != null && index >= 0 && index < held.size()) {
+                held.remove(index);
+                events.changed(sessionId, null);
+            }
         }
     }
 
@@ -242,6 +295,9 @@ public final class SessionRunner implements AutoCloseable {
             throw new ApplicationException.Conflict("Agent 还在回复，等它说完（或者先停止）再重新生成");
         }
         List<SessionRepository.TimedTurn> turns = sessions.readTurns(projectId, sessionId);
+        if (desktop(turns)) {
+            throw new ApplicationException.Conflict("桌面操作不能直接重放。请发送新消息，先重新观察当前窗口再继续。");
+        }
         int start = 0;
         for (int i = 0; i < turns.size(); i++) {
             if (AgentRun.Turn.USER.equals(turns.get(i).turn().role())) {
@@ -283,15 +339,20 @@ public final class SessionRunner implements AutoCloseable {
         }
         sessions.rewriteTurns(projectId, sessionId, kept);
         sessions.appendTurn(projectId, sessionId, AgentRun.Turn.note(REGENERATE));
-        submit(projectId, sessionId);
+        submit(projectId, sessionId, Modes.SESSION);
     }
 
-    /** 请正在跑的 Session 停下（在当前这一次工具调用之后）。没在跑时什么都不做。 */
+    /** 调研在本次工具调用之后停下。桌面输入也在动作中检查停止，交还控制后等用户明确继续。 */
     public synchronized void stop(String sessionId) {
         project(sessionId);
         RunTable.Run<Void> live = runs.get(sessionId);
         if (live != null) {
             live.requestStop();
+            if (Modes.DESKTOP.equals(live.lane)) {
+                // 停止前的插话留在对话里，只有停止后明确发送的新指示才可以恢复输入。
+                live.notes.addAll(live.take());
+                events.changed(sessionId, null);
+            }
         }
     }
 
@@ -349,6 +410,7 @@ public final class SessionRunner implements AutoCloseable {
 
     /** 删掉的 Session 在浏览器里剩下的东西（运行态跟着运行记录走，收尾时已经移出）。 */
     private void forget(String sessionId) {
+        pausedQueues.remove(sessionId);
         browser.release(sessionId);
     }
 
@@ -413,9 +475,13 @@ public final class SessionRunner implements AutoCloseable {
     }
 
     /** 开始一次运行（调用方持有锁，这个 Session 不在跑）。 */
-    private void submit(String projectId, String sessionId) {
+    private void submit(String projectId, String sessionId, String lane) {
         sessions.writeStatus(projectId, sessionId, Status.RUNNING, null);
-        RunTable.Run<Void> live = runs.add(sessionId, "session", null, RunTable.State.RUNNING, null);
+        RunTable.Run<Void> live = runs.add(sessionId, lane, null, RunTable.State.RUNNING, null);
+        List<AgentRun.Turn> held = pausedQueues.remove(sessionId);
+        if (held != null) {
+            held.forEach(live::enqueue);
+        }
         events.started(sessionId, null, Status.RUNNING);
         runs.start(() -> work(projectId, live));
     }
@@ -424,6 +490,8 @@ public final class SessionRunner implements AutoCloseable {
     private void work(String projectId, RunTable.Run<Void> live) {
         String sessionId = live.id;
         String error = null;
+        boolean desktop = Modes.DESKTOP.equals(live.lane);
+        boolean pause = false;
         try {
             List<AgentRun.Turn> history = sessions.readTurns(projectId, sessionId).stream()
                     .map(SessionRepository.TimedTurn::turn).toList();
@@ -437,18 +505,29 @@ public final class SessionRunner implements AutoCloseable {
                     log.warn("Session {} 的上下文占用没有记下：{}", sessionId, rootMessage(e));
                 }
             });
-            launcher.session(projectId, sessionId, history, new RunControl(live::stopRequested, live::take,
-                    observer, applications.toolCallLimits()::perMessage),
-                    turn -> sessions.appendTurn(projectId, sessionId, turn));
+            RunControl control = new RunControl(live::stopRequested, desktop ? live::takeWhileRunning : live::take,
+                    observer, applications.toolCallLimits()::perMessage);
+            Consumer<AgentRun.Turn> append = turn -> sessions.appendTurn(projectId, sessionId, turn);
+            if (desktop) {
+                LoopEnd end = launcher.desktop(projectId, sessionId, history, control, append);
+                pause = !(end instanceof LoopEnd.Answered);
+                if (end instanceof LoopEnd.Ended(Ending.Waiting waiting)) {
+                    append.accept(AgentRun.Turn.status(waiting.message()));
+                }
+            } else {
+                launcher.session(projectId, sessionId, history, control, append);
+            }
         } catch (RuntimeException e) {
             error = rootMessage(e);
             log.warn("Session {} 的运行出错：{}", sessionId, error);
-            noteCrash(error, turn -> sessions.appendTurn(projectId, sessionId, turn));
+            noteCrash(error, turn -> sessions.appendTurn(projectId, sessionId, turn), desktop);
         }
-        // 这次做完：关掉调研开的页和 MCP 会话，下一次要用时再开（C011-fix 2026-10-24）
-        browser.leave(sessionId, BrowserSession.Leave.CLOSE_ALL);
-        boolean again = false;
+        // 这次做完：关掉本次对话开的页和 MCP 会话，下一次要用时再开（C011-fix 2026-10-24）
+        if (browser != null) {
+            browser.leave(sessionId, BrowserSession.Leave.CLOSE_ALL);
+        }
         synchronized (this) {
+            boolean again = false;
             try {
                 sessions.writeStatus(projectId, sessionId, Status.IDLE, error);
             } catch (RuntimeException e) {
@@ -464,20 +543,28 @@ public final class SessionRunner implements AutoCloseable {
                 }
                 forget(sessionId);
             } else {
-                // 跑的时候到的申请线程回报，现在接在对话后面
+                // 用户接管、工具请求人工处理、出错或停止时，不让排队消息自动抢回桌面。
+                if (desktop && (pause || error != null || live.stopRequested())) {
+                    if (!live.stopRequested()) {
+                        live.notes.addAll(live.take());
+                    }
+                    pausedQueues.put(sessionId, new ArrayList<>(live.queued()));
+                }
+                // 跑的时候到的申请线程回报、桌面交接前未读的插话，现在接在对话后面
                 for (AgentRun.Turn note : live.notes) {
                     try {
                         sessions.appendTurn(projectId, sessionId, note);
                     } catch (RuntimeException e) {
-                        log.warn("Session {} 没有记下申请线程的回报：{}", sessionId, rootMessage(e));
+                        log.warn("Session {} 没有记下收尾消息：{}", sessionId, rootMessage(e));
                     }
                 }
                 // 跑完时还没被看到的插话（最后一步正好到的、或者「打断并发送」）：写进对话，接着跑一次，不丢（C010）
                 again = resumeWithInserted(projectId, live);
             }
-        }
-        if (!again) {
-            events.finished(sessionId, null, Status.IDLE);
+            // 「停止并接管」后可能马上继续，旧运行必须在新运行开始前清掉自己的活动。
+            if (!again) {
+                events.finished(sessionId, null, Status.IDLE);
+            }
         }
         events.changed(sessionId, null);
     }
@@ -485,14 +572,14 @@ public final class SessionRunner implements AutoCloseable {
     /** 有没被看到的插话时写进对话、再开始一次运行。调用方持有锁。写不进去时记日志，不再跑。 */
     private boolean resumeWithInserted(String projectId, RunTable.Run<Void> ended) {
         String sessionId = ended.id;
-        // 没被看到的插话和排队的消息（P-004）一起接上
-        List<AgentRun.Turn> said = ended.drain();
+        // 桌面暂停时只处理用户停止后新发的指示，排队消息留到恢复运行结束后。
+        List<AgentRun.Turn> said = pausedQueues.containsKey(sessionId) ? ended.take() : ended.drain();
         if (said.isEmpty()) {
             return false;
         }
         try {
             said.forEach(turn -> sessions.appendTurn(projectId, sessionId, turn));
-            submit(projectId, sessionId);
+            submit(projectId, sessionId, ended.lane);
             return true;
         } catch (RuntimeException e) {
             log.warn("Session {} 没有接着处理运行中插的话：{}", sessionId, rootMessage(e));

@@ -12,7 +12,7 @@
 | `ApiErrors.java` | `@RestControllerAdvice` 全局异常处理，统一映射为 `{"error": "<原因>"}` 与对应 HTTP 状态码 |
 | `Views.java` | 只读视图组装器，构建 `JobView`（核心键经 `Job` 的强类型访问读取，查官网直接出 `PortalState.Check` / `PortalState.Proposal`）、`RoundView` 及折叠对话消息流：Agent 消息只出 `steps`（P-003 D 删了旧 `tools` 双轨），回报 / 结束说明按 `AgentRun.Turn.kind` 显示（不解码中文前缀）；P-002：Session 消息在压缩断点处插一条 `kind: "compaction"`，`text` 为摘要 |
 | `ProjectController.java` | `/api/projects`、`/api/jobs`：Project 列表/创建/更新/软删除、全局 Job 列表、新建 Session（201） |
-| `SessionController.java` | `/api/sessions/{id}`：读写对话、发消息（202 后台跑；`queue: true` 运行中排队，P-004）、`DELETE /queued/{index}` 取消排队、视图带 `queued` 与上下文占用 `context`（`{tokens, window, parts}`，T04 起带按类别明细）、附件上传/读取、重生成与停止 |
+| `SessionController.java` | `/api/sessions/{id}`：读写对话、发消息（202 后台跑；`queue: true` 运行中排队，`desktop: true` 选择本机操作）、`DELETE /queued/{index}` 取消排队、视图带 `queued` 与上下文占用 `context`（`{tokens, window, parts}`）、附件上传/读取、调研重生成与停止 |
 | `ApplicationController.java` | `/api/jobs/{jobId}`：投递段启动/状态/回复（202；`queue: true` 排队，`DELETE /application/queued/{index}` 取消，状态带 `queued`、`usage.context/window/parts`，P-004）、附件、停止、填写报告与工作区清理 |
 | `FollowupController.java` | `/api/jobs/{id}/followup`：投递后「后续」段对话、发消息（202；`queue` 排队、`DELETE /queued/{index}` 取消、视图带 `queued`，P-004）、附件、单岗查状态与停止 |
 | `JobController.java` | `/api/jobs/{id}`：Job 详情、候选池 `PATCH /lead`、手动标记已投/未投、结果记录、重开与轮次复盘读取 |
@@ -21,6 +21,7 @@
 | `StatusCheckController.java` | `/api/status-checks`（读进度 / 开始 / `stop`）、`POST /api/status-checks/{jobId}/show`（把用户的 Chrome 切到要处理的门户页，浏览器出错 503）、`/api/status-proposals/{approve,reject}` 官网状态建议核准/驳回；进度变化经 `/api/events` 的 `statusChecks` 事件推送（P-003 C） |
 | `LeadGroupController.java` | `POST /api/lead-groups` 候选池公司名与地点归并（失败仍返回 200 并附 `error`） |
 | `BrowserController.java`、`BrowserTabsController.java` | `/api/browser` 连接状态与重连、`/api/browser/tabs` 标签页列表及工作台转交标签页 |
+| `ComputerUseSettingsController.java` | `GET/PUT /api/settings/computer-use`（`{enabled: boolean}`），关闭时使用 Playwright MCP，开启后投递直连 Chrome。投递或浏览器操作进行中切换返回 409，保留原设置 |
 | `AssetController.java`、`SourceController.java`、`ImportRunController.java` | `/api/assets` 原件上传/备注/删除、`/api/sources` 来源登记与目录浏览、`/api/import-runs` 估算/整理/决策 |
 | `ProfileController.java` | `/api/profile` 事实分组浏览、项目卡中英修改与画像生成/确认 |
 | `ModelSettingsController.java`、`PersonalSettingsController.java` | `/api/settings/models`（提供方/Key/测试/用途/ChatGPT SIWC 登录）、`/api/settings/personal`（C 级敏感信息） |
@@ -34,6 +35,7 @@
 
 - 实时事件流：`EventController.events`（`GET /api/events`）消费 `RuntimeEvents`，支持 `reset`/`caught_up` 对齐与断线重连；`delta` 事件（`{session, job, kind, text}`，P002-T03）不带 SSE id，浏览器的 `Last-Event-ID` 停在上一条真事件上。
 - 长任务异步入口：`SessionController`、`ApplicationController`、`FollowupController`、`ImportRunController` 的触发写接口立即返回 `202 Accepted`，前端通过 `GET /api/events` 或轮询 `GET` 获取进度。
+- 本机操作（P-005）：Session 视图 `desktopAvailable` 标识 macOS 外壳可用，`desktop` 反映最近一次选择，`desktopPaused` 标识正在交回控制或等待用户继续。沿用 `POST /stop` 接管，以 `desktop: true` 发非排队消息继续。运行中切换模式、暂停队列未清时切到调研、对桌面执行 `regenerate` 均返回 409。桌面和 Chrome 视觉工具的过程摘要只取动作名。
 - 系统配置与状态：`ModelSettingsController`、`PersonalSettingsController`、`AppStorageController`、`BrowserController`、`ProjectController`。
 
 ## 关键不变量与注意事项

@@ -8,6 +8,7 @@ import java.util.function.Function;
 import jobapply.tools.BrowserFillTools;
 import jobapply.tools.ControlTools;
 import jobapply.tools.DelegateTools;
+import jobapply.tools.DesktopTools;
 import jobapply.tools.ExperienceTools;
 import jobapply.tools.FollowupTools;
 import jobapply.tools.ReflectTools;
@@ -33,6 +34,7 @@ public final class ToolRegistry {
         TOOLSETS.put("workbench-fill", WorkbenchTools::fill);
         // Session：调研、候选池、开始申请 + 只读浏览器
         TOOLSETS.put("research", ResearchTools::create);
+        TOOLSETS.put("desktop", DesktopTools::create);
         // 后续段：记状态、轮次、复盘、查状态 + 只读浏览器；工作台两段共用的
         TOOLSETS.put("followup", FollowupTools::create);
         // 查状态（portal-check Subagent）记官网结果

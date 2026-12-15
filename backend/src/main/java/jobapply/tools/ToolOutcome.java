@@ -1,5 +1,6 @@
 package jobapply.tools;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.util.ArrayList;
 import java.util.List;
 import jobapply.domain.AgentRun;
@@ -14,9 +15,15 @@ import jobapply.persistence.RunLog;
  * @param pageGone 浏览器断开了，不再有最新的页面
  * @param action   一次浏览器操作，给打转提醒比较用（{@code LoopReminderPlugin}）；不是时为 null
  * @param fills    填写的结果，由申请状态插件自动记进申请状态和报告（{@code ApplicationStatePlugin}）
+ * @param image    工具已遮蔽的 JPEG，仅供下一次模型请求，绝不放进 {@code result} 或序列化
  */
 public record ToolOutcome(AgentRun.ToolResult result, PageSnapshot page, Ending ending, boolean pageGone,
-                          BrowserAction action, List<FillEvent> fills) {
+                          BrowserAction action, List<FillEvent> fills, @JsonIgnore byte[] image) {
+
+    public ToolOutcome(AgentRun.ToolResult result, PageSnapshot page, Ending ending, boolean pageGone,
+                       BrowserAction action, List<FillEvent> fills) {
+        this(result, page, ending, pageGone, action, fills, null);
+    }
 
     public ToolOutcome {
         fills = fills == null ? List.of() : List.copyOf(fills);
@@ -27,7 +34,7 @@ public record ToolOutcome(AgentRun.ToolResult result, PageSnapshot page, Ending 
      *
      * @param tool     工具名；为 null 时这不是一次操作，只带来比较的起点 {@code baseline}
      * @param target   操作的元素（ref）；没有时为 null
-     * @param action   操作的参数（发给 MCP 的那一份）
+     * @param action   操作的参数（交给当前浏览器驱动的参数）
      * @param write    是否是写操作
      * @param failed   是否失败（工具报错、参数不对、被拒绝）
      * @param observed 成功时是遮掉 C 级值以后的页面，失败时是错误说明
@@ -56,31 +63,35 @@ public record ToolOutcome(AgentRun.ToolResult result, PageSnapshot page, Ending 
     }
 
     public ToolOutcome withPage(PageSnapshot after) {
-        return new ToolOutcome(result, after, ending, pageGone, action, fills);
+        return new ToolOutcome(result, after, ending, pageGone, action, fills, image);
+    }
+
+    public ToolOutcome withImage(byte[] jpeg) {
+        return new ToolOutcome(result, page, ending, pageGone, action, fills, jpeg);
     }
 
     public ToolOutcome ending(Ending end) {
-        return new ToolOutcome(result, page, end, pageGone, action, fills);
+        return new ToolOutcome(result, page, end, pageGone, action, fills, image);
     }
 
     public ToolOutcome withoutPage() {
-        return new ToolOutcome(result, null, ending, true, action, fills);
+        return new ToolOutcome(result, null, ending, true, action, fills, image);
     }
 
     public ToolOutcome observed(BrowserAction browserAction) {
-        return new ToolOutcome(result, page, ending, pageGone, browserAction, fills);
+        return new ToolOutcome(result, page, ending, pageGone, browserAction, fills, image);
     }
 
     public ToolOutcome filled(List<FillEvent> events) {
         List<FillEvent> all = new ArrayList<>(fills);
         all.addAll(events);
-        return new ToolOutcome(result, page, ending, pageGone, action, all);
+        return new ToolOutcome(result, page, ending, pageGone, action, all, image);
     }
 
     /** 同一个结果，文字换成 {@code text}（插件在后面追加提醒时用）。 */
     public ToolOutcome withText(String text) {
         AgentRun.ToolResult r = new AgentRun.ToolResult(result.id(), result.name(), text, result.status(),
                 result.startedAt(), result.ms());
-        return new ToolOutcome(r, page, ending, pageGone, action, fills);
+        return new ToolOutcome(r, page, ending, pageGone, action, fills, image);
     }
 }

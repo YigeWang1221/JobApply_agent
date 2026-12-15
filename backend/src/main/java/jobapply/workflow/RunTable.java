@@ -43,7 +43,7 @@ final class RunTable<P> implements AutoCloseable {
         /** 停下时关掉它在浏览器里开的页（{@link JobThreadService#closeTabs}）；停下时挪进回收站（Session 删除）。 */
         boolean releaseWhenDone;
         boolean deleteWhenDone;
-        /** 跑的时候到的通知（申请线程回报 Session）：收尾时补进对话，不插进正在进行的工具调用中间。 */
+        /** 申请线程回报、桌面交接前未读的插话：收尾时补进对话，不插进正在进行的工具调用中间。 */
         final List<AgentRun.Turn> notes = new ArrayList<>();
         private volatile boolean stop;
         private volatile boolean discarded;
@@ -92,6 +92,11 @@ final class RunTable<P> implements AutoCloseable {
             List<AgentRun.Turn> taken = List.copyOf(inbox);
             inbox.clear();
             return taken;
+        }
+
+        /** 桌面停止后新发的指示交给下一次运行，避免旧循环在检查停止与取消息之间把它拿走。 */
+        synchronized List<AgentRun.Turn> takeWhileRunning() {
+            return stop ? List.of() : take();
         }
 
         /** 还没被取走的插话（界面上显示「已插入」）。 */

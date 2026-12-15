@@ -3,6 +3,7 @@ package jobapply.harness.runtime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import jobapply.domain.AgentRun;
 import jobapply.domain.IllegalTransitionException;
 import jobapply.harness.policies.ToolNotAllowedException;
 import jobapply.tools.Tool;
@@ -33,6 +34,11 @@ public final class ToolBox {
 
     public boolean has(String name) {
         return tools.containsKey(name);
+    }
+
+    AgentRun.ToolCall forHistory(AgentRun.ToolCall call) {
+        Tool tool = tools.get(call.name());
+        return tool == null ? call : tool.forHistory(call);
     }
 
     /**

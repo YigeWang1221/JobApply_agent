@@ -1,5 +1,6 @@
 package jobapply.tools;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -7,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import jobapply.domain.AgentRun;
@@ -18,33 +20,36 @@ import jobapply.harness.policies.GuardDecision;
 import jobapply.harness.policies.SnapshotRedactor;
 import jobapply.harness.policies.SubmitGuard;
 import jobapply.harness.policies.ToolNotAllowedException;
+import jobapply.harness.runtime.RunControl;
 import jobapply.persistence.PersonalEnv;
 import jobapply.persistence.RunLog;
+import org.springframework.ai.tool.definition.ToolDefinition;
 
 /**
- * 申请 Mode 的浏览器工具（BrowserFill，原来在 {@code HarnessLoop} 里）：快照、查找、导航、点击、键入、填表、选下拉、
- * 设日期、上传、按键、等待，和 {@code browser_tabs}。浏览器的底线都在这里面，插件和上层碰不到 C 级原值：
+ * 申请 Mode 的 Computer Use 工具和结构化辅助。模型依据当前画面发出动作，操作后返回新画面与快照。
  * <ul>
  *   <li>硬提交守卫：提交类按钮（含确认提交对话框里的确认按钮）由 {@link SubmitGuard} 拒绝；选下拉、设日期的 target
  *       是按钮时同样判断；文本框回车 / {@code submit: true} / 空格提交由 {@link BrowserToolPolicy} 拒绝；</li>
- *   <li>C 级字段：没登记占位符的明文由 {@link FieldClassGuard} 拒绝、交给用户；登记了的 {@code {KEY}} 只在发给浏览器
- *       MCP 的这一刻换成 personal.env 的真实值（{@link #withRealValues}），结果、日志、报告、对话里都是占位符；</li>
+ *   <li>C 级字段：没登记占位符的明文由 {@link FieldClassGuard} 拒绝、交给用户；登记了的 {@code {KEY}} 只在发给结构化
+ *       填写工具的这一刻换成 personal.env 的真实值（{@link #withRealValues}），结果、日志、报告、对话里都是占位符；</li>
  *   <li>页面和出错说明交出去之前过 {@link SnapshotRedactor}；白名单以外的操作由 {@link BrowserToolPolicy} 拒绝。</li>
  * </ul>
  * 填写的结果作为 {@link FillEvent} 交给申请状态插件去记，打转比较用的 {@link ToolOutcome.BrowserAction} 交给打转提醒插件。
  * 开始时打开岗位页（{@link #start}）也在这里，由 {@code JobPagePlugin} 在循环开始时调用。
  */
-public final class BrowserFillTools {
+public final class BrowserFillTools implements Tool {
 
     private final RunContext ctx;
     private final Workbench bench;
     private final BrowserSession browser;
+    private final boolean computerUse;
     private final PersonalEnv personal;
 
     private BrowserFillTools(RunContext ctx) {
         this.ctx = ctx;
         this.bench = ctx.slot(Workbench.class);
         this.browser = ctx.services().browser();
+        this.computerUse = browser != null && browser.computerUseEnabled();
         this.personal = bench.personal();
     }
 
@@ -53,13 +58,36 @@ public final class BrowserFillTools {
         return ctx.slot(BrowserFillTools.class, () -> new BrowserFillTools(ctx));
     }
 
+    /** 这次运行是否使用 Computer Use 驱动。 */
+    public boolean computerUse() {
+        return computerUse;
+    }
+
     /** 全部浏览器工具 + 标签页。 */
     public static List<Tool> create(RunContext ctx) {
         BrowserFillTools tools = of(ctx);
         List<Tool> out = new ArrayList<>();
-        BrowserTools.definitions().forEach(definition -> out.add(Tool.of(definition, tools::browser)));
+        for (ToolDefinition definition : BrowserTools.definitions(tools.computerUse)) {
+            out.add(BrowserToolPolicy.VISUAL.equals(definition.name()) ? tools : Tool.of(definition, tools::run));
+        }
         out.add(Tool.of(BrowserTools.tabsDefinition(), tools::tabs));
         return out;
+    }
+
+    @Override
+    public ToolDefinition definition() {
+        return BrowserTools.definition(BrowserToolPolicy.VISUAL);
+    }
+
+    /** 保留模型输入的普通 text 和 value，只用 personal.env 值兜底脱敏，让模型在历史里清楚看到刚输过什么。 */
+    @Override
+    public AgentRun.ToolCall forHistory(AgentRun.ToolCall call) {
+        String redacted = SnapshotRedactor.withoutValues(call.arguments(), personal == null ? Map.of() : personal.values());
+        return new AgentRun.ToolCall(call.id(), call.name(), redacted == null ? "{}" : redacted);
+    }
+
+    private BooleanSupplier stopped() {
+        return ctx.has(RunControl.class) ? ctx.slot(RunControl.class).stop() : () -> false;
     }
 
     private String job() {
@@ -85,11 +113,47 @@ public final class BrowserFillTools {
                 && bench.resumes().current(bench.jobs().load(run.project(), run.job())));
     }
 
+    /** 仅供当前模型请求和重试使用，字节不跟随记录序列化。 */
+    public record ObservedPage(PageSnapshot page, String description, @JsonIgnore byte[] image) {
+    }
+
+    public ObservedPage start() {
+        return observe(openPage());
+    }
+
+    private BrowserToolPolicy.Context policy(PageSnapshot page) {
+        return BrowserToolPolicy.Context.model(SnapshotIndex.of(page), bench.siteUrls(),
+                ctx.services().layout().uploadsDir(job()));
+    }
+
+    /** 打开、切页或使用结构化辅助后，补取同一目标的当前画面。观察失败不能把已完成的写操作变成待重试。 */
+    private ObservedPage observe(PageSnapshot fallback) {
+        if (!computerUse) {
+            return new ObservedPage(fallback, "", null);
+        }
+        try {
+            return observed(browser.visual(job(), Map.of("action", "observe"), policy(fallback), stopped()));
+        } catch (BrowserException.ToolFailed | BrowserException.Stalled | BrowserSession.TabLost
+                 | ToolNotAllowedException e) {
+            return new ObservedPage(fallback, "未取得画面（" + SnapshotRedactor.redact(e.getMessage())
+                    + "）。操作前先用 computer_use observe 重新观察。", null);
+        }
+    }
+
+    private static ObservedPage observed(BrowserSession.Observation seen) {
+        BrowserSession.Frame frame = seen.frame();
+        return frame == null
+                ? new ObservedPage(seen.page(), "暂未取得画面，先看快照或重新 observe。", null)
+                : new ObservedPage(seen.page(), "画面 frame=" + frame.id() + "，" + frame.width()
+                        + "×" + frame.height() + " 像素，左上角为原点（点击坐标与 crop 均使用此图像像素坐标）。"
+                        + "先看图，再用 computer_use 和此 frame 做一个鼠标或键盘动作。", frame.jpeg());
+    }
+
     /**
      * 开始时的页面：用户刚转交了一个标签页就切过去；否则正在用的标签页还认得出就用它；否则新开岗位链接，告诉模型
      * 上次做到的页面，由它决定要不要用 {@code browser_tabs} 找回去。说明作为 {@code page} 条加进对话。
      */
-    public PageSnapshot start() {
+    private PageSnapshot openPage() {
         AgentRun run = bench.run();
         BrowserSession.TabInfo handed = browser.takeHandover(run.job());
         if (handed != null) {
@@ -140,12 +204,13 @@ public final class BrowserFillTools {
 
     // ---- 浏览器工具 ----
 
-    private ToolOutcome browser(ToolInput input) {
+    @Override
+    public ToolOutcome run(ToolInput input) {
         AgentRun.ToolCall call = input.call();
         String name = call.name();
         BrowserTools.Call translated;
         try {
-            translated = BrowserTools.translate(name, call.arguments(), bench.stagedPaths());
+            translated = BrowserTools.translate(name, call.arguments(), bench.stagedPaths(), bench.latest());
         } catch (IllegalArgumentException e) {
             return failed(call, name, targetOf(call.arguments()), call.arguments(), true, e.getMessage());
         }
@@ -216,28 +281,45 @@ public final class BrowserFillTools {
         ToolOutcome sent = send(call, translated, ref, skipped);
         List<FillEvent> events = new ArrayList<>(skippedEvents);
         events.addAll(sent.fills());
-        return new ToolOutcome(sent.result(), sent.page(), sent.ending(), sent.pageGone(), sent.action(), events);
+        return new ToolOutcome(sent.result(), sent.page(), sent.ending(), sent.pageGone(), sent.action(), events,
+                sent.image());
     }
 
     private ToolOutcome send(AgentRun.ToolCall call, BrowserTools.Call translated, String ref, String skipped) {
         String tool = translated.tool();
         PageSnapshot before = bench.latest();
-        BrowserToolPolicy.Context policy = BrowserToolPolicy.Context.model(SnapshotIndex.of(before),
-                bench.siteUrls(), ctx.services().layout().uploadsDir(job()));
+        BrowserToolPolicy.Context policy = policy(before);
         if (BrowserToolPolicy.FIND.equals(tool)) {
             return find(call, translated, policy);
         }
         PageSnapshot after;
+        boolean visual = BrowserToolPolicy.VISUAL.equals(tool);
+        ObservedPage seen;
+        boolean readBack;
         try {
-            // 占位符只在发给浏览器 MCP 的这一刻换成真实值（C014-D）；别处（结果、日志、报告）都还是占位符
-            after = browser.act(job(), tool, !translated.write() ? translated.args()
-                    : withRealValues(translated, text -> Placeholder.keyOf(text).filter(bench.placeholders()::contains)
-                    .flatMap(personal::value)), policy);
+            if (visual) {
+                seen = observed(browser.visual(job(), translated.args(), policy, stopped()));
+                readBack = visualReadBack(translated, before, seen.page());
+            } else {
+                // 只有结构化辅助能在实际发送时替换已登记的占位符。
+                PageSnapshot result = browser.act(job(), tool, !translated.write() ? translated.args()
+                        : withRealValues(translated, text -> Placeholder.keyOf(text).filter(bench.placeholders()::contains)
+                        .flatMap(personal::value)), policy, stopped());
+                readBack = browser.takeReadBack(job());
+                seen = observe(result);
+            }
+            after = seen.page();
         } catch (ToolNotAllowedException e) {
-            return rejected(call, translated, ref, e.getMessage(), null);
+            return rejected(call, translated, ref, e.getMessage(),
+                    visual && Set.of("click", "double_click", "drag").contains(String.valueOf(translated.args().get("action")))
+                            ? "坐标目标（受保护或无法识别）" : null);
         } catch (BrowserException.Disconnected e) {
             return disconnected(call, e.getMessage());
         } catch (BrowserException.Stalled e) {
+            if (visual) {
+                return failed(call, tool, ref, translated.args().toString(), translated.write(),
+                        "视觉调用没有回应，结果未知。请先重新观察，不要直接重做。");
+            }
             return stalled(call, e.getMessage());
         } catch (BrowserException.ToolFailed e) {
             // 选下拉、设日期没成时，说明里有页面上的选项原文：照快照一样过脱敏（C016）
@@ -254,13 +336,27 @@ public final class BrowserFillTools {
         bench.setLatest(after);
         boolean changedPage = !(after.url() + after.title()).equals(before.url() + before.title());
         String notice = browser.takeNotice(job());
-        boolean readBack = browser.takeReadBack(job());
+        if (visual && notice != null) {
+            // 点击切换到了新标签页，旧字段的 ref 在新页面没有意义。
+            readBack = false;
+        }
         SubmitGuard.ClickIntent click = translated.click();
         bench.log(RunLog.Entry.toolCall(session(), bench.step(), tool, ref, Workbench.element(before, ref),
                 click == null ? null : click.purpose(), click == null ? null : click.evidence(),
                 Workbench.page(after), changedPage ? "page_changed" : "ok"));
 
-        StringBuilder text = new StringBuilder(resultText(translated));
+        StringBuilder text = new StringBuilder();
+        if (visual) {
+            if (translated.write()) {
+                text.append("已发出 ").append(translated.args().get("action")).append(" 动作，请检查新画面。");
+            }
+            if (!translated.fields().isEmpty()) {
+                text.append(readBack ? "字段值已核对。" : "未能核实这个字段，请看新快照再判断。");
+            }
+        } else {
+            text.append(resultText(translated));
+        }
+        text.append(seen.description());
         if (skipped != null) {
             text.append("\n系统：").append(skipped);
         }
@@ -279,7 +375,24 @@ public final class BrowserFillTools {
                 .observed(new ToolOutcome.BrowserAction(tool, ref, translated.args().toString(), translated.write(),
                         false, pageText(after), null, RunLog.Entry.loopDetected(session(), bench.step(), "repeat",
                         tool, ref, Workbench.element(before, ref), Workbench.page(after))));
-        return translated.write() ? out.filled(List.of(new FillEvent.Filled(translated, before, after, readBack))) : out;
+        out = out.withImage(seen.image());
+        return translated.write() || !translated.fields().isEmpty()
+                ? out.filled(List.of(new FillEvent.Filled(translated, before, after, readBack))) : out;
+    }
+
+    /** 核对的是控件的实际值，不把点到的选项文字、临近同名字段或已经换页的 ref 当作成功。 */
+    static boolean visualReadBack(BrowserTools.Call call, PageSnapshot before, PageSnapshot after) {
+        if (call.fields().isEmpty() || !Objects.equals(before.url(), after.url())) {
+            return false;
+        }
+        String ref = call.fields().getFirst().ref();
+        SnapshotIndex.Node old = SnapshotIndex.of(before).find(ref).orElse(null);
+        SnapshotIndex.Node now = SnapshotIndex.of(after).find(ref).orElse(null);
+        return old != null && now != null && now.known() && Objects.equals(old.role(), now.role())
+                && Objects.equals(old.name(), now.name())
+                && Set.of("textbox", "combobox", "spinbutton", "searchbox").contains(now.role())
+                && call.args().getOrDefault("value", call.args().get("text")) instanceof String value && !value.isBlank()
+                && value.strip().equals(now.text().strip());
     }
 
     /** 这次 {@code browser_type} / {@code browser_fill_form} 里键入不会生效的字段 → 原因（C016 A）；查不了时为空。 */
@@ -330,7 +443,7 @@ public final class BrowserFillTools {
         Set<String> placeholders = bench.placeholders();
         for (int i = 0; i < translated.fields().size(); i++) {
             FieldIntent field = translated.fields().get(i);
-            String value = i < values.size() ? values.get(i) : null;
+            String value = !BrowserToolPolicy.VISUAL.equals(tool) && i < values.size() ? values.get(i) : null;
             if (FieldClassGuard.check(index, field.ref(), field.label(), value, placeholders, personal::has)
                     instanceof GuardDecision.Handoff) {
                 Placeholder.keyOf(value).filter(placeholders::contains).filter(key -> !personal.has(key))
@@ -385,7 +498,7 @@ public final class BrowserFillTools {
     private EnsuredPage ensurePage(AgentRun.ToolCall call, BrowserTools.Call translated) {
         PageSnapshot latest;
         try {
-            latest = start();
+            latest = openPage();
         } catch (BrowserException.Disconnected e) {
             return new EnsuredPage(disconnected(call, e.getMessage()), null);
         } catch (BrowserException.Stalled e) {
@@ -400,12 +513,26 @@ public final class BrowserFillTools {
         boolean sameNav = BrowserToolPolicy.NAVIGATE.equals(tool)
                 && translated.args().get("url") instanceof String url
                 && (url.equals(bench.run().url()) || (latest != null && url.equals(latest.url())));
-        if (BrowserToolPolicy.SNAPSHOT.equals(tool) || sameNav) {
+        if (BrowserToolPolicy.SNAPSHOT.equals(tool) || sameNav || computerUse && BrowserToolPolicy.FIND.equals(tool)) {
+            ObservedPage seen;
+            try {
+                seen = observe(latest);
+            } catch (BrowserException.Disconnected e) {
+                return new EnsuredPage(disconnected(call, e.getMessage()), null);
+            }
+            latest = seen.page();
+            bench.setLatest(latest);
+            baseline = pageText(latest);
+            if (BrowserToolPolicy.FIND.equals(tool)) {
+                ToolOutcome found = find(call, translated, policy(latest));
+                return new EnsuredPage(found.withText(found.result().text() + "\n" + seen.description())
+                        .withImage(seen.image()).withPage(latest), baseline);
+            }
             bench.log(RunLog.Entry.toolCall(session(), bench.step(), tool, null, null, null, null,
                     Workbench.page(latest), "ok"));
-            StringBuilder text = new StringBuilder("完成。系统已打开岗位页面并取了快照：");
+            StringBuilder text = new StringBuilder("完成。系统已打开岗位页面并取了快照：").append(seen.description());
             SubmitGuard.pageWarning(latest).ifPresent(warning -> text.append("\n系统提醒：").append(warning));
-            return new EnsuredPage(ToolOutcome.done(call, text.toString()).withPage(latest)
+            return new EnsuredPage(ToolOutcome.done(call, text.toString()).withPage(latest).withImage(seen.image())
                     .observed(new ToolOutcome.BrowserAction(null, null, null, false, false, null, baseline, null)),
                     baseline);
         }
@@ -420,7 +547,7 @@ public final class BrowserFillTools {
 
     /**
      * 模型的 {@code browser_tabs}：{@code list} 列出所有标签页（标出正在用的、它自己开的或用户转交的），
-     * {@code select} 切过去并取快照；能碰哪些由提示词约束。参数不发给 MCP，由 {@link BrowserSession} 以系统身份去列、去切。
+     * {@code select} 切过去并取快照；能碰哪些由提示词约束。由 {@link BrowserSession} 以系统身份去列、去切。
      */
     private ToolOutcome tabs(ToolInput input) {
         AgentRun.ToolCall call = input.call();
@@ -438,14 +565,15 @@ public final class BrowserFillTools {
                     return ToolOutcome.failed(call, "失败：select 要给 browser_tabs list 列出的序号 index");
                 }
                 PageSnapshot before = bench.latest();
-                PageSnapshot after = browser.select(job(), number.intValue());
+                ObservedPage seen = observe(browser.select(job(), number.intValue()));
+                PageSnapshot after = seen.page();
                 bench.setLatest(after);
                 bench.log(RunLog.Entry.toolCall(session(), bench.step(), BrowserTools.TABS, null, null, null, null,
                         Workbench.page(after), before == null || !after.url().equals(before.url()) ? "page_changed" : "ok"));
                 StringBuilder text = new StringBuilder("已切到标签页 ").append(number.intValue())
-                        .append("。系统取了新的快照：");
+                        .append("。系统取了新的快照：").append(seen.description());
                 SubmitGuard.pageWarning(after).ifPresent(warning -> text.append("\n系统提醒：").append(warning));
-                return ToolOutcome.done(call, text.toString()).withPage(after);
+                return ToolOutcome.done(call, text.toString()).withPage(after).withImage(seen.image());
             }
             return ToolOutcome.failed(call, "失败：browser_tabs 的 action 只能是 list 或 select");
         } catch (IllegalArgumentException e) {
@@ -493,7 +621,7 @@ public final class BrowserFillTools {
     }
 
     /**
-     * 浏览器这次没回应（MCP 没回话，连接还在）：只是这次调用失败，运行照常继续，由模型决定再试、换做法还是问用户
+     * 浏览器这次没回应（连接还在）：只是这次调用失败，运行照常继续，由模型决定再试、换做法还是问用户
      * （C011-fix；不停下等用户）。
      */
     private static ToolOutcome stalled(AgentRun.ToolCall call, String reason) {
@@ -556,6 +684,8 @@ public final class BrowserFillTools {
     public static List<String> values(BrowserTools.Call call) {
         Map<String, Object> args = call.args();
         return switch (call.tool()) {
+            case BrowserToolPolicy.VISUAL ->
+                    List.of(String.valueOf(args.getOrDefault("value", args.getOrDefault("text", ""))));
             case BrowserToolPolicy.TYPE -> List.of(String.valueOf(args.getOrDefault("text", "")));
             case BrowserToolPolicy.SET_DATE -> List.of(String.valueOf(args.getOrDefault("date", "")));
             case BrowserToolPolicy.SELECT_OPTION -> List.of(args.get("values") instanceof List<?> list
@@ -576,7 +706,7 @@ public final class BrowserFillTools {
     }
 
     /**
-     * 发给浏览器 MCP 的参数：值正好是资料里登记过的占位符 {@code {KEY}}、personal.env 里有值的，换成真实值（C014-D）。
+     * 发给结构化辅助的参数：值正好是资料里登记过的占位符 {@code {KEY}}、personal.env 里有值的，换成真实值（C014-D）。
      * 只在这一次调用里用，不存、不记日志。C 级字段能不能填已经由 {@link FieldClassGuard} 判断过。
      */
     static Map<String, Object> withRealValues(BrowserTools.Call call, Function<String, Optional<String>> realValue) {

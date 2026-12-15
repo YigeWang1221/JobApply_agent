@@ -182,7 +182,7 @@ public record AgentRun(
      *                 还作为 {@code reasoning_content} 发回给模型（{@link jobapply.harness.context.Conversation}）。没有时为 null
      * @param attachments {@code user} 时用户附的文件（C006 附件）；没有时为空
      * @param kind     {@code note} 的种类（P-003 D）：{@link #REPORT_KIND} 申请线程的回报、{@link #STATUS_KIND} 一次运行的
-     *                 结束说明；只给模型看的 note 和别的角色为 null。界面按它显示，不再解码文字前缀（前缀文字照样发给模型）
+     *                 结束说明。P-005 的桌面用户消息标为 {@code desktop}，用来识别上次模式；其余为 null
      */
     public record Turn(String role, String text, List<ToolCall> calls, List<ToolResult> results, String thinking,
                        List<Attachment> attachments, String kind) {

@@ -5,13 +5,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Playwright MCP 返回文本的解析结果。返回文本是 Markdown，分成 {@code ### Page}、{@code ### Snapshot}、
- * {@code ### Modal state} 等小节（@playwright/mcp 0.0.83）。只依赖小节标题，缺少 Page 小节时报错，不猜。
- * 快照里可能有个人信息，只在内存里使用，不写入 Checkpoint 和日志。
- */
+/** Chrome 目标页的一次结构化观察，原始内容只保存在内存里。 */
 public record PageSnapshot(String url, String title, String snapshot, String modalState) {
 
+    /** Playwright MCP 返回 Markdown，只依赖小节标题，缺少 Page 小节时报错。 */
     public static PageSnapshot parse(String text) {
         Map<String, String> sections = sections(text == null ? "" : text);
         String page = sections.get("Page");
