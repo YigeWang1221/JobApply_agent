@@ -47,9 +47,9 @@ flowchart LR
 
 `AgentLoopEngine` 每轮调用模型，依次执行返回的工具调用，再把结果送入下一轮。调研、申请、后续及子任务共用这个循环，统一由 `AgentLauncher` 装配：外置 `Mode`（`session`、`apply`、`followup` 以及 `web-research`、`reflect`、`portal-check`、`resume-match`、`interview-prep`）用 frontmatter 声明工具集、插件和是否需要岗位，并以模板段承接开场白、压缩摘要提示词与查状态任务文本，Java 代码中不再写业务文案。`SubagentExecutor` 隔离深度受限的单向子任务。浏览器错误也作为工具结果返回，供模型调整操作。
 
-`PluginChain` 在上下文、响应和结束等钩子上挂接通用能力：`UsagePlugin` 记录每次调用的 Token 与缓存命中，`CompactionPlugin` 在上下文达到窗口 80% 或模型报超长时生成摘要锚点（原始对话完整保留），`EndingPlugin` 统一处理到达工具上限、用户停止与正常结束时的收尾说明。模型输出以流式方式推送，正文与思考在界面上逐字出现，整段收完后再落盘并执行工具。
+`PluginChain` 在上下文、响应和结束等钩子上挂接通用能力：`UsagePlugin` 记录每次调用的 Token 与缓存命中，`CompactionPlugin` 在上下文达到设定阈值（默认占窗口的 80%）或模型报超长时生成摘要锚点（原始对话完整保留），`EndingPlugin` 统一处理到达工具上限、用户停止与正常结束时的收尾说明。模型输出以流式方式推送，正文与思考在界面上逐字出现，整段收完后再落盘并执行工具。
 
-模型通过 `ask_user` 请求缺失信息，通过 `finish` 结束本次填写并生成报告。Harness 保存对话和工具结果，在用户回复后接着运行。用户在运行期间补充的要求先进入运行的收件箱，由循环在下一次模型调用前加入对话。
+模型通过 `ask_user` 请求缺失信息，通过 `finish` 结束本次填写并生成报告。Harness 保存对话和工具结果，在用户回复后接着运行。运行中发送消息时，选择「插话」会在下次调用模型前加入对话，选择「排队」会等本轮运行结束再发送。
 
 实现：[AgentLoopEngine](backend/src/main/java/jobapply/harness/runtime/AgentLoopEngine.java)、[ModelCaller](backend/src/main/java/jobapply/harness/runtime/ModelCaller.java)、[AgentLauncher](backend/src/main/java/jobapply/agents/AgentLauncher.java)、[BaseAgent](backend/src/main/java/jobapply/agents/BaseAgent.java)、[PluginChain](backend/src/main/java/jobapply/harness/plugins/PluginChain.java)、[CompactionPlugin](backend/src/main/java/jobapply/harness/plugins/CompactionPlugin.java)、[EndingPlugin](backend/src/main/java/jobapply/harness/plugins/EndingPlugin.java)、[预置 Modes](backend/src/main/resources/modes)。
 
@@ -165,7 +165,7 @@ JobApply 在浏览器操作层守住两条硬底线：一是通过 [SubmitGuard]
 
 - 设置页新增「用量」面板，按全部 / 30 天 / 7 天展示 Token、缓存命中率、日历热力图与模型分布；
 - 模型输出流式推送（OpenAI 兼容、Anthropic、ChatGPT Responses），停止时立即取消；
-- Session 与申请工作台在上下文达到 80% 时自动压缩，对话区以可折叠分隔条标出断点；
+- Session 与申请工作台默认在上下文占用达到 80% 时自动压缩，对话区以可折叠分隔条标出断点；
 - 外部 Skill 导入与启停管理，以及不带密钥的 `run_skill_script`。
 
 **P-003 架构清理**（[计划](docs/dev-plans/P-003-PluginSkillRefactor.md)）：
@@ -174,6 +174,13 @@ JobApply 在浏览器操作层守住两条硬底线：一是通过 [SubmitGuard]
 - 控件脚本拆为 JS 资源并返回结构化回读结果，预置 Skill 按页面特征扩充到 16 个；
 - `RunTable` 收敛运行态与调度，批量查状态改为 SSE 推送并支持需登录岗位重查；
 - 存储去掉双轨字段，`Job.extra` 强类型化，`StorageMigration` 自动迁移存量数据；前端工作台与样式按域拆分。
+
+**P-004 设置、用量与搜索**（[已验收，5/5](docs/dev-plans/archive/P-004-handoff.md)）
+
+- 设置以浮窗打开，悬停在用量热力图和概览卡片上可查看明细。
+- Session 和投递工作台显示上下文占用。点开面板可查看各类 Token 估算并调整全局自动压缩阈值。
+- 运行中可以选择「插话」或「排队」，在「设置 → 通用」里修改默认方式。
+- 「设置 → Web Search」支持自动选择、指定搜索提供方或关闭搜索。找岗时优先用 `web_search` 和 `web_fetch`，需要官网核验、登录、页面交互或读取失败时再用 Chrome。
 
 两条底线保持不变：最终提交始终由用户完成，C 级敏感字段在模型上下文中只以 `{KEY}` 占位符出现。任务状态见 [dev-tree.md](dev-tree.md)。
 

@@ -88,13 +88,13 @@
    - 公司自建校招站、Moka 系、飞书招聘系、外企 Job Cart 站：用 `site:` 搜索，加上公司官网的入口。
    - 学校就业平台转载的官方简章：只作为线索，最后要回到官网核实。
    - Greenhouse / Lever / Ashby：直接调公开接口（已验证可访问）。
-2. **搜索**：搜索层根据 Project 偏好生成搜索词。**国内站点在 Brave、Exa 等搜索引擎里的覆盖情况未知，施工时要先实测。**
-3. **核实**：搜索层抓取页面。国内招聘站多是 SPA，抓取可能拿不到内容，这时改为浏览器只读读取（进入浏览器队列）。
+2. **搜索**。Agent 根据 Project 偏好生成搜索词，用 `web_search` 找到候选链接。
+3. **核实**。先用 `web_fetch` 读取岗位详情。需要官网核验、登录、页面交互或读取服务仍未取得正文时，再在 Chrome 里只读查看。
 4. **入库**：按「公司 + 招聘项目 + 岗位 ID」去重，写入 Project 的候选池（`jobs/<job-id>/job.md`，`lead_status: new`）。区分「岗位族」和「具体在招岗位」：只找到岗位族的，标为「监控」。
 
 ### 三种接法的区别（回答用户的问题，2026-10-22）
 
-「Search MCP」「我们自己搜」「Hermes 的网络搜索」**底层都一样**：都是调用第三方搜索服务（Brave、Tavily、Exa、Firecrawl、Parallel 等）的 API，都需要那家的 API key。区别只在**调用代码放在哪里、谁能控制它**：
+下表保留 2026-10-22 的方案比较。P-004 由 Java 后端统一调用 HTTP API 和远程 MCP 服务，是否需要密钥取决于提供方。
 
 | 接法 | 是什么 | 优点 | 缺点 |
 | --- | --- | --- | --- |
@@ -106,29 +106,15 @@
 
 采用 B（后端直接调 API），并按 Hermes 官方文档描述的分层与省钱做法来设计（[文档：Web Search & Extract](https://hermes-agent.nousresearch.com/docs/user-guide/features/web-search)、[Browser Automation](https://hermes-agent.nousresearch.com/docs/user-guide/features/browser)，2026-10-22 查阅；本机 0.12.0 源码与文档有差异，以文档描述的较新做法为参考）。**不引入 Hermes 本身。**
 
-```text
-Agent（Spring AI Tool Calling）
-   └─ Web Tool Router（自研，Java）
-        ├─ search   发现信息   → 免费来源优先 → 额度用完或被限流时切到 Brave（填了 key 才启用）
-        ├─ extract  读取正文   → 后端直接抓取 + HTML 转 Markdown（如 Jsoup），不启动浏览器
-        ├─ browser  登录、点击、填表、SPA 页面 → Playwright MCP（连接本机 Chrome）
-        └─ cache    结果复用   → 搜索结果、正文抽取结果
-   所有请求先过同一层检查：URL 安全、域名策略、限速
-```
+**P-004 的搜索与读取流程**。设置浮窗中的「Web Search」默认选 `auto`。详细顺序、冷却规则和配置接口见[运行时设计](agent_runtime.md)。
 
-**原则：能用 search / extract 解决的，不启动浏览器。** 浏览器只用于需要登录、页面交互，或者 extract 拿不到内容的 SPA 页面。
+| 工具 | 行为 |
+| --- | --- |
+| `web_search` | 自动模式按配置依次尝试 DeepSeek、Parallel / Exa、Firecrawl、Tavily / 智谱 / Brave、DuckDuckGo 和本机 SearXNG。指定搜索提供方时只用该提供方。最多返回 8 条，成功结果缓存 20 分钟。 |
+| `web_fetch` | 后端先直读目标地址。失败或正文不足时依次尝试已配置的 DeepSeek Fetch、Parallel、Firecrawl，仍然读不到才打开 Chrome。长页面保留开头与结尾，全文存入 `storage/cache/web/`。 |
+| 浏览器 | Playwright MCP 连接用户正在使用的 Chrome。官网核验、登录、页面交互和实际投递在浏览器内完成。 |
 
-| 层 | 设计 | 成本控制 |
-| --- | --- | --- |
-| search | `SearchProvider` 接口，结果统一为 `{title, url, description, position}`，默认 5 条。**提供方按链式顺序尝试**：先用免费来源，被限流、额度用完或没有结果时，切到下一个；最后是 Brave。Brave 的 key 在设置页里**可填可不填**；不填时，免费来源都失败就告诉你，不硬撑 | 不花钱优先；结果缓存 |
-| extract | 后端抓取，转成 Markdown。返回给模型的正文**默认上限约 15,000 字符**；超出时保留开头约 75%、结尾约 25%，加上「已截断」说明；**全文存成文件**，模型需要时再按段读取。默认**不调用模型做摘要**（省 token）。JD 的资格条款从全文里定向读取，保留原文 | 少送 token；不启动浏览器 |
-| browser | Playwright MCP，远程调试模式（`--cdp-endpoint chrome`）连接本机 Chrome。快照用文本化的无障碍树加 ref，**不在每一步都传截图** | 少传图片；不用付费云浏览器 |
-| cache | 搜索：同一查询（忽略大小写和多余空格）短期缓存。抽取：全文存在 `storage/cache/web/`，**所有 Session 和子任务共用**（多个子任务查同一家公司时，不重复付费、不重复抓取）。只缓存成功的结果；TTL 可配置（默认 20 分钟，范围 1 分钟到 1 天）；投递状态页这类实时页面不缓存 | 减少重复搜索和抓取 |
-
-**免费来源**（具体用哪些，施工第 4 段实测后再定，尤其要测国内招聘站的覆盖）：
-- **SearXNG**：本机用 Docker 自建（本机 Docker 已可用），免费、没有额度限制，可以聚合多个搜索引擎；
-- **DuckDuckGo**：不需要 key，但稳定性一般；
-- 各家的免费额度：例如 Brave 免费档每月 2,000 次（Hermes 文档所载），以及 Exa、Firecrawl、Tavily 的免费档。是否轮换使用，施工时按各家条款决定。
+Parallel、Exa、Firecrawl 和 DuckDuckGo 可在未配置密钥时使用。DeepSeek 搜索需要单独配置官方密钥。选择 `off` 后关闭搜索和第三方读取，已知网址仍可由后端直读，必要时再用 Chrome。
 
 **为什么浏览器还是用 Playwright MCP，而不是 Java Playwright**：
 - 浏览器操作要做成模型能调用的工具（快照、ref、填表、上传），Playwright MCP 现成就是这样，自己用 Java Playwright 包一层等于重写它。
@@ -186,7 +172,7 @@ AWAITING_REVIEW（填完待用户审阅） ──→ 有提交证据 → phase =
 1. **Memory 与台账**：storage 布局，base / Project 继承解析（含循环检测），Job 与 Session 记录读写，候选池，状态机，台账生成。storage 不做版本控制（2026-10-23 用户确认）。
 2. **Playwright MCP 接通**：连接本机 Chrome（默认远程调试模式，见「Chrome MCP」）；打开 URL，交给用户登录，取快照，做身份核对；断开后自动重连。
 3. **提交守卫与关卡 B**（前置：**资料导入与画像**）：Harness 循环加硬提交守卫与 C 级 `{KEY}` 占位符替换，在夹具和本机 Chrome 上跑通多页表单、上传、下拉、日期，停在提交前并输出填写报告。
-4. **岗位核实与搜索**：搜索层（`SearchProvider` 与抓取）、ATS 公开接口；SPA 页面回退到浏览器只读。
+4. **岗位核实与搜索**。通过 `web_search` 和 `web_fetch` 读取岗位页与 ATS 公开接口，必要时在 Chrome 里只读核验。
 5. **匹配、额度与关卡 A**。
 6. **投递后追踪与复盘**：在工作台更新轮次、起草复盘、生成轮次表、题库、按公司汇总、`dashboard.md` 快照。
 7. **前端**：类 Claude 界面，包括 Project / Session / 已打开工作台侧栏、对话区、状态和报告面板、Dashboard。
@@ -199,7 +185,7 @@ AWAITING_REVIEW（填完待用户审阅） ──→ 有提交证据 → phase =
 - 每次申请：打开页面 → 交给用户登录 → 岗位核实 → 简历补全 → 提交前交给用户审阅 → 用户手动提交 → 投递后按需复盘与优化。
 - 台账：每个 Project 一组 md 和 csv，每次状态变化时一起更新。
 - 前端：React + Vite；模型：用户自配（见 [ui.md](ui.md)）。
-- 搜索：分层 Web 工具（search / extract / browser / cache），免费来源优先，额度用完后切到 Brave（key 可选），见「已确认：分层 Web 工具」。
+- 搜索与正文读取遵循 P-004 的分层 Web 工具方案，提供方由「设置 → Web Search」控制。
 - 硬边界由程序拦截，其余按钮与页面状态均由模型自行判断。
 
 ## 遗漏检查（2026-10-22，已确认）
@@ -212,7 +198,7 @@ AWAITING_REVIEW（填完待用户审阅） ──→ 有提交证据 → phase =
 | 4 | **迭代上限** | 采用工具调用上限兜底 + 宽限总结，不因硬限制中断长表单（见下方「迭代上限与降低消耗」） |
 | 5 | **模型数据说明** | C 级真实值永不发给模型（仅以 `{KEY}` 占位符参与填表）；设置页说明 A / B 级信息会发往所选模型供应商 |
 | 6 | **故障恢复** | 线程按每轮落盘的对话与状态文件恢复；重连后先只读核对页面真实状态再继续，绝不重放可能已触发提交的操作 |
-| 7 | **首次使用引导** | 引导四步：选数据位置与建 base → 配模型 → 开启 Chrome 远程调试并同意首次连接 → 可选填 Brave key |
+| 7 | **首次使用引导** | 引导四步：选数据位置与建 base → 配模型 → 开启 Chrome 远程调试并同意首次连接 → 按需配置 Web Search |
 | 8 | **本地数据备份** | `storage/` 只在本地、不上传，建议用户开启 Time Machine 备份 |
 | 9 | **匹配质量反馈** | 记录候选池「想投 / 不投」及原因用于后续调整权重 |
 | 10 | **提醒** | 在 Dashboard「接下来 7 天」和侧栏/摘要里提醒 |

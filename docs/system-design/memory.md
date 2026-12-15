@@ -146,7 +146,7 @@ status: active | archived
   - Subagent 运行记录（C030）：存放在 `projects/<project-id>/subruns/<subId>.json`，记录 Depth=2/3 子任务状态与回传摘要。
 
   关闭应用、隔天再打开，都能直接读回这些文件继续运行。
-- 对话原文完整保存在 `transcript.jsonl`。给模型的上下文可以压缩，但原文不压缩。P-002 起 Session 达到模型窗口 80%（或服务商报超长）时由 `CompactionPlugin` 写一份结构化摘要，断点追加到同目录的 `compactions.jsonl`（`from` 是 `transcript.jsonl` 里开始保留原文的下标），之后发给模型的是「摘要锚点 + `from` 之后的原文」；`transcript.jsonl` 一行不改，界面在断点处显示可折叠的「已自动压缩早期上下文」分隔条。
+- 对话原文完整保存在 `transcript.jsonl`。给模型的上下文可以压缩，但原文不压缩。Session 上下文占用达到压缩阈值（默认 80%，P-004 起可在上下文面板调整）或服务商报超长时由 `CompactionPlugin` 写一份结构化摘要，断点追加到同目录的 `compactions.jsonl`（`from` 是 `transcript.jsonl` 里开始保留原文的下标），之后发给模型的是「摘要锚点 + `from` 之后的原文」；`transcript.jsonl` 一行不改，界面在断点处显示可折叠的「已自动压缩早期上下文」分隔条。
 - **候选池**：调研产出的岗位写成 `jobs/<job-id>/job.md`，`lead_status` 取值为 `new`（新发现）/ `shortlisted`（你标记想投）/ `skipped`（跳过，注明原因；界面上和投递失败 / 不投了一起在 Dashboard 的 Failures，C024-fix）/ `converted`（已转为申请）。生成的 `tracker/leads.md` 按公司分组，同一家公司的多个岗位排在一起，同时生成 `tracker/leads.csv`。
 - **转为申请**：你在对话里说「投澜川的这两个」，或者在候选池里勾选，对应的 Job 就从候选转为申请（`phase: prep`）。转换前先查 `jobs-index.md` 和 `companies/<company>.md`：别的 Project 是否已经投过这个岗位，这家公司的额度还剩多少（未核实就写未核实）。命中时提示你，由你决定是否继续。
 - **Session 结束时的交接摘要**写进 `session.md`，下次开新 Session 时 Agent 先读它。

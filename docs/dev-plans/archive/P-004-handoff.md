@@ -3,6 +3,12 @@
 - 计划：[P-004-SettingsUsageInterject.md](P-004-SettingsUsageInterject.md)
 - 分支：`P004`（基于 `origin/main` 2542c98）
 
+## 验收结论
+
+2026-12-14 用户确认 P004-T01 至 P004-T05 全部验证通过，P-004 已结项。验收涵盖设置浮窗和用量提示、Session 与投递工作台的上下文占用、插话与排队、上下文明细和压缩阈值，以及 Web Search 搜索与页面读取。
+
+下文保留开发时的分项验证记录。T05 记录的最终后端验证和前端构建均通过。本次仅同步用户验收结果，未重新运行构建或测试。
+
 ## T01 设置浮窗 + 用量悬浮提示
 
 **改动文件**
@@ -20,8 +26,8 @@
 
 **验证**
 - `cd frontend && npm run build`：退出码 0（仅有既存的 chunk > 500 kB 警告）。
-- 后端：`mvn -B test -Dtest=UsageStats*` 未能运行——编译在另一代理正在改的 `agents/BaseAgent.java:200`（`Workbench.contextUsed(long,int)` 尚不存在）处失败，与 T01 无关。改用 `javac` 带完整依赖 classpath 单独编译 `UsageStats.java`（连同其依赖）通过。`UsageStatsTest` 与 `mvn -B clean verify` 未运行，待 T02 改完后整体跑。
-- 浏览器 / App 目测未运行（等用户在本机 App 看）。
+- 后端：`mvn -B test -Dtest=UsageStats*` 未能运行——编译在另一代理正在改的 `agents/BaseAgent.java:200`（`Workbench.contextUsed(long,int)` 尚不存在）处失败，与 T01 无关。改用 `javac` 带完整依赖 classpath 单独编译 `UsageStats.java`（连同其依赖）通过。`UsageStatsTest` 与 `mvn -B clean verify` 在 T01 阶段未运行，后续整体验证见 T02。
+- 设置浮窗与用量悬浮提示已由用户验收。
 
 **坑点**
 - 浮窗内部的下拉 / 菜单若用 `position: fixed` 且 z-index < 45 会被遮住；现有菜单都是 `absolute`，没问题。新增浮层若画在 body 上要高于 45。
@@ -43,7 +49,7 @@
 - `SessionPage`：`Composer` 新 prop `context`，显示在输入框行里（停止 / 发送按钮左边）。
 - 样式追加在 `styles/job.css`（`.ctxcard`、`.ctxbar`）与 `styles/chat.css`（`.ctxmeter`）末尾的独立块。
 
-**验证**：`backend` `mvn -B clean verify` 退出码 0（513 个测试）；`frontend` `npm run build` 退出码 0。界面目测未运行（等用户在本机 App 看）。
+**验证**：`backend` `mvn -B clean verify` 退出码 0（513 个测试）；`frontend` `npm run build` 退出码 0。两处上下文占用显示已由用户验收。
 
 **坑点**：老 Session / 老申请在下一次调模型之前没有数据，界面不显示（按约定不显示 0%）。窗口取的是当次调用时的值，换了模型后要等下一次调用才更新。
 
@@ -63,7 +69,7 @@
 - `MessageList`：新 props `queued`、`onUnqueue`，在活动状态行下面显示虚线气泡「排队中，这一轮做完后发出 · 取消」。
 - `SessionPage`、`JobPage`（投递段与后续段）接上 `queue` 参数、`queued` 显示与取消。申请工作台运行中仍只收文字。
 
-**验证**：同 T02（`mvn -B clean verify` 退出码 0；`npm run build` 退出码 0）。真实运行中切到「排队」的端到端目测未运行。
+**验证**：同 T02（`mvn -B clean verify` 退出码 0；`npm run build` 退出码 0）。运行中插话与排队行为已由用户验收。
 
 **坑点**：排队在后端内存里（和插话收件箱一样），切页面 / 刷新不丢，后端重启会丢。按停止后剩下的排队消息照样会接着发（与 C010 剩余插话一致）；不想发就先点「取消」。取消按下标，运行刚好结束时取消会落空（消息已发出）。
 
@@ -73,7 +79,7 @@
 - 主因是**跑的是旧打包产物**：`releases/JobApply.app` 是 2026-12-02 17:36 打的（P-004 之前），`Contents/Resources/web/assets/` 里搜不到 `interject` / `ctxmeter`；当前 `frontend/dist` 里有。macOS App 的前端是打包时 `appbuild/macos/build.sh` 第 1 步 `npm run build` 后拷进 `Resources/web`、后端 jar 拷进 `Resources/jobapply.jar`，不会跟着源码自动更新。
 - 代码里显示条件本身没写错：`Composer` 只要 `running` 就显示切换（不看输入框有没有字，空输入也能预先选）；圆环只要 `SessionView.context` 有数据就显示。
 - 但顺带查出一个真实的滞后：Session 写完 `session.md` 的上下文不发事件，界面要等下一次 step / message 事件才重读；投递段的上下文要等这一轮工具做完存盘才更新。交给子任务这类长工具期间就会一直是旧的（或第一次调模型后还没显示）。已修：Session 每次写完发 `changed`；投递段每次调模型后马上 `saveProgress`（进度回调存盘并发 `changed`）。
-- 用户要执行：先退出正在跑的旧 JobApply，再在仓库根目录 `./appbuild/build.sh macos`（产物 `releases/JobApply.app` / `.dmg`），打开新的 `releases/JobApply.app`。源码方式运行则按 README：`backend` 里 `mvn -B -DskipTests package && java -jar target/jobapply-0.0.1-SNAPSHOT.jar`，`frontend` 里 `npm run dev`。
+- 旧版 App 的更新方法：先退出正在跑的旧 JobApply，再在仓库根目录 `./appbuild/build.sh macos`（产物 `releases/JobApply.app` / `.dmg`），打开新的 `releases/JobApply.app`。源码方式运行则按 README：`backend` 里 `mvn -B -DskipTests package && java -jar target/jobapply-0.0.1-SNAPSHOT.jar`，`frontend` 里 `npm run dev`。
 
 **后端**
 - `domain/ContextUse`（新）：`tokens`、`window`、`parts: List<Part(key, tokens)>`；键 `system` / `tools` / `skills` / `memory` / `state` / `page` / `summary` / `messages`。原 `SessionRepository.ContextUse` 删掉，改用它。
@@ -94,7 +100,7 @@
 **验证**
 - `backend` `mvn -B clean verify`：退出码 0（513 个测试，0 失败）。
 - `frontend` `npm run build`：退出码 0（仅既存的 chunk > 500 kB 警告）。
-- 界面目测、真实运行中面板数值与阈值生效未运行（等用户重新打包后在本机 App 看）。
+- 上下文面板与自动压缩阈值已由用户验收。
 
 **坑点**
 - 明细是估算后按比例校正的：图片附件、工具调用的协议开销等没有单独一类，会按比例摊进各类。
@@ -124,7 +130,7 @@
 - 读取：字节校招岗位详情页（单页应用）`parallel` 读到 2,247 字、`firecrawl` 读到 4,566 字 Markdown，含完整职位描述与要求。
 - 无效 key：DeepSeek / Tavily / 智谱用假 key 均返回 401，归为 key 无效、不回退（auto 下 DeepSeek 401 即停）；`read` 时 DeepSeek 401 记一句后继续用 Parallel 读到。确认了三家的端点与鉴权头可用；有效 key 的返回字段按官方文档实现，未用真实 key 实测。
 - `mvn -B clean verify`：退出码 0（513 + 1 个测试，0 失败）。`npm run build`：退出码 0（仅既存的 chunk > 500 kB 警告）。
-- 未运行：设置浮窗目测、真实 Session 找岗位时是否不再频繁开关页面（等用户重新打包后试）。
+- 2026-12-14 用户已验收 Web Search 设置与 Session 找岗体验。
 
 **坑点**
 - DeepSeek 的 401 回包里会回显打码 key（`****xxxx`），所以 401 / 403 的失败信息只写 HTTP 状态，不带对方回包。
