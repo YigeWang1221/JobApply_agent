@@ -10,8 +10,9 @@ import jobapply.tools.BrowserFillTools;
 import jobapply.tools.ToolOutcome;
 
 /**
- * 打转提醒（agent-runtime.md 7.1「不强制转交」）：浏览器操作在重复时（同一元素连续失败、相同操作相同结果、页面一直不变），
- * 只在 {@code toolAfter} 里给工具结果末尾追加一句「这是第 N 次」，由模型换办法或问用户；不拦、不停。
+ * 打转提醒（agent-runtime.md 7.1「不强制转交」）：浏览器操作在重复时（同一元素连续失败、相同操作相同结果、页面一直不变、
+ * 视觉画面来回打转），只在 {@code toolAfter} 里给工具结果末尾追加一句提醒，由模型换办法或问用户；不拦、不停。
+ * 视觉打转的提醒以「提醒：画面在来回打转（visual_loop）」开头，过程日志记 {@code loop_detected / visual_loop}。
  */
 public final class LoopReminderPlugin implements Plugin {
 
@@ -39,9 +40,9 @@ public final class LoopReminderPlugin implements Plugin {
         }
         return detector.record(action).map(reminder -> {
             if (action.repeated() != null) {
-                log.accept(action.repeated());
+                log.accept(action.repeated().rule(reminder.rule()));
             }
-            return outcome.withText(outcome.result().text() + "\n" + reminder);
+            return outcome.withText(outcome.result().text() + "\n" + reminder.text());
         }).orElse(outcome);
     }
 

@@ -26,14 +26,54 @@ public final class BrowserSession implements AutoCloseable {
     public record TabInfo(int index, String title, String url, boolean inUse, boolean yours, boolean others) {
     }
 
-    /** 本次工具调用的内存画面，不进快照、日志或报告。{@code id} 为 null 时表示只读概览图（不可直接点击）。 */
-    record Frame(String id, int width, int height, byte[] jpeg, String note) {
+    /**
+     * 本次工具调用的内存画面，不进快照、日志或报告。{@code id} 为 null 时表示只读概览图（不可直接点击）。
+     * {@code hash} 是这张画面的 256 位 dHash 感知指纹（P-006 T03，只在内存，给视觉打转检测用），没有时为 null。
+     */
+    record Frame(String id, int width, int height, byte[] jpeg, String note, long[] hash) {
         Frame(String id, int width, int height, byte[] jpeg) {
-            this(id, width, height, jpeg, null);
+            this(id, width, height, jpeg, null, null);
         }
     }
 
-    record Observation(PageSnapshot page, Frame frame) {
+    /** 一次视觉调用的结果：页面快照、可选的新画面，以及与画面分开的动作回执（只观察时为 null）。 */
+    record Observation(PageSnapshot page, Frame frame, Receipt receipt) {
+        Observation(PageSnapshot page, Frame frame) {
+            this(page, frame, null);
+        }
+    }
+
+    /** 点击、滚动等坐标动作做完后画面几乎没变时，附在工具结果里的客观提示（P-006 T03）。 */
+    public static final String NO_VISIBLE_CHANGE = "操作后画面无明显变化，可能点偏或控件未响应。";
+
+    /**
+     * 视觉写动作的回执（P-006 T01），独立于画面返回：弹窗、文件选择框挡图或截图失败时照样准确。
+     *
+     * @param status          {@code succeeded} / {@code skipped} / {@code interrupted} / {@code failed}
+     * @param reason          不是 succeeded 时的原因：{@code stale_context}（画面依据失效：网页重排、用户介入、命中控件已变）、
+     *                        {@code dialog_open}、{@code file_chooser_open}、{@code stopped}、{@code rejected}、{@code error}；
+     *                        succeeded 时为 null
+     * @param done            已执行的步数
+     * @param total           这次调用一共的步数（单步动作为 1）
+     * @param text            给模型的一句回执（已执行 N/M 步、停在哪一步、原因、有没有新图）
+     * @param noVisibleChange 坐标动作做完后目标邻域与整个视口都几乎没变（P-006 T03）
+     * @param timing          同源时钟（{@link System#nanoTime()}）的时间点，供过程日志算四段耗时
+     */
+    record Receipt(String status, String reason, int done, int total, String text, boolean noVisibleChange,
+                   Timing timing) {
+    }
+
+    /**
+     * 一次视觉写动作的时间点（纳秒，{@link System#nanoTime()}，0 表示没有）。只有时间，不含画面与填写内容。
+     *
+     * @param target       目标页 ID
+     * @param frame        动作依据的那张画面
+     * @param frameReadyAt 依据画面交付（渲染完）的时间
+     * @param startedAt    第一步开始执行
+     * @param inputEndedAt 最后一步输入结束
+     * @param newFrameAt   动作后新画面可用；没有新图时为 0
+     */
+    record Timing(String target, String frame, long frameReadyAt, long startedAt, long inputEndedAt, long newFrameAt) {
     }
 
     /** 使用者停下时怎么收拾它的标签页（{@link #leave}）。用户转交的、它切过去用的用户自己的页从不关。 */

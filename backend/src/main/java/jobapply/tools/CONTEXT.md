@@ -18,7 +18,8 @@ Agent 工具网关与外部运行环境接入层：统一封装 `Tool` 定义/�
 | `PlaywrightSession.java` / `PlaywrightLaunch.java` / `OwnerBrowser.java` | 默认模式的 MCP 连接、启动参数、每份任务的会话与标签页管理 |
 | `ChromeSession.java` / `ChromeOwner.java` | Computer Use 模式按 Chrome 目标 ID 认领、转交和释放页面。帧编号只在当前任务的当前页生效 |
 | `ChromeDriver.java` / `ChromePage.java` / `CdpConnection.java` / `CdpSession.java` | 浏览器和标签页接口，Java WebSocket 直接连接用户 Chrome，按会话分发应答、弹框与文件选择事件 |
-| `ChromeComputer.java` / `ChromeView.java` / `ChromeInput.java` / `ChromeVision.java` | 同页导航、无障碍树、表单辅助、截图遮蔽、坐标与键鼠输入 |
+| `ChromeComputer.java` / `ChromeView.java` / `ChromeInput.java` / `ChromeVision.java` | 同页导航、无障碍树、表单辅助、截图遮蔽、坐标与键鼠输入；`ChromeVision` 产出与画面分开的动作回执（P-006） |
+| `FrameDiff.java` | 内存帧轻量像素比较（P-006 T02/T03）：半 CSS 分辨率灰度图、8×8 CSS 块差、稳态判断与 256 位 dHash；只在内存 |
 | `PlaywrightMcpClient.java` | Playwright MCP 进程管理、工具调用与超时/只读检查封装；`control` 跑选下拉 / 设日期脚本，返回 `Control(text, verified)`（状态码 + 简短事实 + 读回结果），失败时抛 `ToolFailed`（状态码 + 选项原文，处理办法在 components skill） |
 | `BrowserLaunch.java` / `BrowserState.java` / `BrowserException.java` | Chrome 调试端点、连接状态机（`connected`/`disconnected`/`stalled`）与异常体系 |
 | `BrowserTools.java` | 浏览器工具定义注册、参数翻译（`translate`）及操作分类 |
@@ -48,7 +49,14 @@ Agent 工具网关与外部运行环境接入层：统一封装 `Tool` 定义/�
 
 ## 关键不变量与注意事项
 - **投递模式互斥（P-005）**。默认投递使用原有 Playwright MCP。开启后不构造 Playwright 会话，不启动 MCP，不注册旧点击和按键工具。投递从工具装配到模型循环退出持有同一驱动，切换需要等待投递或浏览器调用结束。保存后旧页仍打开，需要重新绑定。连接失败不自动换驱动。
-- **投递页纯视觉操作（P-005）**。开启 Computer Use 时收口掉 `browser_fill_form`/`browser_select_option`/`browser_set_date`，填表统一走 `computer_use`（仅保留 `browser_file_upload` 编号上传与限定用于 C 级 `{KEY}` 的 `browser_type`）。`computer_use` 支持 `actions[]` 批动作（`action=batch`，每步照常过提交/敏感检查，遇拒或报错即停并汇报已完成步数）、写动作后 220ms 渲染稳定等待再抓图、全页脱敏缩略概览（`action=overview`，左侧带 `scrollY` 标尺，不可直接点击）与 `action=scroll_to` 纵向直跳；仅精准遮蔽密码框、直接标签命中 C 级词控件及 JVM 内存比对的 `personal.env` 值矩形，临时图只在内存随紧接一轮模型请求发送。
+- **投递页纯视觉操作（P-005）**。开启 Computer Use 时收口掉 `browser_fill_form`/`browser_select_option`/`browser_set_date`，填表统一走 `computer_use`（仅保留 `browser_file_upload` 编号上传与限定用于 C 级 `{KEY}` 的 `browser_type`）。`computer_use` 支持 `actions[]` 批动作（`action=batch`，每步照常过提交/敏感检查，遇拒或报错即停并汇报已完成步数）、写动作后稳态采帧再抓图（P-006 改为短窗内存采样，见下条）、全页脱敏缩略概览（`action=overview`，左侧带 `scrollY` 标尺，不可直接点击）与 `action=scroll_to` 纵向直跳；仅精准遮蔽密码框、直接标签命中 C 级词控件及 JVM 内存比对的 `personal.env` 值矩形，临时图只在内存随紧接一轮模型请求发送。
+- **视觉回执、防重排与视觉信号（P-006 T01–T03）**。`ChromeVision` 把单步动作当一步的批处理，每次写调用产出 `BrowserSession.Receipt`（状态、原因、N/M 步、回执文字、`noVisibleChange`、同源 `System.nanoTime()` 时间点），经 `ChromePage.takeReceipt` → `Observation.receipt` 交给 `BrowserFillTools`，**弹窗、文件选择框挡图或截图失败时回执照样返回**。第一步就被拒绝（`ToolNotAllowedException`，保持守卫记录）、停止或报错仍照旧抛出；其余情况都给回执，一步都没执行时结果状态为 `failed` 且不记填写事件。写动作后不再固定等 220ms：每 30ms 取一张内存 JPEG 采样转灰度，两张基本不变（变化块 ≤ max(3, 0.25%)）就交帧，最长 1.2s；采不到图时退回 220ms。坐标点击类步骤（click / double_click / drag）执行前比对目标 24px 邻域与依据画面的灰度块（≥40% 块变化即重排），`visual.js` 的 `check` 同时报告观察后的真人 `pointerdown` / `keydown` / `wheel`（系统自己发输入的那一小段由 `idle()` 收尾，不算）；重排、用户介入或命中控件已变时跳过剩余步骤并返回最新画面。坐标动作（不含 type/key）全部成功后，目标 32px 邻域零变化且整个视口变化块 ≤ 3 时标记 `noVisibleChange`（点开新标签页时不标）。灰度图、采样与 dHash 只在 JVM 内存，不落盘不进日志。
+  - **给插件识别的三个信号（T04 救援检索依赖，字段名稳定）**：
+    1. **stale_context**：`ToolOutcome.action().visual()` 为 `VisualSignal(status="skipped", reason="stale_context", …)`（`staleContext()` 为真）；结果文字含 `回执：status=skipped reason=stale_context，已执行 N/M 步，第 K 步未执行（原因）…`。
+    2. **无效操作**：`VisualSignal.noVisibleChange == true`；结果文字追加 `系统：操作后画面无明显变化，可能点偏或控件未响应。`（常量 `BrowserSession.NO_VISIBLE_CHANGE`）。
+    3. **视觉打转**：`LoopReminderPlugin` 在结果文字末尾追加一行，以 `提醒：画面在来回打转（visual_loop）` 开头；过程日志记 `kind=loop_detected decision=visual_loop`（常量 `LoopDetector.VISUAL_LOOP`）。`apply.md` 中 `job-page` 排在 `loop-reminder` 之前，同一次 `toolAfter` 里前者看不到这行，可在下一轮读，或自己用 `VisualSignal.frameHash` 判断。
+  - 其他回执状态：`succeeded`；`skipped` + `dialog_open` / `file_chooser_open`；`interrupted` + `stopped`；`failed` + `rejected` / `error`。
+  - **四段耗时**：每次视觉写调用（含 `scroll_to`）在 `run-log.jsonl` 记一行 `kind=timing`，`outcome`=回执状态、`decision`=原因、`note`=`call=… target=… frame=… steps=N/M capture_to_ready_ms=… ready_to_start_ms=… execution_ms=… input_to_frame_ms=… new_frame=true|false no_frame_total=K`（毫秒，缺失为 `-`）。「就绪」取 `Workbench.modelReadyAt`（模型回复收完时）。只有时间与类别，不含画面与填写内容。
 - **桌面输入与图像（P-005）**。`desktop` 工具自装配接入统一 Session（保留简历/候选池/记忆等能力），绑定本次运行与最新 `frame`，支持 `-Djobapply.desktop.socket` 与 `JOBAPPLY_DESKTOP_SOCKET`。`forHistory` 保留普通输入文本并仅对本机密钥真值兜底脱敏。内存敏感核对仅拦截 `.env`/`personal.env` 真值与 `{KEY}` 占位符，不再因普通正文正则误杀整窗；仅在用户接管或主动停止时返回 `Ending.Waiting`，通信异常或部分失败交回模型自行判断。
 - **硬提交守卫**：`BrowserFillTools` 在执行点击前经 `SubmitGuard.click` 拦截提交类按钮（`SELECT_OPTION`/`SET_DATE` 目标为 `button`/`generic` 时同样校验）；文本框回车/`submit: true`/空格提交由 `BrowserToolPolicy` 拒绝。
 - **C 级 `{KEY}` 延迟替换与回遮**：`Workbench` 与对话/日志/报告中仅保留 `{KEY}` 占位符；真实值仅在 `BrowserFillTools.send` 发往 `browser.act` 的瞬间从 `PersonalEnv` 替换（`withRealValues`），且 `BrowserSession` 返回快照/报错/查找结果时经 `SnapshotRedactor` 将真实值重新遮回占位符；`ReflectTools.record` 同样在输出前脱敏。

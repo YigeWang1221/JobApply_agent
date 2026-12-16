@@ -78,7 +78,7 @@
 
 ### 模型如何观察和操作
 
-开启 Computer Use 后，投递工作台在打开申请页后的首次模型请求就附上画面、尺寸、`frame` 和辅助信息。模型按观察结果决定下一步，使用 `computer_use` 的 `observe`、`overview`、`scroll_to`、`batch`、`move`、`click`、`double_click`、`drag`、`scroll`、`type` 或 `key`。坐标以所见图像左上角为原点，动作绑定最新 `frame`（`overview` 与 `scroll_to` 除外）。系统将截图（`Page.captureScreenshot`）和鼠标键盘事件（`Input`）送到同一目标页，不占用桌面鼠标；写动作与批动作末尾短暂等待渲染稳定后自动抓回新画面。
+开启 Computer Use 后，投递工作台在打开申请页后的首次模型请求就附上画面、尺寸、`frame` 和辅助信息。模型按观察结果决定下一步，使用 `computer_use` 的 `observe`、`overview`、`scroll_to`、`batch`、`move`、`click`、`double_click`、`drag`、`scroll`、`type` 或 `key`。坐标以所见图像左上角为原点，动作绑定最新 `frame`（`overview` 与 `scroll_to` 除外）。系统将截图（`Page.captureScreenshot`）和鼠标键盘事件（`Input`）送到同一目标页，不占用桌面鼠标；写动作与批动作末尾在内存里短窗连续采样，画面稳定后自动抓回新画面（P-006）。动作回执（已执行 N/M 步、停止原因）与画面分开返回。
 
 ### 怎样核对填写结果
 

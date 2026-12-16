@@ -98,7 +98,7 @@ final class ChromeSession extends AbstractBrowserEngine {
             PageSnapshot safe = SnapshotRedactor.withoutValues(seen.page(), known);
             Frame frame = seen.frame();
             page.observed(frame);
-            return new Observation(safe, frame);
+            return new Observation(safe, frame, seen.receipt());
         });
     }
 

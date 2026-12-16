@@ -45,6 +45,8 @@
 
 **原生窗口由 Session 独立控制**。用户选择「本机操作」时，`AgentLauncher.desktop` 用 `desktop` Mode 装配 `desktop` 和 `ask_user`，只操作用户指定的原生窗口。Chrome 的设置不影响这个入口。调研、投递、后续、查状态和子任务均没有桌面输入权。原生窗口与 Chrome 视觉投递共用 `BaseAgent`、`AgentLoopEngine` 和支持图像输入及工具调用的主模型。
 
+Chrome 视觉写动作（P-006）的回执与画面分开：`computer_use` 结果先给 `回执：status=succeeded|skipped|interrupted|failed [reason=…]，已执行 N/M 步…`，没有新图时照样准确；画面依据失效（网页重排、用户介入、命中控件变了）时跳过剩余坐标动作，给 `skipped / stale_context` 与最新画面；点击类动作后画面几乎没变时附一句客观提示，由模型自行判断。写动作后用内存短窗采样等画面稳定再交帧。每次视觉写调用在 `run-log.jsonl` 记一行 `timing`（画面→命令就绪、就绪→开始、执行、输入结束→可用新图，及无图累计次数），只有时间与结果类别。字段格式见 `tools/CONTEXT.md`。
+
 文字回执和调用 ID 进入对话。工具调用返回的 JPEG 经本机隐私检查后，只通过内存中的 `ToolOutcome` 传递。`Conversation` 在整批工具结果后按调用 ID 附图，供下一次模型请求使用。Chrome 视觉投递的首张画面随开页观察交给模型。画面不进入附件、持久化对话、压缩摘要、SSE、日志或填写报告。无法可靠遮蔽时说明原因，提供可用的局部画面或结构信息，必要时请用户接管。
 
 macOS 外壳通过 `JOBAPPLY_DESKTOP_SOCKET` 把私有 Unix 域套接字路径交给随它启动的 Java 进程。每个连接收发一行 UTF-8 JSON。请求带运行编号 `run`、独立的请求编号 `id`、动作、观察范围或之前的 `frame`，停止时用另一连接发同一 ID 的 `cancel`。响应的 `status` 记录已完成、部分完成、结果未知或未执行，`text` 给出回执。按需附带 `frame`、`ax`、`image`，其中 `inspection` 只供本机隐私检查。窗口移动、裁剪、缩放和弹窗由外壳按实际窗口与返回画面重新定位。

@@ -117,11 +117,13 @@ final class ChromeOwner {
             input.remove("target");
         }
         BrowserSession.Frame next = page().visual(input, stop, secrets);
+        // 回执在补取弹窗画面前取走，弹窗画面不会冲掉原页动作的进度。
+        BrowserSession.Receipt receipt = page().takeReceipt();
         if (before != null && followPopup(before)) {
             // 新弹窗刚绑定时先等加载就绪再采集画面，原页画面与新页控件绝不混用。
             next = stop.getAsBoolean() ? null : page().visual(Map.of("action", "observe"), stop, secrets);
         }
-        return new BrowserSession.Observation(snapshot(), next);
+        return new BrowserSession.Observation(snapshot(), next, receipt);
     }
 
     /** 只认确实交给了模型的画面。遮值失败、换页及输入中断后，旧坐标立即失效。 */

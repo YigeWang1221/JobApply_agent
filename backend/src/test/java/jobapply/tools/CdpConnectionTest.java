@@ -170,9 +170,17 @@ class CdpConnectionTest {
             assertThat(after.id()).isNotEqualTo(before.id());
             assertThat(ImageIO.read(new ByteArrayInputStream(before.jpeg())).getRGB(0, 0)).isEqualTo(0xff000000);
             assertThat(ImageIO.read(new ByteArrayInputStream(after.jpeg())).getRGB(0, 0)).isEqualTo(0xffffffff);
-            assertThatThrownBy(() -> page.visual(click, () -> false)).isInstanceOf(BrowserException.ToolFailed.class);
-            assertThat(Peer.visual).containsExactly("session-C png", "session-C mouseMoved 10.0 7.0",
+            assertThat(page.takeReceipt()).extracting(BrowserSession.Receipt::status, BrowserSession.Receipt::done)
+                    .containsExactly("succeeded", 1);
+            // 旧画面的坐标不能重放：不发输入，回执为 skipped / stale_context
+            page.visual(click, () -> false);
+            assertThat(page.takeReceipt()).extracting(BrowserSession.Receipt::status, BrowserSession.Receipt::reason,
+                    BrowserSession.Receipt::done).containsExactly("skipped", "stale_context", 0);
+            // 稳态采帧与目标邻域比对用内存 jpeg 采样（不交给模型），这里只核对交付画面与键鼠输入
+            assertThat(Peer.visual.stream().filter(line -> !line.endsWith(" jpeg")).limit(5).toList())
+                    .containsExactly("session-C png", "session-C mouseMoved 10.0 7.0",
                     "session-C mousePressed 10.0 7.0", "session-C mouseReleased 10.0 7.0", "session-C png");
+            assertThat(Peer.visual.stream().filter(line -> line.contains("mouse")).count()).isEqualTo(3);
         }
     }
 

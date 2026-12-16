@@ -301,9 +301,11 @@ public final class BrowserFillTools implements Tool {
         boolean visual = BrowserToolPolicy.VISUAL.equals(tool);
         ObservedPage seen;
         boolean readBack;
+        BrowserSession.Observation visualSeen = null;
         try {
             if (visual) {
-                seen = observed(browser.visual(job(), translated.args(), policy, stopped()));
+                visualSeen = browser.visual(job(), translated.args(), policy, stopped());
+                seen = observed(visualSeen);
                 readBack = visualReadBack(translated, before, seen.page());
             } else {
                 // 只有结构化辅助能在实际发送时替换已登记的占位符。
@@ -345,14 +347,30 @@ public final class BrowserFillTools implements Tool {
             // 点击切换到了新标签页，旧字段的 ref 在新页面没有意义。
             readBack = false;
         }
+        BrowserSession.Receipt receipt = visualSeen == null ? null : visualSeen.receipt();
+        // 一步都没执行（跳过、挡住）：这次调用没有改动页面，按失败交回，不记填写结果
+        boolean executed = receipt == null || receipt.done() > 0;
+        if (!executed) {
+            readBack = false;
+        }
+        // 点开了新标签页时原页画面不变是正常的，不提示无变化
+        boolean noChange = receipt != null && receipt.noVisibleChange() && notice == null;
         SubmitGuard.ClickIntent click = translated.click();
         bench.log(RunLog.Entry.toolCall(session(), bench.step(), tool, ref, Workbench.element(before, ref),
                 click == null ? null : click.purpose(), click == null ? null : click.evidence(),
                 Workbench.page(after), changedPage ? "page_changed" : "ok"));
+        if (receipt != null) {
+            logTiming(call, receipt);
+        }
 
         StringBuilder text = new StringBuilder();
         if (visual) {
-            if (translated.write()) {
+            if (receipt != null) {
+                text.append(SnapshotRedactor.redact(receipt.text()));
+                if (noChange) {
+                    text.append("系统：").append(BrowserSession.NO_VISIBLE_CHANGE);
+                }
+            } else if (translated.write()) {
                 text.append("已发出 ").append(translated.args().get("action")).append(" 动作，请检查新画面。");
             }
             if (!translated.fields().isEmpty()) {
@@ -376,13 +394,43 @@ public final class BrowserFillTools implements Tool {
         // 点开了下拉、级联、日期面板：只给弹出层那一块（C016 F）；判断不了时给整页
         PageSnapshot shown = BrowserToolPolicy.CLICK.equals(tool) || BrowserToolPolicy.TYPE.equals(tool)
                 ? jobapply.harness.context.PopupView.of(before, after, ref).orElse(after) : after;
-        ToolOutcome out = ToolOutcome.done(call, text.toString()).withPage(shown)
+        ToolOutcome.VisualSignal signal = receipt == null ? null : new ToolOutcome.VisualSignal(receipt.status(),
+                receipt.reason(), receipt.done(), receipt.total(), noChange,
+                visualSeen.frame() == null ? null : visualSeen.frame().hash());
+        ToolOutcome out = ToolOutcome.of(call, text.toString(), executed ? AgentRun.ToolResult.DONE
+                        : AgentRun.ToolResult.FAILED).withPage(shown)
                 .observed(new ToolOutcome.BrowserAction(tool, ref, translated.args().toString(), translated.write(),
-                        false, pageText(after), null, RunLog.Entry.loopDetected(session(), bench.step(), "repeat",
-                        tool, ref, Workbench.element(before, ref), Workbench.page(after))));
+                        !executed, executed ? pageText(after) : SnapshotRedactor.redact(receipt.text()), null,
+                        RunLog.Entry.loopDetected(session(), bench.step(), "repeat",
+                        tool, ref, Workbench.element(before, ref), Workbench.page(after)), signal));
         out = out.withImage(seen.image());
-        return translated.write() || !translated.fields().isEmpty()
+        return executed && (translated.write() || !translated.fields().isEmpty())
                 ? out.filled(List.of(new FillEvent.Filled(translated, before, after, readBack))) : out;
+    }
+
+    /**
+     * 四段同源时钟耗时（P-006 T01）记进过程日志：画面→命令就绪、就绪→开始、执行、输入结束→可用新图，另记无图累计次数。
+     * 只有时间、步数与结果类别，不记画面和填写内容。「就绪」取这次模型回复收完的时间（{@link Workbench#modelReadyAt}）。
+     */
+    private void logTiming(AgentRun.ToolCall call, BrowserSession.Receipt receipt) {
+        BrowserSession.Timing t = receipt.timing();
+        long ready = bench.modelReadyAt();
+        boolean noFrame = t.newFrameAt() == 0;
+        int noFrames = noFrame && receipt.done() > 0 ? bench.noFrame() : bench.noFrames();
+        String note = "call=" + call.id() + " target=" + t.target() + " frame=" + t.frame()
+                + " steps=" + receipt.done() + "/" + receipt.total()
+                + " capture_to_ready_ms=" + millis(t.frameReadyAt(), ready)
+                + " ready_to_start_ms=" + millis(ready, t.startedAt())
+                + " execution_ms=" + millis(t.startedAt(), t.inputEndedAt())
+                + " input_to_frame_ms=" + millis(t.inputEndedAt(), t.newFrameAt())
+                + " new_frame=" + !noFrame + " no_frame_total=" + noFrames;
+        bench.log(RunLog.Entry.timing(session(), bench.step(), BrowserToolPolicy.VISUAL, receipt.status(),
+                receipt.reason(), note));
+    }
+
+    /** 两个 {@link System#nanoTime()} 时间点之间的毫秒数；任一缺失或顺序不对时为 {@code -}。 */
+    private static String millis(long from, long to) {
+        return from <= 0 || to <= 0 || to < from ? "-" : String.valueOf((to - from) / 1_000_000);
     }
 
     /** 核对的是控件的实际值，不把点到的选项文字、临近同名字段或已经换页的 ref 当作成功。 */

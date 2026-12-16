@@ -60,6 +60,10 @@ public final class Workbench {
     private final boolean fresh;
     private ApplicationState state;
     private long modelCalls;
+    /** 最近一次模型回复收完的时间（{@link System#nanoTime()}，P-006 T01 「命令就绪」）；还没有时为 0。 */
+    private volatile long modelReadyAt;
+    /** 视觉写动作执行后没取到新图的累计次数（P-006 T01）。 */
+    private int noFrames;
     private long tokens;
     /** 最近一次模型调用的上下文 token、窗口与明细（P-004）。 */
     private long context;
@@ -236,6 +240,7 @@ public final class Workbench {
 
     /** 调了一次模型（{@code UsagePlugin} 每次调模型之后交来统一口径的输入、输出 token）：计数并记过程日志。 */
     public void modelCalled(long in, long out) {
+        modelReadyAt = System.nanoTime();
         modelCalls++;
         tokens += in + out;
         log(RunLog.Entry.modelCall(run.session(), step(), in, out));
@@ -246,6 +251,20 @@ public final class Workbench {
         context = use.tokens();
         window = use.window();
         contextParts = use.parts();
+    }
+
+    /** 最近一次模型回复收完的时间（{@link System#nanoTime()}），给四段耗时算「就绪」；还没有时为 0。 */
+    public long modelReadyAt() {
+        return modelReadyAt;
+    }
+
+    /** 记一次「动作执行了但没取到新图」，返回累计次数。 */
+    public synchronized int noFrame() {
+        return ++noFrames;
+    }
+
+    public synchronized int noFrames() {
+        return noFrames;
     }
 
     public void log(RunLog.Entry entry) {
