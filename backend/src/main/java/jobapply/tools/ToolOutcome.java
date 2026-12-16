@@ -70,9 +70,9 @@ public record ToolOutcome(AgentRun.ToolResult result, PageSnapshot page, Ending 
             return "skipped".equals(status) && "stale_context".equals(reason);
         }
 
-        /** 两张画面的指纹是否可以看成同一画面（汉明距离不超过 256 位里的 12 位）。 */
+        /** 两张画面的指纹是否可以看成同一画面（汉明距离不超过 256 位里的 same_hash_bits 位，默认 12）。 */
         public static boolean sameScreen(long[] a, long[] b) {
-            return a != null && b != null && FrameDiff.distance(a, b) <= FrameDiff.SAME_HASH_BITS;
+            return a != null && b != null && FrameDiff.distance(a, b) <= VisionTuning.current().sameHashBits();
         }
     }
 

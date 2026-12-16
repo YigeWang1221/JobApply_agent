@@ -423,7 +423,8 @@ public final class BrowserFillTools implements Tool {
                 + " ready_to_start_ms=" + millis(ready, t.startedAt())
                 + " execution_ms=" + millis(t.startedAt(), t.inputEndedAt())
                 + " input_to_frame_ms=" + millis(t.inputEndedAt(), t.newFrameAt())
-                + " new_frame=" + !noFrame + " no_frame_total=" + noFrames;
+                + " new_frame=" + !noFrame + " no_frame_total=" + noFrames
+                + (t.vision() == null ? "" : " " + t.vision());
         bench.log(RunLog.Entry.timing(session(), bench.step(), BrowserToolPolicy.VISUAL, receipt.status(),
                 receipt.reason(), note));
     }

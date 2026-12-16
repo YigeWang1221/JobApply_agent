@@ -72,8 +72,11 @@ public final class BrowserSession implements AutoCloseable {
      * @param startedAt    第一步开始执行
      * @param inputEndedAt 最后一步输入结束
      * @param newFrameAt   动作后新画面可用；没有新图时为 0
+     * @param vision       本次像素判断实测值（P-006 第一部分修补）：{@code reflow=… effect_blocks=… effect_patch=… active_blocks=…
+     *                     hash_diff=… settle_ms=… settle_samples=…}，只有数字，没算过为 {@code -}
      */
-    record Timing(String target, String frame, long frameReadyAt, long startedAt, long inputEndedAt, long newFrameAt) {
+    record Timing(String target, String frame, long frameReadyAt, long startedAt, long inputEndedAt, long newFrameAt,
+                  String vision) {
     }
 
     /** 使用者停下时怎么收拾它的标签页（{@link #leave}）。用户转交的、它切过去用的用户自己的页从不关。 */

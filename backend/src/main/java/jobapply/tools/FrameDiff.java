@@ -3,7 +3,7 @@ package jobapply.tools;
 import java.awt.image.BufferedImage;
 
 /**
- * 内存帧的轻量像素比较（P-006 T02/T03）：半 CSS 分辨率灰度图、按 8×8 CSS 像素分块的块差，以及 256 位 dHash 感知指纹。
+ * 内存帧的轻量像素比较（P-006 T02/T03）：半 CSS 分辨率灰度图、按 8×8 CSS 像素分块（全屏网格对齐）的块差，以及 256 位 dHash 感知指纹。
  * 灰度图与指纹只在 JVM 内存里，跟着当前观察走，不落盘、不进日志、不发给模型。
  */
 final class FrameDiff {
@@ -12,10 +12,7 @@ final class FrameDiff {
     static final double SCALE = 0.5;
     /** 块边长（灰度像素，等于 8 CSS 像素）。 */
     private static final int BLOCK = 4;
-    /** 块内平均绝对差超过这个灰度级才算这一块变了（容忍 JPEG 噪声与抗锯齿）。 */
-    private static final int BLOCK_DIFF = 16;
-    /** dHash 两张图相差不超过这么多位算「同一画面」（256 位）。 */
-    static final int SAME_HASH_BITS = 12;
+    /* 块差灰度门槛、dHash 同画面位数等可调参数见 VisionTuning（settings/computer-use.yaml）。 */
 
     private FrameDiff() {
     }
@@ -67,45 +64,66 @@ final class FrameDiff {
         return new Gray(w, h, pixels);
     }
 
-    /** 整个视口的块差。尺寸不同（视口变了）时按全部变化算。 */
-    static Change compare(Gray a, Gray b) {
-        return compare(a, b, 0, 0, a.width(), a.height());
+    /** 全屏分块网格的列数。 */
+    static int columns(Gray g) {
+        return (g.width() + BLOCK - 1) / BLOCK;
     }
 
-    /** CSS 坐标 {@code (x, y)} 周围 {@code radius} CSS 像素邻域的块差。 */
-    static Change around(Gray a, Gray b, double x, double y, int radius) {
+    /** 全屏分块网格的块数（{@code skip} / {@link #changed} 掩码的长度）。 */
+    static int blocks(Gray g) {
+        return columns(g) * ((g.height() + BLOCK - 1) / BLOCK);
+    }
+
+    /** 整个视口的块差，{@code skip} 里为真的块（活动区）不参与。尺寸不同（视口变了）时按全部变化算。 */
+    static Change compare(Gray a, Gray b, int blockDiff, boolean[] skip) {
+        return compare(a, b, 0, 0, a.width(), a.height(), blockDiff, skip, null);
+    }
+
+    /** CSS 坐标 {@code (x, y)} 周围 {@code radius} CSS 像素邻域的块差，{@code skip} 里为真的块不参与。 */
+    static Change around(Gray a, Gray b, double x, double y, int radius, int blockDiff, boolean[] skip) {
         int cx = (int) Math.round(x * SCALE), cy = (int) Math.round(y * SCALE), r = (int) Math.round(radius * SCALE);
-        return compare(a, b, cx - r, cy - r, cx + r, cy + r);
+        return compare(a, b, cx - r, cy - r, cx + r, cy + r, blockDiff, skip, null);
     }
 
-    /** 画面基本静止：变化块不超过 max(3, 总块数的 0.25%)，小转圈、光标闪烁不算动。 */
-    static boolean steady(Gray a, Gray b) {
-        Change change = compare(a, b);
-        return change.changed() <= Math.max(3, change.total() / 400);
+    /** 全屏每一块变没变（按网格下标）；尺寸不同时为 null。滑动窗口用它累计活动区。 */
+    static boolean[] changed(Gray a, Gray b, int blockDiff) {
+        if (a.width() != b.width() || a.height() != b.height()) return null;
+        boolean[] out = new boolean[blocks(a)];
+        compare(a, b, 0, 0, a.width(), a.height(), blockDiff, null, out);
+        return out;
     }
 
-    private static Change compare(Gray a, Gray b, int x0, int y0, int x1, int y1) {
+    /** 区域内按全屏网格对齐的块逐块比较；跳过的块不计入总数。{@code out} 非空时记下每块是否变化。 */
+    private static Change compare(Gray a, Gray b, int x0, int y0, int x1, int y1, int blockDiff, boolean[] skip,
+                                  boolean[] out) {
         int left = Math.max(0, x0), top = Math.max(0, y0);
         int right = Math.min(a.width(), x1), bottom = Math.min(a.height(), y1);
-        int total = Math.max(1, ((right - left + BLOCK - 1) / BLOCK) * ((bottom - top + BLOCK - 1) / BLOCK));
-        if (a.width() != b.width() || a.height() != b.height()) {
-            return new Change(total, total);
-        }
         if (right <= left || bottom <= top) {
             return new Change(0, 0);
         }
-        int changed = 0;
-        for (int by = top; by < bottom; by += BLOCK) {
-            for (int bx = left; bx < right; bx += BLOCK) {
+        int columns = columns(a);
+        boolean[] mask = skip != null && skip.length == blocks(a) ? skip : null;
+        int fromX = left / BLOCK * BLOCK, fromY = top / BLOCK * BLOCK;
+        if (a.width() != b.width() || a.height() != b.height()) {
+            int total = ((right - fromX + BLOCK - 1) / BLOCK) * ((bottom - fromY + BLOCK - 1) / BLOCK);
+            return new Change(total, total);
+        }
+        int changed = 0, total = 0;
+        for (int by = fromY; by < bottom; by += BLOCK) {
+            for (int bx = fromX; bx < right; bx += BLOCK) {
+                int index = (by / BLOCK) * columns + bx / BLOCK;
+                if (mask != null && mask[index]) continue;
                 int diff = 0, n = 0;
-                for (int y = by; y < Math.min(by + BLOCK, bottom); y++) {
-                    for (int x = bx; x < Math.min(bx + BLOCK, right); x++) {
+                for (int y = Math.max(by, top); y < Math.min(by + BLOCK, bottom); y++) {
+                    for (int x = Math.max(bx, left); x < Math.min(bx + BLOCK, right); x++) {
                         diff += Math.abs(a.at(x, y) - b.at(x, y));
                         n++;
                     }
                 }
-                if (n > 0 && diff / n > BLOCK_DIFF) {
+                total++;
+                if (n > 0 && diff / n > blockDiff) {
                     changed++;
+                    if (out != null) out[index] = true;
                 }
             }
         }

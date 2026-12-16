@@ -9,6 +9,7 @@ import jobapply.persistence.PersonalEnv;
 import jobapply.persistence.StorageLayout;
 import jobapply.persistence.StorageMigration;
 import jobapply.tools.BrowserSession;
+import jobapply.tools.VisionTuning;
 import jobapply.tools.WebFetch;
 import jobapply.tools.WebSearch;
 import jobapply.workflow.JobThreadService;
@@ -56,6 +57,8 @@ public class ApplicationConfiguration {
 
     @Bean(destroyMethod = "close")
     BrowserSession browserSession(BrowserProperties properties, BrowserMcpProperties mcp, StorageLayout layout) {
+        // Computer Use 像素判断参数（P-006 第一部分修补）：每次动作按文件修改时间读一次，改完保存下一次动作生效。
+        VisionTuning.use(new ComputerUseSettingsFile(layout)::tuning);
         // 只在连接 Playwright 时写入它的启动脚本。两条路径交付快照前都用占位符替换敏感值。
         return new BrowserSession(properties.toLaunch(), () -> mcp.toLaunch(layout), new PersonalEnv(layout)::values,
                 new ComputerUseSettingsFile(layout).enabled());

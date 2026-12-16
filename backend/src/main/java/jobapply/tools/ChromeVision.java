@@ -33,16 +33,11 @@ final class ChromeVision {
     private static final String SECRET_MASK_GROUP = "jobapply-secret-masks";
     /** 采样拿不到图时退回的固定等待。 */
     private static final long STABILIZE_MS = 220;
-    /** 稳态采帧（P-006 T02）：两次内存采样的间隔与等待上限。连续两张基本不变就交帧，动画中最多等到上限。 */
-    private static final long SETTLE_STEP_MS = 30;
-    private static final long SETTLE_MAX_MS = 1_200;
     private static final long STEP_PAUSE_MS = 60;
-    /** 坐标动作前比对目标邻域（CSS 像素半径）；变化块占比达到这个值就判定页面重排（P-006 T02）。 */
-    private static final int PATCH_RADIUS = 24;
-    private static final double PATCH_MOVED = 0.4;
-    /** 动作后判断「几乎没变」（P-006 T03）：目标邻域半径，以及整个视口允许的零星变化块数（光标闪烁等）。 */
-    private static final int EFFECT_RADIUS = 32;
-    private static final int EFFECT_NOISE_BLOCKS = 3;
+    /*
+     * 稳态采帧间隔与上限、重排检查的邻域半径与比例、「几乎没变」的邻域半径与噪声块数等阈值都在 VisionTuning
+     * （settings/computer-use.yaml，每次动作读一次）；判断时排除 FrameWindow 标出的活动区。
+     */
     private static final Set<String> POINTER = Set.of("move", "click", "double_click", "drag", "scroll");
     private static final Set<String> MOUSE_WRITES = Set.of("click", "double_click", "drag", "scroll");
     private static final Set<String> PATCHED = Set.of("click", "double_click", "drag");
@@ -97,6 +92,11 @@ final class ChromeVision {
     private final ChromeInput input;
     private View previous;
     private BrowserSession.Receipt receipt;
+    /** 本页最近几张灰度采样（滑动窗口），标出动画、轮播、光标等活动区。 */
+    private final FrameWindow window = new FrameWindow();
+    /** 上一张交付画面的 dHash，以及最近一次交付时与它的位差（没有上一张时为 -1）。 */
+    private long[] lastHash;
+    private int lastHashDiff = -1;
 
     ChromeVision(CdpSession session, ChromeInput input) {
         this.session = session;
@@ -140,9 +140,29 @@ final class ChromeVision {
         boolean typed;
         FrameDiff.Gray before;
         Point2D.Double lastPoint;
+        final VisionTuning tuning = VisionTuning.current();
+        /** 本次实测值，写进 timing 日志；没算过为 -1。 */
+        double reflow = -1;
+        int effectBlocks = -1;
+        int effectPatch = -1;
+        int activeBlocks = -1;
+        int hashDiff = -1;
+        long settleMs = -1;
+        int settleSamples = -1;
 
         Progress(int total) {
             this.total = total;
+        }
+
+        String vision() {
+            return "reflow=" + (reflow < 0 ? "-" : String.format(java.util.Locale.ROOT, "%.2f", reflow))
+                    + " effect_blocks=" + num(effectBlocks) + " effect_patch=" + num(effectPatch)
+                    + " active_blocks=" + num(activeBlocks) + " hash_diff=" + num(hashDiff)
+                    + " settle_ms=" + num(settleMs) + " settle_samples=" + num(settleSamples);
+        }
+
+        private static String num(long value) {
+            return value < 0 ? "-" : String.valueOf(value);
         }
 
         void halt(int step, String status, String reason, String why) {
@@ -196,6 +216,10 @@ final class ChromeVision {
             return captureOverview(secrets, stop);
         }
         View ref = previous;
+        if (ref == null) {
+            // frame 代次重置（新页、换页后第一次观察）：旧窗口的活动区不再适用。
+            window.clear();
+        }
         if ("observe".equals(action)) {
             invalidate();
             if (stop.getAsBoolean() || blocker() != null) return null;
@@ -207,6 +231,7 @@ final class ChromeVision {
             if (blocker() != null) throw stale();
             Progress run = new Progress(1);
             run.startedAt = System.nanoTime();
+            window.input();
             scrollTo(args);
             run.inputEndedAt = System.nanoTime();
             run.done = 1;
@@ -254,12 +279,20 @@ final class ChromeVision {
                 } else {
                     Point2D.Double point = POINTER.contains(sub) ? previous.point(step, false) : new Point2D.Double();
                     if (PATCHED.contains(sub)) {
+                        VisionTuning t = run.tuning;
                         FrameDiff.Gray now = sample(previous.viewWidth(), previous.viewHeight());
                         if (run.before == null) run.before = now;
-                        if (now != null && previous.gray() != null
-                                && FrameDiff.around(previous.gray(), now, point.x, point.y, PATCH_RADIUS).ratio() >= PATCH_MOVED) {
-                            run.halt(no, "skipped", "stale_context", "目标附近的画面和依据画面不一样了，页面可能重排");
-                            return;
+                        window.add(now, t);
+                        if (now != null && previous.gray() != null) {
+                            boolean[] active = window.active(t);
+                            run.activeBlocks = FrameWindow.count(active);
+                            double ratio = FrameDiff.around(previous.gray(), now, point.x, point.y, t.reflowRadius(),
+                                    t.blockDiff(), active).ratio();
+                            run.reflow = Math.max(run.reflow, ratio);
+                            if (ratio >= t.reflowRatio()) {
+                                run.halt(no, "skipped", "stale_context", "目标附近的画面和依据画面不一样了，页面可能重排");
+                                return;
+                            }
                         }
                     }
                     String verdict = check(sub, point, stop);
@@ -273,6 +306,7 @@ final class ChromeVision {
                         return;
                     }
                     if (run.startedAt == 0) run.startedAt = System.nanoTime();
+                    window.input();
                     try {
                         if ("type".equals(sub) || "key".equals(sub)) {
                             keyboard(sub, step);
@@ -309,7 +343,7 @@ final class ChromeVision {
         BrowserSession.Frame frame = null;
         if (!stop.getAsBoolean() && blocker() == null) {
             if (run.done > 0 && run.settles) {
-                settle(ref, stop);
+                settle(ref, run, stop);
             }
             if (!stop.getAsBoolean() && blocker() == null) {
                 frame = capture(args.get("crop"), false, ref, secrets, stop);
@@ -320,39 +354,67 @@ final class ChromeVision {
             }
         }
         long newFrameAt = frame == null || previous == null ? 0 : previous.readyAt();
+        if (frame != null) run.hashDiff = lastHashDiff;
         FrameDiff.Gray before = run.before != null ? run.before : ref == null ? null : ref.gray();
-        boolean noChange = frame != null && previous != null && "succeeded".equals(run.status) && run.done > 0
-                && run.lastPoint != null && !run.typed && unchanged(before, previous.gray(), run.lastPoint);
+        boolean effectSeen = frame != null && previous != null && before != null && previous.gray() != null;
+        if (effectSeen) {
+            measureEffect(run, before, previous.gray());
+        }
+        // 目标邻域（排除活动区）一块都没变，整个视口也只有零星几块变化。
+        boolean noChange = effectSeen && "succeeded".equals(run.status) && run.done > 0
+                && run.lastPoint != null && !run.typed
+                && run.effectPatch == 0 && run.effectBlocks <= run.tuning.effectNoiseBlocks();
         receipt = new BrowserSession.Receipt(run.status, run.reason, run.done, run.total,
                 run.text(frame == null, blocker()), noChange,
                 new BrowserSession.Timing(session.targetId(), ref == null ? null : ref.frame(),
-                        ref == null ? 0 : ref.readyAt(), run.startedAt, run.inputEndedAt, newFrameAt));
+                        ref == null ? 0 : ref.readyAt(), run.startedAt, run.inputEndedAt, newFrameAt, run.vision()));
         return frame;
     }
 
-    /** 目标邻域一块都没变，整个视口也只有零星几块变化。 */
-    private static boolean unchanged(FrameDiff.Gray before, FrameDiff.Gray after, Point2D.Double point) {
-        return before != null && after != null
-                && FrameDiff.around(before, after, point.x, point.y, EFFECT_RADIUS).none()
-                && FrameDiff.compare(before, after).changed() <= EFFECT_NOISE_BLOCKS;
+    /** 动作前后两张灰度图排除活动区后的整屏变化块数与目标邻域变化块数。 */
+    private void measureEffect(Progress run, FrameDiff.Gray before, FrameDiff.Gray after) {
+        VisionTuning t = run.tuning;
+        boolean[] active = window.active(t);
+        run.activeBlocks = FrameWindow.count(active);
+        run.effectBlocks = FrameDiff.compare(before, after, t.blockDiff(), active).changed();
+        if (run.lastPoint != null) {
+            run.effectPatch = FrameDiff.around(before, after, run.lastPoint.x, run.lastPoint.y, t.effectRadius(),
+                    t.blockDiff(), active).changed();
+        }
     }
 
-    /** 短窗连续采帧：两张内存采样基本不变就提前交帧，动画、展开中延后到稳定或上限。采不到图时退回固定等待。 */
-    private void settle(View ref, BooleanSupplier stop) {
+    /**
+     * 短窗连续采帧：两张内存采样（排除活动区）基本不变就提前交帧，动画、展开中延后到稳定或上限。采不到图时退回固定等待。
+     * 只把最后一张放进滑动窗口，中间那些含动作过渡效果，不拿来判活动区。
+     */
+    private void settle(View ref, Progress run, BooleanSupplier stop) {
+        VisionTuning t = run.tuning;
         int vw = ref == null ? 0 : ref.viewWidth(), vh = ref == null ? 0 : ref.viewHeight();
-        long deadline = System.nanoTime() + SETTLE_MAX_MS * 1_000_000;
-        pause(SETTLE_STEP_MS, stop);
+        long begin = System.nanoTime();
+        long deadline = begin + t.settleMaxMs() * 1_000_000L;
+        boolean[] active = window.active(t);
+        int jitter = window.jitter(active);
+        pause(t.settleStepMs(), stop);
         FrameDiff.Gray last = sample(vw, vh);
         if (last == null) {
-            pause(STABILIZE_MS - SETTLE_STEP_MS, stop);
+            pause(STABILIZE_MS - t.settleStepMs(), stop);
+            run.settleSamples = 0;
+            run.settleMs = (System.nanoTime() - begin) / 1_000_000;
             return;
         }
+        int samples = 1;
         while (!stop.getAsBoolean() && System.nanoTime() < deadline) {
-            pause(SETTLE_STEP_MS, stop);
+            pause(t.settleStepMs(), stop);
             FrameDiff.Gray next = sample(vw, vh);
-            if (next == null || FrameDiff.steady(last, next)) return;
+            if (next == null) break;
+            samples++;
+            boolean steady = FrameWindow.steady(last, next, t, active, jitter);
             last = next;
+            if (steady) break;
         }
+        window.add(last, t);
+        run.settleSamples = samples;
+        run.settleMs = (System.nanoTime() - begin) / 1_000_000;
     }
 
     /** 只在内存里比较用的低质量整视口截图，转成灰度后立即丢掉原图，不遮蔽也从不交给模型。 */
@@ -515,8 +577,12 @@ final class ChromeVision {
             byte[] jpeg = render(raw, next, sx, sy, masks);
             if (jpeg == null || stop.getAsBoolean()) return null;
             previous = next.ready(System.nanoTime());
+            window.add(gray, VisionTuning.current());
+            long[] hash = FrameDiff.dHash(gray);
+            lastHashDiff = lastHash == null ? -1 : FrameDiff.distance(lastHash, hash);
+            lastHash = hash;
             String note = scrollHeight > vh ? "当前纵向位置 y=" + scrollY + "/" + scrollHeight + "。" : null;
-            return new BrowserSession.Frame(next.frame(), w, h, jpeg, note, FrameDiff.dHash(gray));
+            return new BrowserSession.Frame(next.frame(), w, h, jpeg, note, hash);
         } catch (IOException | IllegalArgumentException | BrowserException.ToolFailed | BrowserException.Stalled e) {
             // 页面正在跳转、未绘制的后台页或图像无法解码等情况下静默降级为仅返回结构化观察，异常中可能包含图像数据。
             return null;
