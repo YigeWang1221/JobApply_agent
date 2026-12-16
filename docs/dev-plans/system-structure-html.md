@@ -44,3 +44,14 @@
 - 未运行：用户在自己浏览器中目测验收。
 - `issues.html` 记录 D1–D27 文档/代码分歧与 K1–K11 已知坑，只报告未修改；其中 D16（Mode 的 `tool-call-limit` 运行时不生效，子运行沿用父运行上限）是行为问题，是否修由用户决定。
 - 坑：并行子代理共用 scratchpad 会互相覆盖临时文件，之后并行时每个子代理用独立子目录。
+
+### 2026-12-16 同步 P-004 / P-005（纯视觉 Computer Use + macOS 原生桌面 + 实测对比）
+
+- 更新 `docs/system-design/html/` 全部 6 页单文件 HTML，与当前 `main` 代码对齐：
+  - `index.html`：升级为 Playwright MCP / Chrome CDP Computer Use 双驱动互斥拓扑 + macOS Swift 桌面桥（`DesktopBridge.swift` 等），并加入 Playwright MCP vs Chrome Computer Use 实测效率对比表（脱敏日志统计）。
+  - `backend_layers.html`：同步 9 个包最新文件数（295 个 Java 文件）、双驱动 `AbstractBrowserEngine`/`ChromeSession`/`CdpConnection`/`ChromeVision`/`DesktopTools`、`DesktopPlugin`/`ContextMeterPlugin`、设置接口与真实依赖矩阵。
+  - `agent_runtime.html`：补充内存图像观察通路（每轮清空不落盘）、12 个工具集（含 `desktop` 与纯视觉收口后的 `browser-fill`）、8 个内置 Mode（无独立 `desktop.md` / `apply-computer-use.md`）、`overview`/`scroll_to`/`batch` + 220ms 稳定等待与 `visual.js` 精准遮蔽。
+  - `flows.html`：更新填表流程为 Playwright / 纯视觉 Computer Use 双分支，新增「本机操作」泳道 tab，同步 P-004 插话/排队与 Web Search 三层读取。
+  - `state_and_data.html`：补齐 `settings/{computer-use,compaction,web-search}.yaml`、`ModelPresets` 512k/400k 窗口与设置页覆盖、`session.md` 上下文占用字段，明确视觉观察图仅内存流转不落盘。
+  - `issues.html`：同步 `dev-tree.md` 最新任务状态（24/31 done），标记已解决项（含 `K7` 上下文窗口、`D9`/`D10`/`D12`/`D26`），补录 P-005 已修坑（`K12` 假接管、`K13` 纯视觉提速）与环境坑（`K14` 无签名 TCC 假开启）。
+- 已运行：6 页 `SUITE SHARED`（CSS + JS）md5 逐字节一致校验、全部 `<script>` `node --check`、全部图拓扑 `NODES`/`EDGES`/`TOUR`/`start` 校验与全量代码路径存在性校验。

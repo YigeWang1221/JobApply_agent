@@ -322,7 +322,7 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
           <tr><td><code>SubRun.status</code></td><td>running、done、stopped、failed</td><td><span class="path">backend/src/main/java/jobapply/domain/SubRun.java</span></td><td><code>SubagentExecutor</code> 写 <code>subruns/&lt;subId&gt;.json</code>（<code>SubRunStore</code>）</td></tr>
           <tr><td><code>SessionRunner.Status</code></td><td>running、idle、interrupted</td><td><span class="path">backend/src/main/java/jobapply/workflow/SessionRunner.java</span></td><td>对话 Session 的状态，按运行表和 transcript 现算</td></tr>
           <tr><td><code>RunTable.State</code></td><td>QUEUED、RUNNING</td><td><span class="path">backend/src/main/java/jobapply/workflow/RunTable.java</span></td><td>只在内存。三张表：<code>JobThreadService</code>（lane <code>apply</code> / <code>followup</code>）、<code>SessionRunner</code>（lane <code>session</code>）、<code>StatusCheckBatch</code>（lane <code>batch</code> / <code>single</code>）；<code>dispatch</code> 按 lane 数名额和同站限流</td></tr>
-          <tr><td><code>BrowserState.state</code></td><td>not_connected、connecting、connected、stalled、disconnected</td><td><span class="path">backend/src/main/java/jobapply/tools/BrowserState.java</span></td><td>全应用一份，只在内存，由 <code>BrowserSession.moveTo</code> 改；<code>generation</code> 每次连上加一</td></tr>
+          <tr><td><code>BrowserState.state</code></td><td>not_connected、connecting、connected、stalled、disconnected</td><td><span class="path">backend/src/main/java/jobapply/tools/BrowserState.java</span></td><td>全应用一份，只在内存，由 <code>AbstractBrowserEngine.moveTo</code> 改（Playwright / Chrome 驱动经 <code>BrowserSession</code> 切换）；<code>generation</code> 每次连上加一</td></tr>
           <tr><td><code>LoopEvent</code></td><td>Started、PageShown、Heard、RoundDone、LimitReached、Finished</td><td><span class="path">backend/src/main/java/jobapply/harness/runtime/LoopEvent.java</span></td><td><code>AgentLoopEngine</code> 发出，插件链 <code>PluginChain</code> 监听；不存盘</td></tr>
           <tr><td><code>LoopEnd</code></td><td>Answered、Stopped、Ended(Ending)、Summarized</td><td><span class="path">backend/src/main/java/jobapply/harness/runtime/LoopEnd.java</span></td><td>一次循环怎么结束；<code>Ending</code> 有 AskUser、Finish、Disconnected、Waiting（<span class="path">backend/src/main/java/jobapply/tools/Ending.java</span>）</td></tr>
         </tbody>
@@ -396,6 +396,11 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
         <p><code>settings/.env</code>、<code>settings/personal.env</code>、<code>chatgpt-auth.json</code> 权限 600，值不进异常和日志；开发代理不读不改（见 <code>dev-limit.md</code>）。</p>
         <span class="path">backend/src/main/java/jobapply/persistence/EnvFile.java</span>
       </div>
+      <div class="section-card">
+        <h3>视觉观察图仅内存流转</h3>
+        <p>Chrome Computer Use 画面与 macOS 原生窗口截图只在内存中随紧接一轮模型请求发送（<code>AgentLoopEngine</code> 每调完一次模型即清空），绝不写入 <code>runs/*.json</code>、<code>transcript.jsonl</code>、<code>events.jsonl</code>、<code>fill-report.*</code> 或 <code>attachments/</code>（实测日志 <code>base64_hits = 0</code>，优化版单次运行日志 114 KB）。</p>
+        <span class="path">backend/src/main/java/jobapply/harness/runtime/AgentLoopEngine.java</span>
+      </div>
     </div>
 
     <h2>文件清单</h2>
@@ -410,9 +415,9 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
           <tr><td><code>…/jobs/&lt;id&gt;/compactions.jsonl</code></td><td>jsonl，只追加</td><td><code>SessionCompactions</code>（<code>CompactionPlugin</code>）</td><td><code>SessionCompactions</code></td></tr>
           <tr><td><code>…/jobs/&lt;id&gt;/rounds/&lt;seq&gt;-&lt;type&gt;.md</code></td><td>md</td><td><code>RoundLedger</code></td><td><code>ReviewWriter</code>、<code>JobController</code></td></tr>
           <tr><td><code>…/jobs/&lt;id&gt;/followup/</code>（<code>transcript.jsonl</code>、<code>followup.md</code>、<code>attachments/</code>）</td><td>jsonl + md</td><td><code>JobThreadStore</code></td><td><code>JobThreadStore</code>、<code>FollowupController</code></td></tr>
-          <tr><td><code>runs/&lt;job-id&gt;.json</code></td><td>json（<code>AgentRun</code>）</td><td><code>JobThreadStore.saveRun</code></td><td><code>JobThreadStore.findRun</code></td></tr>
-          <tr><td><code>projects/&lt;p&gt;/sessions/&lt;id&gt;/session.md</code></td><td>md + frontmatter</td><td><code>SessionRepository</code>；tags / jobs 由 <code>DerivedFiles</code></td><td><code>SessionRepository</code></td></tr>
-          <tr><td><code>…/sessions/&lt;id&gt;/transcript.jsonl</code></td><td>jsonl，只追加</td><td><code>SessionRepository</code></td><td><code>SessionRepository</code></td></tr>
+          <tr><td><code>runs/&lt;job-id&gt;.json</code></td><td>json（<code>AgentRun</code>，不含视觉截图）</td><td><code>JobThreadStore.saveRun</code></td><td><code>JobThreadStore.findRun</code></td></tr>
+          <tr><td><code>projects/&lt;p&gt;/sessions/&lt;id&gt;/session.md</code></td><td>md + frontmatter（含 P-004 <code>context_tokens</code> / <code>context_window</code> / <code>context_parts</code>）</td><td><code>SessionRepository</code>；tags / jobs 由 <code>DerivedFiles</code></td><td><code>SessionRepository</code></td></tr>
+          <tr><td><code>…/sessions/&lt;id&gt;/transcript.jsonl</code></td><td>jsonl，只追加（不含视觉截图）</td><td><code>SessionRepository</code></td><td><code>SessionRepository</code></td></tr>
           <tr><td><code>…/sessions/&lt;id&gt;/compactions.jsonl</code></td><td>jsonl，只追加</td><td><code>SessionCompactions</code></td><td><code>SessionCompactions</code></td></tr>
           <tr><td><code>…/sessions/&lt;id&gt;/pages/</code>、<code>attachments/</code></td><td>文本 / 原文件</td><td><code>SessionPages</code>、<code>AttachmentStore</code></td><td>同左</td></tr>
           <tr><td><code>projects/&lt;p&gt;/subruns/&lt;subId&gt;.json</code></td><td>json（<code>SubRun</code>）</td><td><code>SubRunStore</code>（<code>SubagentExecutor</code>）</td><td><code>SubRunStore</code>（<code>SubRunController</code>）</td></tr>
@@ -422,14 +427,16 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
           <tr><td><code>jobs-index.md</code>、<code>exports/applications.csv</code></td><td>md、csv，生成文件</td><td><code>TrackerWriter</code>（经 <code>DerivedFiles</code>）</td><td>用户</td></tr>
           <tr><td><code>base/facts.md</code> 等</td><td>md</td><td><code>FactsFile</code>（<code>FactWriter</code>）、<code>AssetRegistry</code>、<code>LedgerFile</code> 等</td><td><code>ProfileResolver</code> 等</td></tr>
           <tr><td><code>base/import-runs/&lt;id&gt;.json</code></td><td>json</td><td><code>ImportRunStore</code></td><td><code>ImportRunStore</code></td></tr>
-          <tr><td><code>settings/*.yaml</code></td><td>yaml</td><td><code>ModelSettingsFile</code>、<code>WorkerSettingsFile</code>、<code>CheckSettingsFile</code>、<code>ToolCallsFile</code></td><td>同左</td></tr>
-          <tr class="fail-row"><td><code>settings/.env</code>、<code>settings/personal.env</code>、<code>settings/chatgpt-*.json</code></td><td>env / json，权限 600</td><td><code>EnvFile</code>、<code>PersonalEnv</code>、<code>ChatGptTokenStore</code></td><td>同左（开发代理不读）</td></tr>
+          <tr><td><code>settings/models.yaml</code></td><td>yaml</td><td><code>ModelSettingsFile</code>（经 <code>ModelSettingsService</code> / <code>ModelSettingsController</code>，设置页可覆盖或清空 <code>contextWindow</code>）</td><td>同左；默认窗口见 <code>ModelPresets.contextWindow</code>（已覆盖 <code>deepseek-v4</code> 512k、<code>gpt-5</code> / <code>gpt-6</code> 400k 等）</td></tr>
+          <tr><td><code>settings/computer-use.yaml</code>、<code>compaction.yaml</code>、<code>web-search.yaml</code></td><td>yaml</td><td><code>ComputerUseSettingsFile</code>（Chrome Computer Use 全局开关，默认 <code>false</code>）、<code>CompactionSettingsFile</code>（自动压缩阈值 0.3–0.95，默认 <code>0.8</code>）、<code>WebSearchSettingsFile</code>（Web Search 提供方，默认 <code>auto</code>）</td><td>同左</td></tr>
+          <tr><td><code>settings/workers.yaml</code>、<code>checks.yaml</code>、<code>tool-calls.yaml</code></td><td>yaml</td><td><code>WorkerSettingsFile</code>、<code>CheckSettingsFile</code>、<code>ToolCallsFile</code></td><td>同左</td></tr>
+          <tr class="fail-row"><td><code>settings/.env</code>、<code>settings/personal.env</code>、<code>settings/chatgpt-*.json</code></td><td>env / json，权限 600</td><td><code>EnvFile</code>（含模型与 Web Search API key）、<code>PersonalEnv</code>、<code>ChatGptTokenStore</code></td><td>同左（开发代理不读）</td></tr>
           <tr><td><code>playbook/skills/**/SKILL.md</code></td><td>md + frontmatter</td><td><code>PlaybookSeeder</code>（预置）、<code>MemoryWriter</code></td><td><code>SkillCatalog</code>、<code>SkillLibrary</code></td></tr>
           <tr><td><code>playbook/sites/&lt;host&gt;.md</code>、<code>companies/&lt;company&gt;.md</code>、<code>review/lessons.md</code></td><td>md</td><td><code>SiteNotes</code>、<code>MemoryNotes</code></td><td><code>MemoryNotes</code>、上下文插件</td></tr>
           <tr><td><code>review/questions.md</code>、<code>review/companies/</code></td><td>md，生成文件</td><td><code>ReviewWriter</code></td><td><code>ExperienceSources</code>、<code>FollowupContextPlugin</code></td></tr>
           <tr><td><code>modes/&lt;name&gt;.md</code></td><td>md</td><td>用户手写</td><td><code>Modes</code>（同名覆盖内置 <code>classpath:modes/</code>）</td></tr>
           <tr><td><code>browser/sites.md</code></td><td>md</td><td><code>SiteRegistry</code></td><td><code>SiteRegistry</code></td></tr>
-          <tr><td><code>uploads/&lt;job-id&gt;/</code></td><td>原文件副本</td><td><code>UploadArea</code>（复核 SHA-256）</td><td>浏览器 MCP（上传）</td></tr>
+          <tr><td><code>uploads/&lt;job-id&gt;/</code></td><td>原文件副本</td><td><code>UploadArea</code>（复核 SHA-256）</td><td>浏览器驱动（Playwright MCP 与 Chrome Computer Use 共用上传暂存区）</td></tr>
           <tr><td><code>cache/</code>（<code>web/</code>、<code>playwright-mcp/</code>、<code>rag/</code>、<code>lead-groups.json</code>）</td><td>可随时删</td><td><code>WebFetch</code>、MCP 进程、经验检索</td><td>同左</td></tr>
           <tr><td><code>.migrations/p003-&lt;时间&gt;/</code></td><td>迁移前原文件</td><td><code>StorageMigration</code></td><td>人工恢复</td></tr>
           <tr><td><code>.trash/&lt;时间&gt;-&lt;类型&gt;-&lt;id&gt;/</code></td><td>原样目录 + <code>RESTORE.md</code></td><td><code>Trash</code></td><td><code>StorageLayout.trashedSession</code> 等</td></tr>
@@ -1056,10 +1063,10 @@ var FS_INFO = {
   },
   settings: {
     kicker: "设置", title: "settings/",
-    paths: [PER + "ModelSettingsFile.java", PER + "WorkerSettingsFile.java", PER + "CheckSettingsFile.java", PER + "ToolCallsFile.java", PER + "EnvFile.java", PER + "PersonalEnv.java", PER + "ChatGptTokenStore.java"],
+    paths: [PER + "ModelSettingsFile.java", PER + "ComputerUseSettingsFile.java", PER + "CompactionSettingsFile.java", PER + "WebSearchSettingsFile.java", PER + "WorkerSettingsFile.java", PER + "CheckSettingsFile.java", PER + "ToolCallsFile.java", PER + "EnvFile.java", PER + "PersonalEnv.java", PER + "ChatGptTokenStore.java"],
     one: "应用设置与密钥文件。",
-    io: [["yaml", "<code>models.yaml</code>、<code>workers.yaml</code>（并发数）、<code>checks.yaml</code>（查状态间隔）、<code>tool-calls.yaml</code>（工具调用上限）"], ["密钥（600）", "<code>.env</code>（API key）、<code>personal.env</code>（C 级真实值）、<code>chatgpt-auth.json</code>；<code>chatgpt-client.json</code> 不是密钥"]],
-    points: ["密钥文件开发代理不读、不改、不建；验证只看变量名、行数或退出码（<code>dev-limit.md</code>）。"]
+    io: [["yaml", "<code>models.yaml</code>、<code>computer-use.yaml</code>（Chrome Computer Use 全局开关，默认 <code>false</code>）、<code>compaction.yaml</code>（自动压缩阈值 0.3–0.95，默认 <code>0.8</code>）、<code>web-search.yaml</code>（Web Search 提供方，默认 <code>auto</code>）、<code>workers.yaml</code>（并发数）、<code>checks.yaml</code>（查状态间隔）、<code>tool-calls.yaml</code>（工具调用上限）"], ["密钥（600）", "<code>.env</code>（模型与 Web Search API key）、<code>personal.env</code>（C 级真实值）、<code>chatgpt-auth.json</code>；<code>chatgpt-client.json</code> 不是密钥"]],
+    points: ["<code>models.yaml</code> 默认窗口由 <code>ModelPresets.contextWindow</code> 提供（已覆盖 <code>deepseek-v4</code> = 512k、<code>gpt-5</code> / <code>gpt-6</code> = 400k 等）；设置页「模型 → 用途分配」已开放可选 <code>contextWindow</code> 覆盖与清空回退默认（<span class=\"path\">backend/src/main/java/jobapply/config/ModelPresets.java</span>、<span class=\"path\">backend/src/main/java/jobapply/config/ModelSettingsService.java</span>、<span class=\"path\">backend/src/main/java/jobapply/api/ModelSettingsController.java</span>、<span class=\"path\">frontend/src/pages/ModelSettings.tsx</span>）。", "<code>web-search.yaml</code> 只保存提供方名，各家搜索 API key 由 <code>WebSearchSettingsFile</code> 经 <code>EnvFile</code> 存入 <code>settings/.env</code>（权限 600）。", "密钥文件开发代理不读、不改、不建；验证只看变量名、行数或退出码（<code>dev-limit.md</code>）。"]
   },
   playbook: {
     kicker: "流程记忆", title: "playbook/ + modes/",
@@ -1088,10 +1095,10 @@ var FS_INFO = {
   },
   runs: {
     kicker: "运行记录", title: "runs/&lt;job&gt;.json",
-    paths: [PER + "JobThreadStore.java", "backend/src/main/java/jobapply/domain/AgentRun.java"],
+    paths: [PER + "JobThreadStore.java", "backend/src/main/java/jobapply/domain/AgentRun.java", "backend/src/main/java/jobapply/harness/runtime/AgentLoopEngine.java"],
     one: "投递段的运行记录（<code>AgentRun</code>）：对话、申请状态、给用户的话、用量、最后的页面。每轮后存一次，中断后接着做。",
     io: [["写", "<code>JobThreadStore.saveRun</code>"], ["读", "<code>JobThreadStore.findRun</code>"], ["状态", "文件里只有 running / waiting_user / ready / failed；queued、interrupted、done 由 <code>JobThreadService.status</code> 现算"]],
-    points: ["放在根目录、按 job id 命名，不在 <code>jobs/&lt;id&gt;/</code> 里；后续段在 <code>jobs/&lt;id&gt;/followup/</code>，两段不合并。"]
+    points: ["放在根目录、按 job id 命名，不在 <code>jobs/&lt;id&gt;/</code> 里；后续段在 <code>jobs/&lt;id&gt;/followup/</code>，两段不合并。", "视觉观察图（Chrome Computer Use 画面与 macOS 原生窗口截图）仅在内存中随紧接一轮模型请求流转，不写入 <code>runs/*.json</code>、<code>transcript.jsonl</code>、<code>events.jsonl</code>、<code>fill-report.*</code> 或 <code>attachments/</code>（实测日志 <code>base64_hits = 0</code>，优化版单次运行日志 114 KB）。"]
   },
   usage: {
     kicker: "运行记录", title: "usage/",
@@ -1111,7 +1118,7 @@ var FS_INFO = {
     kicker: "暂存与缓存", title: "uploads/ cache/ model/ browser/",
     paths: [PER + "UploadArea.java", PER + "SiteRegistry.java", "backend/src/main/java/jobapply/config/BrowserMcpProperties.java"],
     one: "上传暂存、可删的缓存、本地嵌入模型、站点登录登记。",
-    io: [["uploads/&lt;job&gt;/", "原件的等字节副本（<code>UploadArea</code> 复核 SHA-256），浏览器 MCP 只允许读这里；<code>attachments/</code> 是工作台附件"], ["cache/", "<code>web/</code>（<code>WebFetch</code>）、<code>playwright-mcp/</code>（每次连接和关闭时清空）、<code>rag/</code>、<code>lead-groups.json</code>"], ["其它", "<code>model/RAG/</code>（第一次用时下载）、<code>browser/sites.md</code>（<code>SiteRegistry</code>）"]]
+    io: [["uploads/&lt;job&gt;/", "原件的等字节副本（<code>UploadArea</code> 复核 SHA-256），Playwright MCP 与 Chrome Computer Use 共用的上传暂存区；<code>attachments/</code> 是工作台附件"], ["cache/", "<code>web/</code>（<code>WebFetch</code>）、<code>playwright-mcp/</code>（每次连接和关闭时清空）、<code>rag/</code>、<code>lead-groups.json</code>"], ["其它", "<code>model/RAG/</code>（第一次用时下载）、<code>browser/sites.md</code>（<code>SiteRegistry</code>）"]]
   },
   jobs: {
     kicker: "岗位与申请", title: "jobs/&lt;id&gt;/",
@@ -1123,8 +1130,9 @@ var FS_INFO = {
   sessions: {
     kicker: "对话", title: "sessions/&lt;id&gt;/",
     paths: [PER + "SessionRepository.java", PER + "SessionCompactions.java", PER + "SessionPages.java"],
-    one: "一次对话：调研、投递、复盘的任意组合。",
-    io: [["文件", "<code>session.md</code>、<code>transcript.jsonl</code>（原文不压缩）、<code>compactions.jsonl</code>（压缩断点，只追加）、<code>pages/</code>、<code>attachments/</code>"], ["写", "<code>SessionRepository</code>；<code>session.md</code> 的 tags / jobs 由 <code>DerivedFiles</code>；断点由 <code>CompactionPlugin</code>"]]
+    one: "一次对话：调研、投递、复盘或 macOS 本机操作的任意组合。",
+    io: [["文件", "<code>session.md</code>（frontmatter 含 P-004 上下文占用 <code>context_tokens</code> / <code>context_window</code> / <code>context_parts</code>）、<code>transcript.jsonl</code>（原文不压缩，不落盘视觉截图）、<code>compactions.jsonl</code>（压缩断点，只追加）、<code>pages/</code>、<code>attachments/</code>"], ["写", "<code>SessionRepository</code>；<code>session.md</code> 的 tags / jobs 由 <code>DerivedFiles</code>；断点由 <code>CompactionPlugin</code>"]],
+    points: ["<code>SessionRepository.writeContext</code> / <code>context</code> 读写 <code>context_tokens</code>、<code>context_window</code>、<code>context_parts</code>（类别键 → token 数），供前端上下文占用面板展示明细。", "macOS 原生窗口截图仅在内存中随紧接一轮模型请求流转，不写入 <code>transcript.jsonl</code> 或 <code>attachments/</code>。"]
   },
   subruns: {
     kicker: "运行记录", title: "subruns/",

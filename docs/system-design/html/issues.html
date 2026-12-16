@@ -239,7 +239,7 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
 <main class="wrap">
   <header class="page-head">
     <h1>问题与分歧</h1>
-    <p class="sub">定位问题用的一页：设计文档和当前代码哪里说的不一样、两份交接记录里写下的已知坑现在还在不在、<code>dev-tree.md</code> 里还开着的任务卡在哪个验证门禁。每一条都写了文档行号和代码路径，并标明是否已经打开代码核对过。这里只记录和给建议，改不改文档、改不改代码由用户决定。</p>
+    <p class="sub">定位问题用的一页：设计文档和当前代码哪里说的不一样、各阶段交接记录（P-002、P-003、P-005）里写下的已知坑现在还在不在、<code>dev-tree.md</code> 里还开着的任务卡在哪个验证门禁。每一条都写了文档行号和代码路径，并标明是否已经打开代码核对过。这里只记录和给建议，改不改文档、改不改代码由用户决定。</p>
   </header>
 
   <nav class="tabs">
@@ -276,10 +276,10 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
         <thead><tr><th>编号</th><th>问题</th><th>为什么重要</th></tr></thead>
         <tbody>
           <tr class="fail-row"><td>D16</td><td>Mode 里写的 <code>tool-call-limit</code> 不生效，子运行沿用父运行的上限</td><td>唯一一条会改变运行行为的：上限只由调用方决定（投递段 150、对话 40），Mode 文件里改 <code>per-run</code> / <code>per-message</code> 没有任何效果；从投递段派生的 <code>resume-match</code>、<code>reflect</code> 子运行拿到的是 150 而不是它们 Mode 里写的每条消息上限。排查「为什么子任务跑了那么多步」时会找错地方。</td></tr>
-          <tr class="fail-row"><td>D2</td><td>文档里的「6 个 Capability Plugins」在代码里不存在</td><td>讲解和改代码时最容易被带偏：能力其实分成 11 个工具集（<span class="path">backend/src/main/java/jobapply/harness/runtime/ToolRegistry.java</span>）和 10 个上下文插件（<span class="path">backend/src/main/java/jobapply/harness/plugins/</span>），两套概念完全不同。四份文档都这样写；同一批文档里的 <code>SegmentBoundary</code>（D3）也是同类问题。</td></tr>
+          <tr class="fail-row"><td>D2</td><td>文档里的「6 个 Capability Plugins」在代码里不存在</td><td>讲解和改代码时最容易被带偏：能力其实分成 12 个工具集（<span class="path">backend/src/main/java/jobapply/harness/runtime/ToolRegistry.java</span>，含 P-005 新增 <code>desktop</code>）和 12 个插件类（<span class="path">backend/src/main/java/jobapply/harness/plugins/</span>，含 P-004 <code>ContextMeterPlugin</code> 与 P-005 <code>DesktopPlugin</code>），两套概念完全不同。四份文档都这样写；同一批文档里的 <code>SegmentBoundary</code>（D3）也是同类问题。</td></tr>
           <tr class="fail-row"><td>D6</td><td><code>reflect</code> 复盘的触发方式与文档相反</td><td>文档说系统在投递后检测到摩擦自动派生；代码里没有任何自动派生，是 <code>apply.md</code> 提示词让模型在 <code>finish</code> 之前自己 <code>delegate</code>。排查「为什么没复盘」时会找错地方。</td></tr>
           <tr><td>K6</td><td>后续段（<code>followup</code>）没有上下文压缩</td><td>后续段会持续很久（OA、面试、复盘），对话变长后没有 80% 压缩也没有超长兜底重试，是可预见的运行失败点。</td></tr>
-          <tr><td>K5 + D10</td><td>skill 脚本只隔离环境变量，PATH 只按 macOS / Linux 写，而代码已有 Windows 打包</td><td>脚本能读磁盘上的文件（包括密钥文件）；Windows 桌面版下脚本多半找不到解释器。<code>base.md</code> 还写着只做 macOS App。</td></tr>
+          <tr><td>K5</td><td>skill 脚本只隔离环境变量，PATH 只按 macOS / Linux 写</td><td>脚本能读磁盘上的文件（包括密钥文件）；<code>base.md</code> 已确认三平台共用 Chrome 操作且代码已有 Windows 桌面版，但 Windows 下 <code>SkillScriptRunner</code> 的 PATH 拼法不对、多半找不到解释器。</td></tr>
         </tbody>
       </table>
     </div>
@@ -287,24 +287,24 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
 
   <!-- 文档 / 代码分歧 -->
   <section class="tab-panel" id="tab-diff">
-    <p class="muted">每张卡片：文档怎么说、代码实际怎样、在哪（文档行号 + 代码路径）、建议怎么处理（只是建议）。左边色条：红 = 影响理解或排查的大分歧，琥珀 = 名字 / 位置 / 配置不符，蓝灰 = 小问题。</p>
+    <p class="muted">共登记 27 条（D1–D27）：23 条仍存在，4 条已在 P-004 / P-005 解决（D9、D10、D12、D26）。每张卡片写清文档怎么说、代码实际怎样、位置和建议处理。左边色条：红 = 影响理解或排查的大分歧，琥珀 = 名字 / 位置 / 配置不符，蓝灰 = 小问题，绿 = 已解决。</p>
 
     <div class="table-wrap">
       <table class="data-table">
-        <thead><tr><th>编号</th><th>分歧</th><th>程度</th><th>核对</th></tr></thead>
+        <thead><tr><th>编号</th><th>分歧</th><th>程度</th><th>状态 / 核对</th></tr></thead>
         <tbody>
           <tr class="fail-row"><td>D1</td><td>EventBus 与 RuntimeEvents</td><td><span class="badge open">中</span></td><td><span class="badge done">已核实</span></td></tr>
-          <tr class="fail-row"><td>D2</td><td>「6 个 Capability Plugins」与工具集 + 插件</td><td><span class="badge risk">高</span></td><td><span class="badge done">已核实</span></td></tr>
+          <tr class="fail-row"><td>D2</td><td>「6 个 Capability Plugins」与 12 个工具集 + 12 个插件类</td><td><span class="badge risk">高</span></td><td><span class="badge done">已核实</span></td></tr>
           <tr class="fail-row"><td>D3</td><td>SegmentBoundary / SegmentBoundaryPlugin 不存在</td><td><span class="badge risk">高</span></td><td><span class="badge done">已核实</span></td></tr>
           <tr><td>D4</td><td>SessionService 与 SessionRunner</td><td><span class="badge open">中</span></td><td><span class="badge done">已核实</span></td></tr>
           <tr><td>D5</td><td>SubagentExecutor 的位置与深度</td><td><span class="badge open">中</span></td><td><span class="badge done">已核实</span></td></tr>
           <tr class="fail-row"><td>D6</td><td>reflect 由谁触发、何时触发</td><td><span class="badge risk">高</span></td><td><span class="badge done">已核实</span></td></tr>
           <tr><td>D7</td><td>Skill 不在 memory 包</td><td><span class="badge deferred">低</span></td><td><span class="badge done">已核实</span></td></tr>
-          <tr><td>D8</td><td>四份设计文档头部仍写「未施工」</td><td><span class="badge deferred">低</span></td><td><span class="badge done">已核实</span></td></tr>
-          <tr><td>D9</td><td><code>--cdp-endpoint chrome</code> 与实际的 ws 地址</td><td><span class="badge open">中</span></td><td><span class="badge done">已核实</span></td></tr>
-          <tr><td>D10</td><td>只做 macOS App 与已有的 Windows / Linux 桌面版</td><td><span class="badge open">中</span></td><td><span class="badge done">已核实</span></td></tr>
+          <tr><td>D8</td><td>两份设计文档头部仍写「未施工」（<code>tracking.md</code>、<code>memory.md</code>）</td><td><span class="badge deferred">低</span></td><td><span class="badge done">已核实</span></td></tr>
+          <tr><td>D9</td><td><code>--cdp-endpoint chrome</code> 与实际的 ws 地址</td><td><span class="badge open">中</span></td><td><span class="badge done">已解决（P-005）</span></td></tr>
+          <tr><td>D10</td><td>只做 macOS App 与已有的 Windows / Linux 桌面版</td><td><span class="badge open">中</span></td><td><span class="badge done">已解决（P-005）</span></td></tr>
           <tr><td>D11</td><td>模型接口格式：两种与三种</td><td><span class="badge open">中</span></td><td><span class="badge done">已核实</span></td></tr>
-          <tr><td>D12</td><td>搜索来源「施工时再定」与已定的顺序</td><td><span class="badge deferred">低</span></td><td><span class="badge done">已核实</span></td></tr>
+          <tr><td>D12</td><td>搜索来源「施工时再定」与已定的顺序</td><td><span class="badge deferred">低</span></td><td><span class="badge done">已解决（P-004）</span></td></tr>
           <tr><td>D13</td><td>只读子任务能点击</td><td><span class="badge deferred">低</span></td><td><span class="badge done">已核实</span></td></tr>
           <tr><td>D14</td><td>两个同名的 browser_tabs</td><td><span class="badge deferred">低</span></td><td><span class="badge done">已核实（不冲突）</span></td></tr>
           <tr><td>D15</td><td>observability 空包不在架构图里</td><td><span class="badge deferred">低</span></td><td><span class="badge done">已核实</span></td></tr>
@@ -318,7 +318,7 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
           <tr><td>D23</td><td>「关卡 A」在代码里没有对应</td><td><span class="badge open">中</span></td><td><span class="badge done">已核实</span></td></tr>
           <tr><td>D24</td><td><code>tools/CONTEXT.md</code> 把 <code>readBack</code> 字段写成方法链</td><td><span class="badge deferred">低</span></td><td><span class="badge done">已核实</span></td></tr>
           <tr><td>D25</td><td><code>workflow/CONTEXT.md</code> 把包内的 <code>portalCheck</code> 列为对外接口</td><td><span class="badge deferred">低</span></td><td><span class="badge done">已核实</span></td></tr>
-          <tr><td>D26</td><td><code>tools/CONTEXT.md</code> 的搜索来源漏了 DuckDuckGo</td><td><span class="badge deferred">低</span></td><td><span class="badge done">已核实</span></td></tr>
+          <tr><td>D26</td><td><code>tools/CONTEXT.md</code> 的搜索来源漏了 DuckDuckGo</td><td><span class="badge deferred">低</span></td><td><span class="badge done">已解决（P-004）</span></td></tr>
           <tr><td>D27</td><td>包之间有环，persistence 反向引用上层</td><td><span class="badge open">中</span></td><td><span class="badge done">已核实</span></td></tr>
         </tbody>
       </table>
@@ -340,8 +340,8 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
       <h3>D2 · 「6 个 Capability Plugins」不存在 <span class="badge risk">高</span> <span class="badge done">已核实</span></h3>
       <dl>
         <dt>文档说</dt><dd>能力按 6 个插件挂载：<code>WebSearch</code>、<code>BrowserRead</code>、<code>BrowserFill</code>（内嵌硬提交守卫与 <code>{KEY}</code> 替换）、<code>ApplicationState</code>、<code>Tracking</code>、<code>Memory</code>。</dd>
-        <dt>代码实际</dt><dd>能力分两套：<b>工具集</b> 11 个，登记在 <code>ToolRegistry</code>（<code>browser-fill</code>、<code>apply-control</code>、<code>workbench-fill</code>、<code>research</code>、<code>followup</code>、<code>portal-check</code>、<code>workbench-followup</code>、<code>experience</code>、<code>reflect</code>、<code>delegate</code>、<code>skill-scripts</code>），Mode 的 <code>tools:</code> 选用；<b>插件</b> 10 个，只管上下文、工具结果后处理和收尾（<code>ApplicationState</code>、<code>JobPage</code>、<code>PageElision</code>、<code>LoopReminder</code>、<code>OldResults</code>、<code>ResearchContext</code>、<code>FollowupContext</code>、<code>Compaction</code>，以及每次自动接上的 <code>Ending</code>、<code>Usage</code>）。搜索、浏览器、台账、记忆都是工具，不是插件；硬提交守卫在 <code>harness/policies/</code>。</dd>
-        <dt>位置</dt><dd><code>architecture.md</code>:16、:36；<code>agent_runtime.md</code>:126–132；<code>base.md</code>:42；<code>workflow.md</code>:194<br><span class="path">backend/src/main/java/jobapply/harness/runtime/ToolRegistry.java</span>（第 29–49 行）<br><span class="path">backend/src/main/java/jobapply/agents/BaseAgent.java</span>（<code>plugins()</code>）<br><span class="path">backend/src/main/java/jobapply/harness/plugins/</span></dd>
+        <dt>代码实际</dt><dd>能力分两套：<b>工具集</b> 12 个，登记在 <code>ToolRegistry</code>（<code>browser-fill</code>、<code>apply-control</code>、<code>workbench-fill</code>、<code>research</code>、<code>desktop</code>、<code>followup</code>、<code>portal-check</code>、<code>workbench-followup</code>、<code>experience</code>、<code>reflect</code>、<code>delegate</code>、<code>skill-scripts</code>），Mode 的 <code>tools:</code> 选用或由 Session 动态叠加 <code>desktop</code>；<b>插件</b> 12 个独立类（外加 <code>session-attachments</code>），只管上下文、工具结果后处理、计量与收尾（<code>ApplicationState</code>、<code>JobPage</code>、<code>PageElision</code>、<code>LoopReminder</code>、<code>OldResults</code>、<code>Desktop</code>、<code>ResearchContext</code>、<code>FollowupContext</code>、<code>Compaction</code>，以及自动/按需接上的 <code>Ending</code>、<code>ContextMeter</code>、<code>Usage</code>）。搜索、浏览器、桌面、台账、记忆都是工具，不是插件；硬提交守卫在 <code>harness/policies/</code>。</dd>
+        <dt>位置</dt><dd><code>architecture.md</code>:16、:36；<code>agent_runtime.md</code>:126–132；<code>base.md</code>:42；<code>workflow.md</code>:194<br><span class="path">backend/src/main/java/jobapply/harness/runtime/ToolRegistry.java</span>（第 30–51 行）<br><span class="path">backend/src/main/java/jobapply/agents/BaseAgent.java</span>（<code>plugins()</code>）<br><span class="path">backend/src/main/java/jobapply/harness/plugins/</span></dd>
         <dt>建议处理</dt><dd>文档按「工具集（做什么）+ 插件（看到什么）」两张表重写这一节，名字直接取自 <code>ToolRegistry</code> 和 <code>BaseAgent.plugins()</code>；代码不用改。</dd>
       </dl>
     </div>
@@ -398,23 +398,21 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
       </dl>
     </div>
 
-    <div class="section-card fault-card tone-ochre">
-      <h3>D9 · 浏览器连接写成 <code>--cdp-endpoint chrome</code>，实际是固定的 ws 地址 <span class="badge done">已核实</span></h3>
+    <div class="section-card fault-card tone-forest">
+      <h3>D9 · 浏览器连接曾写成 <code>--cdp-endpoint chrome</code>，现已统一为 ws 地址 <span class="badge done">已解决</span></h3>
       <dl>
-        <dt>文档说</dt><dd>Playwright MCP 用远程调试模式 <code>--cdp-endpoint chrome</code> 连接本机 Chrome。</dd>
-        <dt>代码实际</dt><dd>三个 profile 都传 <code>--cdp-endpoint ws://127.0.0.1:9222/devtools/browser</code>，配置注释明确写了「不用 <code>--cdp-endpoint chrome</code>」（那样要读 Chrome 资料夹里的文件，打包后会被 macOS 拦下）。代码里 <code>BrowserLaunch</code> 的 Javadoc 示例也还是旧写法。</dd>
-        <dt>位置</dt><dd><code>workflow.md</code>:68、:125<br><span class="path">backend/src/main/resources/application.yml</span>（第 45–50 行）<br><span class="path">backend/src/main/java/jobapply/tools/BrowserLaunch.java</span>（第 11 行注释）</dd>
-        <dt>建议处理</dt><dd>文档和那行 Javadoc 一起改成 ws 地址，并附上「为什么不用 <code>chrome</code>」一句。</dd>
+        <dt>原分歧</dt><dd>旧版 <code>workflow.md</code> 与 <code>BrowserLaunch</code> Javadoc 曾写 <code>--cdp-endpoint chrome</code>，而配置实际使用 <code>ws://127.0.0.1:9222/devtools/browser</code>。</dd>
+        <dt>当前现状</dt><dd>P-005 已同步更新：<code>workflow.md</code> 第 64 行写明两种驱动共用 <code>jobapply.browser.endpoint</code>（默认 <code>ws://127.0.0.1:9222/devtools/browser</code>），<code>BrowserLaunch.java</code> 已重写且不再含旧注释。</dd>
+        <dt>位置</dt><dd><code>docs/system-design/workflow.md</code>（第 64 行）<br><span class="path">backend/src/main/resources/application.yml</span><br><span class="path">backend/src/main/java/jobapply/tools/BrowserLaunch.java</span></dd>
       </dl>
     </div>
 
-    <div class="section-card fault-card tone-ochre">
-      <h3>D10 · 「只做 macOS App」，代码已有 Windows / Linux 桌面版 <span class="badge done">已核实</span></h3>
+    <div class="section-card fault-card tone-forest">
+      <h3>D10 · 曾写「只做 macOS App」，现已同步三平台边界 <span class="badge done">已解决</span></h3>
       <dl>
-        <dt>文档说</dt><dd>部署只做本机自用的 macOS App。</dd>
-        <dt>代码实际</dt><dd>另有 <code>desktop</code> profile（8088 端口、自带 node、启动后由 <code>OpenBrowser</code> 打开系统默认浏览器，没有原生外壳），以及 Windows、Linux 的打包脚本。</dd>
-        <dt>位置</dt><dd><code>base.md</code>:61<br><span class="path">backend/src/main/resources/application-desktop.yml</span><br><span class="path">backend/src/main/java/jobapply/config/OpenBrowser.java</span><br><span class="path">appbuild/windows/build.ps1</span><br><span class="path">appbuild/linux/build.sh</span></dd>
-        <dt>建议处理</dt><dd>由用户确认 Windows / Linux 版是否算正式支持，再改 <code>base.md</code>；若算，K5 的 PATH 问题要一起处理。</dd>
+        <dt>原分歧</dt><dd>旧版 <code>base.md</code> 写只做 macOS App，而仓库已有 <code>desktop</code> profile 与 Windows / Linux 打包脚本。</dd>
+        <dt>当前现状</dt><dd>P-005 已更新 <code>base.md</code> 第 60 行：「三平台共用 Chrome 操作，原生窗口操作限 macOS App」。与之关联的 Windows 下 skill 脚本 PATH 问题仍记在 K5。</dd>
+        <dt>位置</dt><dd><code>docs/system-design/base.md</code>（第 60 行）<br><span class="path">backend/src/main/resources/application-desktop.yml</span><br><span class="path">backend/src/main/java/jobapply/config/OpenBrowser.java</span><br><span class="path">appbuild/windows/build.ps1</span><br><span class="path">appbuild/linux/build.sh</span></dd>
       </dl>
     </div>
 
@@ -423,7 +421,7 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
       <dl>
         <dt>文档说</dt><dd>接口格式支持 OpenAI 兼容（Chat Completions）和 Anthropic（Messages）两种。</dd>
         <dt>代码实际</dt><dd>还有第三种 <code>chatgpt</code>：用 ChatGPT 套餐额度走 Responses API。</dd>
-        <dt>位置</dt><dd><code>ui.md</code>:67<br><span class="path">backend/src/main/java/jobapply/config/ModelFactory.java</span>（第 28、64 行）<br><span class="path">backend/src/main/java/jobapply/config/ChatGptResponsesChatModel.java</span></dd>
+        <dt>位置</dt><dd><code>ui.md</code>:80<br><span class="path">backend/src/main/java/jobapply/config/ModelFactory.java</span><br><span class="path">backend/src/main/java/jobapply/config/ChatGptResponsesChatModel.java</span></dd>
         <dt>建议处理</dt><dd><code>ui.md</code> 的格式说明和预设表补上 <code>chatgpt</code> 一行。</dd>
       </dl>
     </div>
@@ -432,8 +430,8 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
       <h3>D17 · 插件钩子 <code>toolBefore</code> / <code>toolAfter</code> 的职责写错 <span class="badge done">已核实</span></h3>
       <dl>
         <dt>文档说</dt><dd>插件钩子 <code>prompt</code> 装配系统提示词、<code>tools</code> 按 Mode 暴露工具集，<code>toolBefore</code> / <code>toolAfter</code> 负责「策略拦截、占位符替换、日志与遮值」。</dd>
-        <dt>代码实际</dt><dd>10 个插件里没有一个实现 <code>prompt</code>、<code>tools</code> 或 <code>toolBefore</code>（<code>Plugin</code> 接口里只是默认空实现）。<code>toolAfter</code> 只有 3 个用：<code>ApplicationStatePlugin</code>（自动记填写）、<code>PageElisionPlugin</code>（快照省略）、<code>LoopReminderPlugin</code>（打转提醒）。硬提交守卫和 <code>{KEY}</code> 替换写在工具里：<code>BrowserFillTools</code> 调 <code>SubmitGuard</code>，发给浏览器那一刻才把占位符换成真实值；工具集由 <code>BaseAgent</code> 按 Mode 的 <code>tools:</code> 装配。</dd>
-        <dt>位置</dt><dd><code>agent_runtime.md</code>:119–124<br><span class="path">backend/src/main/java/jobapply/harness/plugins/Plugin.java</span>（第 18–49 行）<br><span class="path">backend/src/main/java/jobapply/tools/BrowserFillTools.java</span>（第 28–30、176–184、234 行）</dd>
+        <dt>代码实际</dt><dd>12 个插件类里没有一个实现 <code>prompt</code> 或 <code>toolBefore</code>（<code>Plugin</code> 接口里只是默认空实现）；<code>tools</code> 只有 P-004 新增的 <code>ContextMeterPlugin</code> 实现，且仅用于统计工具定义 token 长度、不做装配或过滤。<code>toolAfter</code> 只有 3 个用：<code>ApplicationStatePlugin</code>（自动记填写）、<code>PageElisionPlugin</code>（快照省略）、<code>LoopReminderPlugin</code>（打转提醒）。硬提交守卫和 <code>{KEY}</code> 替换写在工具里：<code>BrowserFillTools</code> 调 <code>SubmitGuard</code>，发给浏览器那一刻才把占位符换成真实值；工具集由 <code>BaseAgent</code> 按 Mode 的 <code>tools:</code> 装配。</dd>
+        <dt>位置</dt><dd><code>agent_runtime.md</code>:119–124<br><span class="path">backend/src/main/java/jobapply/harness/plugins/Plugin.java</span><br><span class="path">backend/src/main/java/jobapply/harness/plugins/ContextMeterPlugin.java</span><br><span class="path">backend/src/main/java/jobapply/tools/BrowserFillTools.java</span></dd>
         <dt>建议处理</dt><dd>文档按实际写：钩子清单保留，但注明哪些目前没有插件用；守卫与占位符替换的位置改成 <code>BrowserFillTools</code>。和 D2 一起改。</dd>
       </dl>
     </div>
@@ -481,22 +479,21 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
     </div>
 
     <div class="section-card fault-card tone-slate">
-      <h3>D8 · 四份设计文档头部仍写「未施工」 <span class="badge done">已核实</span></h3>
+      <h3>D8 · 两份设计文档头部仍写「未施工」 <span class="badge done">已核实</span></h3>
       <dl>
-        <dt>文档说</dt><dd>状态：已确认（2026-10-22）；未施工。</dd>
-        <dt>代码实际</dt><dd>这几份文档描述的流程、界面、台账和记忆都已实现并经过 P-002、P-003 两轮修改。</dd>
-        <dt>位置</dt><dd><code>workflow.md</code>:3；<code>ui.md</code>:3；<code>tracking.md</code>:3；<code>memory.md</code>:3</dd>
-        <dt>建议处理</dt><dd>改成「已施工，按代码维护」或写上最后核对日期。</dd>
+        <dt>文档说</dt><dd><code>tracking.md</code> 和 <code>memory.md</code> 头部仍写「状态：已确认（2026-10-22）；未施工」。</dd>
+        <dt>代码实际</dt><dd><code>workflow.md</code> 与 <code>ui.md</code> 已在 P-005 改为「自 2026-10-22 起持续修订」；其余两份描述的台账与记忆也早已实现并历经多轮修改。</dd>
+        <dt>位置</dt><dd><code>docs/system-design/tracking.md</code>:3；<code>docs/system-design/memory.md</code>:3</dd>
+        <dt>建议处理</dt><dd>参照 <code>workflow.md</code> 改为「持续修订」或写上最后核对日期。</dd>
       </dl>
     </div>
 
-    <div class="section-card fault-card tone-slate">
-      <h3>D12 · 搜索来源写着「施工时实测再定」，代码顺序已定 <span class="badge done">已核实</span></h3>
+    <div class="section-card fault-card tone-forest">
+      <h3>D12 · 搜索来源曾写「施工时实测再定」，现已按 P-004 写明 <span class="badge done">已解决</span></h3>
       <dl>
-        <dt>文档说</dt><dd>免费来源具体用哪些等施工实测后再定，列表里 SearXNG 排第一。</dd>
-        <dt>代码实际</dt><dd>不点名时固定按 DuckDuckGo（不要 key）→ 本机 SearXNG（配了地址才有）→ Brave（有 key 才有）依次试，模型也可以点名。</dd>
-        <dt>位置</dt><dd><code>workflow.md</code>:127–131<br><span class="path">backend/src/main/java/jobapply/tools/WebSearch.java</span>（第 26–27、134–148 行）</dd>
-        <dt>建议处理</dt><dd>把「待定」改成现在的顺序。</dd>
+        <dt>原分歧</dt><dd>旧版 <code>workflow.md</code> 写免费搜索来源等施工后再定。</dd>
+        <dt>当前现状</dt><dd>P-004 T05 已更新 <code>workflow.md</code> 第 125–133 行：默认 <code>auto</code> 按 DeepSeek → Parallel / Exa → Firecrawl → Tavily / 智谱 / Brave → DuckDuckGo → 本机 SearXNG 依次尝试，与 <code>WebSearch.java</code> 一致。</dd>
+        <dt>位置</dt><dd><code>docs/system-design/workflow.md</code>（第 125–133 行）<br><span class="path">backend/src/main/java/jobapply/tools/WebSearch.java</span></dd>
       </dl>
     </div>
 
@@ -575,7 +572,7 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
       <dl>
         <dt>文档说</dt><dd>「读回结果 <code>OwnerBrowser.readBack</code> → <code>BrowserSession.takeReadBack</code> → …」，读起来像调用链。</dd>
         <dt>代码实际</dt><dd><code>readBack</code> 是 <code>OwnerBrowser</code> 的一个字段：选下拉、设日期时在 <code>act</code> 里按脚本结果 <code>PlaywrightMcpClient.Control.verified()</code> 设上，再由 <code>takeReadBack</code> 取走并清零。</dd>
-        <dt>位置</dt><dd><span class="path">backend/src/main/java/jobapply/tools/CONTEXT.md</span>（第 44 行）<br><span class="path">backend/src/main/java/jobapply/tools/OwnerBrowser.java</span>（第 83、230、284–285 行）</dd>
+        <dt>位置</dt><dd><span class="path">backend/src/main/java/jobapply/tools/CONTEXT.md</span>（第 55 行）<br><span class="path">backend/src/main/java/jobapply/tools/OwnerBrowser.java</span></dd>
         <dt>建议处理</dt><dd>改成「<code>OwnerBrowser</code> 的 <code>readBack</code> 字段（<code>act</code> 里设）→ <code>takeReadBack</code> 取走」。</dd>
       </dl>
     </div>
@@ -585,18 +582,17 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
       <dl>
         <dt>文档说</dt><dd><code>JobThreadService</code> 的对外 API 里有 <code>portalCheck</code>。</dd>
         <dt>代码实际</dt><dd><code>portalCheck</code> 没有 <code>public</code>，是包内方法，只有 <code>StatusCheckBatch</code> 调用。</dd>
-        <dt>位置</dt><dd><span class="path">backend/src/main/java/jobapply/workflow/CONTEXT.md</span>（第 24 行）<br><span class="path">backend/src/main/java/jobapply/workflow/JobThreadService.java</span>（第 1080 行）<br><span class="path">backend/src/main/java/jobapply/workflow/StatusCheckBatch.java</span>（第 300 行）</dd>
+        <dt>位置</dt><dd><span class="path">backend/src/main/java/jobapply/workflow/CONTEXT.md</span>（第 24 行）<br><span class="path">backend/src/main/java/jobapply/workflow/JobThreadService.java</span>（第 1114 行）<br><span class="path">backend/src/main/java/jobapply/workflow/StatusCheckBatch.java</span></dd>
         <dt>建议处理</dt><dd>从对外 API 列表移到「包内协作」一句。</dd>
       </dl>
     </div>
 
-    <div class="section-card fault-card tone-slate">
-      <h3>D26 · <code>tools/CONTEXT.md</code> 的搜索来源漏了 DuckDuckGo <span class="badge done">已核实</span></h3>
+    <div class="section-card fault-card tone-forest">
+      <h3>D26 · <code>tools/CONTEXT.md</code> 的搜索来源已补齐 <span class="badge done">已解决</span></h3>
       <dl>
-        <dt>文档说</dt><dd><code>WebSearch</code>：搜索（SearXNG / Brave）。</dd>
-        <dt>代码实际</dt><dd>不点名时先试不需要 key 的 DuckDuckGo，再 SearXNG（配了地址）、Brave（有 key），见 D12。</dd>
-        <dt>位置</dt><dd><span class="path">backend/src/main/java/jobapply/tools/CONTEXT.md</span>（第 30 行）<br><span class="path">backend/src/main/java/jobapply/tools/WebSearch.java</span></dd>
-        <dt>建议处理</dt><dd>补上 DuckDuckGo 并写明顺序。</dd>
+        <dt>原分歧</dt><dd>旧版 <code>tools/CONTEXT.md</code> 只写了 SearXNG / Brave，漏了 DuckDuckGo。</dd>
+        <dt>当前现状</dt><dd>P-004 T05 已更新 <code>tools/CONTEXT.md</code> 第 37–38 行，完整列出 <code>WebSearch</code> 与 <code>SearchProviders</code> 支持的全部提供方（含 DuckDuckGo）。</dd>
+        <dt>位置</dt><dd><span class="path">backend/src/main/java/jobapply/tools/CONTEXT.md</span>（第 37–38 行）<br><span class="path">backend/src/main/java/jobapply/tools/WebSearch.java</span></dd>
       </dl>
     </div>
 
@@ -615,7 +611,7 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
 
   <!-- 已知坑 -->
   <section class="tab-panel" id="tab-pits">
-    <p class="muted">来自 <code>docs/dev-plans/P-002-handoff.md</code> 与 <code>P-003-handoff.md</code> 的「已知边界 / 已知遗留 / 限制」，逐条打开代码核对是否仍然存在。</p>
+    <p class="muted">来自 <code>docs/dev-plans/P-002-handoff.md</code>、<code>P-003-handoff.md</code> 与 <code>P-005-handoff.md</code> 的已知坑、环境限制与已修复项，共 14 条（K1–K14）：3 条已解决或已修复（K7、K12、K13），11 条仍存在、按设计、环境限制或未核实。</p>
 
     <div class="table-wrap">
       <table class="data-table">
@@ -627,11 +623,14 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
           <tr><td>K4</td><td><code>attention</code>（要用户处理的门户）只在内存</td><td>P-003</td><td><span class="badge open">仍存在</span></td><td><span class="badge done">已核实</span></td></tr>
           <tr class="fail-row"><td>K5</td><td>skill 脚本只隔离环境变量，PATH 只按 macOS / Linux</td><td>P-002</td><td><span class="badge open">仍存在</span></td><td><span class="badge done">已核实</span></td></tr>
           <tr class="fail-row"><td>K6</td><td>后续段没有上下文压缩</td><td>P-002</td><td><span class="badge open">仍存在</span></td><td><span class="badge done">已核实</span></td></tr>
-          <tr><td>K7</td><td>设置页没有上下文窗口输入框</td><td>P-002</td><td><span class="badge open">仍存在</span></td><td><span class="badge done">已核实</span></td></tr>
+          <tr class="highlight-row"><td>K7</td><td>设置页没有上下文窗口输入框</td><td>P-002 / P-005</td><td><span class="badge done">已解决</span></td><td><span class="badge done">已核实</span></td></tr>
           <tr><td>K8</td><td>流式增量中途打开的页面只看到之后的部分</td><td>P-002</td><td><span class="badge deferred">按设计</span></td><td><span class="badge done">已核实</span></td></tr>
           <tr><td>K9</td><td>Anthropic 思考内容收完时一次出现</td><td>P-002</td><td><span class="badge deferred">库的限制</span></td><td><span class="badge open">未核实</span></td></tr>
           <tr><td>K10</td><td>用户改过的 storage Mode 要手动加 <code>compaction</code></td><td>P-002</td><td><span class="badge deferred">待用户看</span></td><td><span class="badge open">未核实</span></td></tr>
-          <tr class="fail-row"><td>K11</td><td>真实环境的验证都没跑</td><td>P-002 / P-003</td><td><span class="badge open">仍存在</span></td><td><span class="badge done">已核实</span></td></tr>
+          <tr class="fail-row"><td>K11</td><td>部分真实环境验证仍未跑（P-002 / P-003 / P-005 V6·V7）</td><td>P-002 / P-003 / P-005</td><td><span class="badge open">仍存在</span></td><td><span class="badge done">已核实</span></td></tr>
+          <tr class="highlight-row"><td>K12</td><td>macOS 原生桌面 <code>.cghidEventTap</code> 左键点击触发 100% 假接管</td><td>P-005</td><td><span class="badge done">已修复 · 待复测</span></td><td><span class="badge done">已核实</span></td></tr>
+          <tr class="highlight-row"><td>K13</td><td>Chrome Computer Use 初版单步串行 + 128k 窗口效率低（394 轮 → 21 轮）</td><td>P-005</td><td><span class="badge done">已修复</span></td><td><span class="badge done">已核实</span></td></tr>
+          <tr><td>K14</td><td>本地无签名 ad-hoc 重打包导致 macOS TCC 辅助功能权限「假开启」</td><td>P-005</td><td><span class="badge open">环境限制 · 已缓解</span></td><td><span class="badge done">已核实</span></td></tr>
         </tbody>
       </table>
     </div>
@@ -698,13 +697,13 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
       </dl>
     </div>
 
-    <div class="section-card fault-card tone-slate">
-      <h3>K7 · 设置页没有上下文窗口输入框 <span class="badge done">已核实</span></h3>
+    <div class="section-card fault-card tone-forest">
+      <h3>K7 · 设置页没有上下文窗口输入框 <span class="badge done">已解决</span> <span class="badge done">已核实</span></h3>
       <dl>
-        <dt>现象</dt><dd>上下文窗口只能手改 <code>models.yaml</code> 的 <code>assignments.main.context_window</code>，否则按模型名取保守默认值（未知模型 128k）。</dd>
-        <dt>根因</dt><dd>P-002 只做了后端读取，前端未加。</dd>
-        <dt>位置</dt><dd><span class="path">backend/src/main/java/jobapply/config/ModelPresets.java</span>（<code>contextWindow</code>）<br><span class="path">frontend/src/pages/</span>（全目录搜不到 <code>context_window</code>）</dd>
-        <dt>状态</dt><dd>仍存在。</dd>
+        <dt>原现象</dt><dd>上下文窗口只能手改 <code>models.yaml</code> 的 <code>assignments.main.context_window</code>，否则按模型名取保守默认值（未知模型 128k，曾导致 <code>deepseek-v4</code> 在首轮实机验收中过早压缩）。</dd>
+        <dt>修正</dt><dd><code>ModelPresets.contextWindow</code> 已识别 <code>deepseek-v4</code>（512k）与 <code>gpt-5</code> / <code>gpt-6</code>（400k）；设置页「模型 → 用途分配」已开放「上下文窗口（可选）」输入框（校验范围 <code>4096..10000000</code>，留空发送 <code>0</code> 显式清空并恢复模型默认，未传字段保持 <code>keepWindow</code> 兼容旧调用方）。</dd>
+        <dt>位置</dt><dd><span class="path">backend/src/main/java/jobapply/config/ModelPresets.java</span><br><span class="path">backend/src/main/java/jobapply/config/ModelSettingsService.java</span><br><span class="path">backend/src/main/java/jobapply/api/ModelSettingsController.java</span><br><span class="path">frontend/src/pages/ModelSettings.tsx</span></dd>
+        <dt>状态</dt><dd>已解决（P-005 首轮实机验收 P1 修复）。</dd>
       </dl>
     </div>
 
@@ -739,25 +738,55 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
     </div>
 
     <div class="section-card fault-card tone-risk">
-      <h3>K11 · 真实环境的验证都没跑 <span class="badge done">已核实</span></h3>
+      <h3>K11 · 部分真实环境验证仍未跑 <span class="badge done">已核实</span></h3>
       <dl>
-        <dt>现象</dt><dd><code>mvn -B clean verify</code>（单元测试 513 个）和 <code>npm run build</code> 已通过，但真实模型 + 真实界面、真实投递、界面目测、K01–K26 题卡复跑都写着「未运行」。</dd>
-        <dt>根因</dt><dd>这些检查只能由用户在本机 Chrome 里手动做（<code>dev-limit.md</code>：真实模型 / 真实浏览器调试仅在用户监控下执行）。</dd>
-        <dt>位置</dt><dd><code>docs/dev-plans/P-002-handoff.md</code>「基线验证」；<code>P-003-handoff.md</code>「基线验证」「用户真实试用时要看的点」；<code>decision_log.md</code>:1041</dd>
-        <dt>状态</dt><dd>仍存在，是下面「未关闭任务」里大多数任务还开着的原因。P-003 还会在首次启动时迁移真实 storage（有备份在 <code>storage/.migrations/</code>）。</dd>
+        <dt>现象</dt><dd>自动化门禁已过（<code>mvn -B clean verify</code> 542 个单元测试 + 1 个 <code>*IT</code> 场景测试、<code>npm run build</code>、Swift 编译器均退出码 0），P-004 已全部验收归档，P-005 Chrome Computer Use（V1–V5）及 T05 纯视觉优化已完成实机验收；但 P-002 流式 / 长对话压缩试用、P-003 批量查状态与总门禁验收、P-005 macOS 原生桌面 V6/V7 实机复测仍未运行。</dd>
+        <dt>根因</dt><dd>真实模型与真实 Chrome / 原生桌面调试需在用户监控下执行（见 <code>dev-limit.md</code>）。</dd>
+        <dt>位置</dt><dd><span class="path">docs/dev-plans/P-002-handoff.md</span>、<span class="path">docs/dev-plans/P-003-handoff.md</span>、<span class="path">docs/dev-plans/P-005-handoff.md</span></dd>
+        <dt>状态</dt><dd>仍存在，是下面「未关闭任务」里 7 项 <code>open</code> 任务尚未关闭的主要原因。</dd>
+      </dl>
+    </div>
+
+    <div class="section-card fault-card tone-forest">
+      <h3>K12 · macOS 原生桌面 <code>.cghidEventTap</code> 左键点击触发 100% 假接管 <span class="badge done">已修复 · 待复测</span> <span class="badge done">已核实</span></h3>
+      <dl>
+        <dt>现象</dt><dd>P-005 首轮实机验收（V6/V7）中，原生桌面每次 <code>click</code>、<code>double_click</code> 或 <code>drag</code> 都会被 100% 误判为「用户已接管」，导致任务立即中止。</dd>
+        <dt>根因</dt><dd><code>DesktopInput.swift</code> 通过 <code>.cghidEventTap</code> 注入 <code>.leftMouseDown</code> 会令系统 <code>.hidSystemState</code> 的左键事件计数 +1，接管检测直接对比 <code>humanInput()</code> 数组，把自身注入的点击计入了人工输入。</dd>
+        <dt>修正</dt><dd>新增 <code>DesktopInput.hasHumanInput(since:current:injectedLeftClicks:)</code>，按本次动作注入的左键次数扣除增量（允许 <code>0..injectedLeftClicks</code> 异步到账窗口，回绕安全），其余按键 / 右键 / 中键严格比对；<code>Receipt</code> 回传 <code>injectedLeftClicks</code>，<code>DesktopWindow.perform()</code> 动作稳定后用最新系统计数刷新接管基线。15 项单元测试断言已过，待 V6/V7 实机复测。</dd>
+        <dt>位置</dt><dd><span class="path">appbuild/macos/JobApply/DesktopInput.swift</span><br><span class="path">appbuild/macos/JobApply/DesktopWindow.swift</span></dd>
+      </dl>
+    </div>
+
+    <div class="section-card roadmap-card">
+      <div class="head">K13 · Chrome Computer Use 初版单步串行与 128k 窗口效率低 → 纯视觉批动作与概览提速 <span class="badge done">已修复</span></div>
+      <div class="tried"><b>试过</b> 初版开启 Computer Use 后仍保留旧 DOM 表单工具，逐框串行调用 <code>observe</code> / <code>scroll</code> / <code>click</code> / <code>browser_type</code>，且 <code>deepseek-v4</code> 未匹配预设回退 128k 上下文窗口。</div>
+      <div class="broke"><b>坏在哪</b> 真实 Moka 长表单从零填 10+ 张卡片实测耗时 394 轮 / 398 次工具调用（含 92 次 <code>observe</code>、65 次视觉 <code>scroll</code>、78 次单框 <code>browser_type</code>）/ 27.22M tokens / 约 25 分钟，中途触发压缩，且 DOM 写操作易与视觉焦点冲突。</div>
+      <div class="solved"><b>怎么解决</b> P-005 T05 纯视觉收口（移除 <code>browser_fill_form</code> / <code>browser_select_option</code> / <code>browser_set_date</code>，仅保留 <code>browser_file_upload</code> 与限 C 级 <code>{KEY}</code> 的 <code>browser_type</code>），<code>computer_use</code> 新增 <code>overview</code> 全页脱敏缩略图（带 <code>scrollY</code> 标尺）、<code>scroll_to</code> 纵向直跳与 <code>batch</code> 批动作（1–20 步，逐项守卫、批尾 220ms 稳定等待），叠加 512k 窗口；实测降至 21 轮 / 25 次调用 / 0.77M tokens / 约 5 分钟，单次日志 114 KB，<code>base64_hits = 0</code>（<span class="path">backend/src/main/java/jobapply/tools/ChromeVision.java</span>、<span class="path">backend/src/main/java/jobapply/tools/BrowserTools.java</span>、<span class="path">backend/src/main/resources/browser/visual.js</span>）。</div>
+    </div>
+
+    <div class="section-card fault-card tone-ochre">
+      <h3>K14 · 本地无签名 ad-hoc 重打包导致 macOS TCC 辅助功能权限「假开启」 <span class="badge open">环境限制 · 已缓解</span> <span class="badge done">已核实</span></h3>
+      <dl>
+        <dt>现象</dt><dd>本地无 Apple Developer 证书重新打包安装 <code>JobApply.app</code> 后，「系统设置 → 隐私与安全性 → 辅助功能」界面仍显示开关已打开，但 <code>AXIsProcessTrustedWithOptions</code> 返回 <code>false</code>，原生桌面操作报错无法继续。</dd>
+        <dt>根因</dt><dd>ad-hoc 签名每次重打包都会改变二进制 CDHash，macOS TCC 仍按旧 CDHash 校验，系统设置列表不会自动取消旧勾选。</dd>
+        <dt>缓解</dt><dd><code>DesktopWindow.swift</code> 的权限提示文案已补充「若系统设置里已显示开启，请先点击 <code>-</code> 删除旧的 JobApply 条目，再点击 <code>+</code> 重新添加并重启」；<code>build.sh</code> 保持默认 <code>-</code> ad-hoc 签名开箱即用，同时支持通过环境变量 <code>JOBAPPLY_CODESIGN_IDENTITY</code> 指定本地代码签名证书以避免重打包重置权限。</dd>
+        <dt>位置</dt><dd><span class="path">appbuild/macos/JobApply/DesktopWindow.swift</span><br><span class="path">appbuild/macos/build.sh</span></dd>
       </dl>
     </div>
   </section>
 
   <!-- 未关闭任务 -->
   <section class="tab-panel" id="tab-tasks">
-    <p class="muted">与 <code>dev-tree.md</code> 的任务 ID 和状态一一对应（本页只读，不改 dev-tree）。代码都已写完、自动化检查已过，开着的任务基本都卡在 Verify 里的真实试用或用户验收。</p>
+    <p class="muted">与 <code>dev-tree.md</code> 的任务 ID 和状态一一对应（本页只读，不改 dev-tree）。当前共 <b>6 个 Plan、31 项任务</b>：<b>24 项 <code>done</code></b>（77%）、<b>7 项 <code>open</code></b>、<b>0 项 <code>deferred</code></b>。代码与自动化检查大多已过，仍开着的任务主要卡在 Verify 里的真实试用或实机复测。</p>
 
     <div class="table-wrap">
       <table class="data-table">
         <thead><tr><th>ID</th><th>任务</th><th>状态</th><th>Verify 门禁</th><th>卡在哪</th></tr></thead>
         <tbody>
-          <tr><td colspan="5"><b>P-002 运行时体验与扩展增强</b>（<code>docs/dev-plans/P-002-RuntimeUxPhase2.md</code>）</td></tr>
+          <tr><td colspan="5"><b>P-001 [Archived] v1.0.0 基线（C000–C031）</b>（1/1 done · <span class="path">docs/dev-plans/archive/INDEX.md</span>）</td></tr>
+          <tr><td>P001-T01</td><td>v1.0.0 全部历史计划（C000–C031）已完成并冻结归档</td><td><span class="badge done">done</span></td><td>v1.0.0 已发布，全部 62 份历史计划归档</td><td>—</td></tr>
+
+          <tr><td colspan="5"><b>P-002 运行时体验与扩展增强</b>（7/9 done · <code>docs/dev-plans/P-002-RuntimeUxPhase2.md</code>）</td></tr>
           <tr><td>P002-T01</td><td>后端采集 Token 与缓存命中率并暴露聚合接口</td><td><span class="badge done">done</span></td><td>单测覆盖三协议用量解析与聚合；<code>mvn -B clean verify</code> 通过</td><td>—</td></tr>
           <tr><td>P002-T02</td><td>Settings 新增用量面板</td><td><span class="badge done">done</span></td><td><code>npm run build</code>；双视图、热力图等渲染正常</td><td>—</td></tr>
           <tr><td>P002-T03</td><td>后端流式 ModelCaller 与内存 SSE delta 推送</td><td><span class="badge done">done</span></td><td>三协议流式与停止单测；<code>mvn -B clean verify</code></td><td>—</td></tr>
@@ -768,20 +797,34 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
           <tr><td>P002-T08</td><td>Skill scripts/ 密钥隔离执行工具</td><td><span class="badge done">done</span></td><td>子进程环境无密钥、只限 <code>scripts/</code>、超时可中止</td><td>—（遗留 K5）</td></tr>
           <tr><td>P002-T09</td><td>P-002-fix 收尾修补</td><td><span class="badge done">done</span></td><td>指定单测与 <code>npm run build</code> 通过</td><td>—</td></tr>
 
-          <tr><td colspan="5"><b>P-003 借 Mode / Plugin / Skill 架构清理补丁式代码</b>（<code>docs/dev-plans/P-003-PluginSkillRefactor.md</code>）</td></tr>
+          <tr><td colspan="5"><b>P-003 借 Mode / Plugin / Skill 架构清理补丁式代码</b>（8/10 done · <code>docs/dev-plans/P-003-PluginSkillRefactor.md</code>）</td></tr>
           <tr><td>P003-T01</td><td>统一 AgentLauncher 与 Mode 承接业务文本</td><td><span class="badge done">done</span></td><td><code>mvn -B clean verify</code>；各入口只经 AgentLauncher 装配</td><td>—</td></tr>
-          <tr class="highlight-row"><td>P003-T02</td><td>ending 插件合一与运行时杂项收口</td><td><span class="badge open">open</span></td><td><code>mvn -B clean verify</code>；真实投递与 Session 结束提示正常</td><td>真实投递试用</td></tr>
-          <tr class="highlight-row"><td>P003-T03</td><td>PageScripts 拆 JS 资源与结构化回读</td><td><span class="badge open">open</span></td><td><code>mvn -B clean verify</code>；常见下拉 / 日期快捷工具真实页面可用</td><td>真实页面试用（只在无头 Chromium 里跑过）</td></tr>
-          <tr class="highlight-row"><td>P003-T04</td><td>按页面特征补 / 改 Skill</td><td><span class="badge open">open</span></td><td>SkillCatalog 列出新 skill；K01–K26 题卡与真实投递复跑不劣于改前</td><td>K01–K26 复跑未运行</td></tr>
+          <tr><td>P003-T02</td><td>ending 插件合一与运行时杂项收口</td><td><span class="badge done">done</span></td><td><code>mvn -B clean verify</code>；真实投递与 Session 结束提示正常</td><td>—</td></tr>
+          <tr><td>P003-T03</td><td>PageScripts 拆 JS 资源与结构化回读</td><td><span class="badge done">done</span></td><td><code>mvn -B clean verify</code>；常见下拉 / 日期快捷工具真实页面可用</td><td>—</td></tr>
+          <tr><td>P003-T04</td><td>按页面特征补 / 改 Skill</td><td><span class="badge done">done</span></td><td>SkillCatalog 列出新 skill；K01–K26 题卡与真实投递复跑不劣于改前</td><td>—</td></tr>
           <tr><td>P003-T05</td><td>JobThreadService 单份运行态对象与 bug 修复</td><td><span class="badge done">done</span></td><td><code>mvn -B clean verify</code>；丢弃后不残留 running，丢弃后 followup 不启动</td><td>—（遗留 K2）</td></tr>
-          <tr class="highlight-row"><td>P003-T06</td><td>statusChecks SSE 与需登录岗位闭环</td><td><span class="badge open">open</span></td><td>构建通过；真实批量查状态无轮询请求，需登录岗位可点开登录后重查</td><td>真实批量查状态试用；遗留 K4</td></tr>
-          <tr class="highlight-row"><td>P003-T07</td><td>Views 单轨、Turn.kind 与一次性迁移</td><td><span class="badge open">open</span></td><td>迁移跑完后构建通过；存量岗位在界面正常显示</td><td>真实 storage 首次迁移后目测</td></tr>
-          <tr class="highlight-row"><td>P003-T08</td><td>Job.extra 强类型、JobLedger 拆分与 Tracker 减负</td><td><span class="badge open">open</span></td><td><code>mvn -B clean verify</code>；job.md 无四列，tracker 与界面数据一致</td><td>真实数据核对</td></tr>
-          <tr class="highlight-row"><td>P003-T09</td><td>JobPage 子组件拆分与 styles.css 按域拆分</td><td><span class="badge open">open</span></td><td><code>npm run build</code>；页面外观与交互不变</td><td>界面未目测</td></tr>
-          <tr class="highlight-row"><td>P003-T10</td><td>P-003 总门禁与真实投递跑通</td><td><span class="badge open">open</span></td><td>后端 <code>mvn -B clean verify</code> 与前端 <code>npm run build</code> 退出码 0；真实投递跑通</td><td>真实投递跑通</td></tr>
+          <tr class="highlight-row"><td>P003-T06</td><td>statusChecks SSE 与需登录岗位闭环</td><td><span class="badge open">open</span></td><td>构建通过；真实批量查状态无轮询请求，需登录岗位可点开登录后重查</td><td>真实批量查状态试用（K11）；遗留 K4</td></tr>
+          <tr><td>P003-T07</td><td>Views 单轨、Turn.kind 与一次性迁移</td><td><span class="badge done">done</span></td><td>迁移跑完后构建通过；存量岗位在界面正常显示</td><td>—</td></tr>
+          <tr><td>P003-T08</td><td>Job.extra 强类型、JobLedger 拆分与 Tracker 减负</td><td><span class="badge done">done</span></td><td><code>mvn -B clean verify</code>；job.md 无四列，tracker 与界面数据一致</td><td>—</td></tr>
+          <tr><td>P003-T09</td><td>JobPage 子组件拆分与 styles.css 按域拆分</td><td><span class="badge done">done</span></td><td><code>npm run build</code>；页面外观与交互不变</td><td>—</td></tr>
+          <tr class="highlight-row"><td>P003-T10</td><td>P-003 总门禁与真实投递跑通</td><td><span class="badge open">open</span></td><td>后端 <code>mvn -B clean verify</code> 与前端 <code>npm run build</code> 退出码 0；真实投递跑通</td><td>总门禁验收收口（K11）</td></tr>
 
-          <tr><td colspan="5"><b>system-structure-html 系统架构可视化</b>（<code>docs/dev-plans/system-structure-html.md</code>）</td></tr>
-          <tr class="highlight-row"><td>SSH-T01</td><td>首版 6 页架构可视化 HTML 套件</td><td><span class="badge open">open</span></td><td>各页导航 / tabs / 节点交互 / 暗色模式正常无报错；抽查代码路径真实存在；用户目测验收</td><td>施工中；用户目测验收</td></tr>
+          <tr><td colspan="5"><b>P-004 [Archived] 设置浮窗、用量补全与可选插话模式</b>（5/5 done · 2026-12-14 已验收归档 · <span class="path">docs/dev-plans/archive/P-004-SettingsUsageInterject.md</span>）</td></tr>
+          <tr><td>P004-T01</td><td>设置改为类 ChatGPT 悬浮窗口 + 用量热力图 / 卡片悬浮提示</td><td><span class="badge done">done</span></td><td><code>npm run build</code> 退出码 0；用户目测浮窗开关与悬浮提示</td><td>—</td></tr>
+          <tr><td>P004-T02</td><td>工作台与 Session 显示上下文占用</td><td><span class="badge done">done</span></td><td>前后端构建通过；工作台与 Session 可见已用 / 窗口 / 百分比</td><td>—</td></tr>
+          <tr><td>P004-T03</td><td>运行中消息可选「插话 / 排队」</td><td><span class="badge done">done</span></td><td>前后端构建通过；排队消息在本轮结束后发出</td><td>—</td></tr>
+          <tr><td>P004-T04</td><td>上下文占用面板（类 Claude Code Context 面板）</td><td><span class="badge done">done</span></td><td>前后端构建通过；分色进度条、按类别拆分与可调自动压缩阈值</td><td>—</td></tr>
+          <tr><td>P004-T05</td><td>Web Search 设置与多提供方搜索 / 读取</td><td><span class="badge done">done</span></td><td>前后端构建通过；Session 找岗位不再频繁开关浏览器页面</td><td>—</td></tr>
+
+          <tr><td colspan="5"><b>P-005 本机 Computer Use（取代 Playwright MCP 为主力 + macOS 原生应用）</b>（3/5 done · <span class="path">docs/dev-plans/P-005-LocalComputerUse.md</span>）</td></tr>
+          <tr><td>P005-T01</td><td>清理无关噪音并打通 Chrome Computer Use</td><td><span class="badge done">done</span></td><td>日常 Chrome 真实招聘页清晰看图、坐标操作、读回核对并停在提交前（V1–V5 通过）</td><td>—</td></tr>
+          <tr class="highlight-row"><td>P005-T02</td><td>清理 macOS 原生桌面过度防御与开发态直跑</td><td><span class="badge open">open</span></td><td>「文本编辑」新建写作、移动窗口与中途停止接管继续，无重复输入或误中断</td><td>K12 假接管已修复，待 V6/V7 实机复测（K11）</td></tr>
+          <tr><td>P005-T03</td><td>架构瘦身、插件化收口与精准底线测试</td><td><span class="badge done">done</span></td><td><code>apply.md</code> 合一、Session 串行挂载 <code>desktop</code>、前后端构建通过</td><td>—</td></tr>
+          <tr class="highlight-row"><td>P005-T04</td><td>macOS 打包与双场景实机验收</td><td><span class="badge open">open</span></td><td>前后端验证与 <code>./appbuild/build.sh macos</code> 退出码 0；双场景实机验收</td><td>待全量打包与 V6/V7 实机复测（K11、K14）</td></tr>
+          <tr><td>P005-T05</td><td>纯视觉 Computer Use 提速（收口、批动作、Overview）</td><td><span class="badge done">done</span></td><td>批动作 + <code>overview</code> + <code>scroll_to</code> 实测由 394 轮降至 21 轮（K13）</td><td>—</td></tr>
+
+          <tr><td colspan="5"><b>system-structure-html 系统架构可视化</b>（0/1 done · <code>docs/dev-plans/system-structure-html.md</code>）</td></tr>
+          <tr class="highlight-row"><td>SSH-T01</td><td>首版 6 页架构可视化 HTML 套件</td><td><span class="badge open">open</span></td><td>各页导航 / tabs / 节点交互 / 暗色模式正常无报错；抽查代码路径真实存在；用户目测验收</td><td>随代码同步维护；用户目测验收</td></tr>
         </tbody>
       </table>
     </div>
@@ -1156,7 +1199,7 @@ function drow(i) { return 20 + i * 92; }
 var NODES = [
   { id: "agents",   x: LX, y: mrow(0), w: MW, h: MH, title: "agents",           sub: "Mode、装配、Subagent", tone: "ochre", chips: ["D5", "D6", "D16"] },
   { id: "runtime",  x: LX, y: mrow(1), w: MW, h: MH, title: "harness/runtime",  sub: "循环、模型调用、工具登记", tone: "ochre", chips: ["D1", "D2", "D27"] },
-  { id: "plugins",  x: LX, y: mrow(2), w: MW, h: MH, title: "harness/plugins",  sub: "10 个上下文插件", tone: "risk", chips: ["D2", "D3", "D17", "K6"] },
+  { id: "plugins",  x: LX, y: mrow(2), w: MW, h: MH, title: "harness/plugins",  sub: "12 个上下文插件", tone: "risk", chips: ["D2", "D3", "D17", "K6"] },
   { id: "context",  x: LX, y: mrow(3), w: MW, h: MH, title: "harness/context",  sub: "Skill 目录、申请状态视图", tone: "ochre", chips: ["D7", "D18"] },
   { id: "policies", x: LX, y: mrow(4), w: MW, h: MH, title: "harness/policies", sub: "白名单、提交守卫", tone: "ochre", chips: ["D14", "D27", "K1"] },
   { id: "memory",   x: LX, y: mrow(5), w: MW, h: MH, title: "memory",           sub: "资料导入、经验检索", tone: "ochre", chips: ["D7", "D27"] },
@@ -1164,18 +1207,18 @@ var NODES = [
 
   { id: "arch", x: MX, y: drow(0), w: MW, h: DH, title: "architecture.md", sub: "文件架构", tone: "ink", chips: ["9 项"] },
   { id: "rt",   x: MX, y: drow(1), w: MW, h: DH, title: "agent_runtime.md", sub: "运行时 Master Plan", tone: "ink", chips: ["6 项"] },
-  { id: "base", x: MX, y: drow(2), w: MW, h: DH, title: "base.md", sub: "产品与技术栈", tone: "ink", chips: ["4 项"] },
-  { id: "wf",   x: MX, y: drow(3), w: MW, h: DH, title: "workflow.md", sub: "主流程", tone: "ink", chips: ["9 项"] },
-  { id: "ui",   x: MX, y: drow(4), w: MW, h: DH, title: "ui.md", sub: "界面与模型设置", tone: "ink", chips: ["3 项"] },
+  { id: "base", x: MX, y: drow(2), w: MW, h: DH, title: "base.md", sub: "产品与技术栈", tone: "ink", chips: ["3 项"] },
+  { id: "wf",   x: MX, y: drow(3), w: MW, h: DH, title: "workflow.md", sub: "主流程", tone: "ink", chips: ["6 项"] },
+  { id: "ui",   x: MX, y: drow(4), w: MW, h: DH, title: "ui.md", sub: "界面与模型设置", tone: "ink", chips: ["2 项"] },
   { id: "mt",   x: MX, y: drow(5), w: MW, h: DH, title: "memory.md / tracking.md", sub: "记忆、台账", tone: "ink", chips: ["4 项"] },
-  { id: "ho",   x: MX, y: drow(6), w: MW, h: DH, title: "P-002 / P-003 交接", sub: "已知坑", tone: "ink", chips: ["11 项"] },
-  { id: "code", x: MX, y: drow(7), w: MW, h: DH, title: "代码注释 / CONTEXT.md", sub: "Javadoc、模块地图", tone: "ink", chips: ["7 项"] },
+  { id: "ho",   x: MX, y: drow(6), w: MW, h: DH, title: "P-002 / P-003 / P-005 交接", sub: "已知坑与已修复", tone: "ink", chips: ["11 未关 / 3 已修"] },
+  { id: "code", x: MX, y: drow(7), w: MW, h: DH, title: "代码注释 / CONTEXT.md", sub: "Javadoc、模块地图", tone: "ink", chips: ["6 项"] },
 
   { id: "workflow", x: RX, y: mrow(0), w: MW, h: MH, title: "workflow",        sub: "Job 线程、Session、查状态", tone: "risk", chips: ["D1", "D4", "D5", "D16", "D23", "D25", "K2", "K4", "K8"] },
-  { id: "tools",    x: RX, y: mrow(1), w: MW, h: MH, title: "tools",           sub: "浏览器、搜索、脚本工具", tone: "risk", chips: ["D9", "D12", "D13", "D14", "D17", "D24", "D26", "D27", "K1", "K5"] },
+  { id: "tools",    x: RX, y: mrow(1), w: MW, h: MH, title: "tools",           sub: "浏览器、桌面、搜索、脚本", tone: "risk", chips: ["D13", "D14", "D17", "D24", "D27", "K1", "K5"] },
   { id: "modes",    x: RX, y: mrow(2), w: MW, h: MH, title: "resources/modes", sub: "8 个 Mode 规格", tone: "risk", chips: ["D6", "D13", "D16", "D23", "K6", "K10"] },
-  { id: "cfg",      x: RX, y: mrow(3), w: MW, h: MH, title: "config 与打包",   sub: "模型、profile、appbuild", tone: "risk", chips: ["D9", "D10", "D11", "K7"] },
-  { id: "frontend", x: RX, y: mrow(4), w: MW, h: MH, title: "frontend",        sub: "React 界面", tone: "ochre", chips: ["D3", "K3", "K7"] },
+  { id: "cfg",      x: RX, y: mrow(3), w: MW, h: MH, title: "config 与打包",   sub: "模型、profile、appbuild", tone: "ochre", chips: ["D11", "K14"] },
+  { id: "frontend", x: RX, y: mrow(4), w: MW, h: MH, title: "frontend",        sub: "React 界面", tone: "ochre", chips: ["D3", "K3"] },
   { id: "obs",      x: RX, y: mrow(5), w: MW, h: MH, title: "observability",   sub: "空包", tone: "slate", chips: ["D15"] }
 ];
 
@@ -1185,8 +1228,8 @@ var EDGES = [
   { from: "arch", to: "policies" }, { from: "arch", to: "tools" }, { from: "arch", to: "persist" },
   { from: "rt", to: "agents" }, { from: "rt", to: "runtime" }, { from: "rt", to: "plugins" },
   { from: "rt", to: "workflow" }, { from: "rt", to: "modes" }, { from: "rt", to: "tools" },
-  { from: "base", to: "agents" }, { from: "base", to: "plugins" }, { from: "base", to: "workflow" }, { from: "base", to: "cfg" },
-  { from: "wf", to: "agents" }, { from: "wf", to: "plugins" }, { from: "wf", to: "modes" }, { from: "wf", to: "tools" }, { from: "wf", to: "cfg" }, { from: "wf", to: "workflow" },
+  { from: "base", to: "agents" }, { from: "base", to: "plugins" }, { from: "base", to: "workflow" },
+  { from: "wf", to: "agents" }, { from: "wf", to: "plugins" }, { from: "wf", to: "modes" }, { from: "wf", to: "tools" }, { from: "wf", to: "workflow" },
   { from: "ui", to: "plugins" }, { from: "ui", to: "frontend" }, { from: "ui", to: "cfg" },
   { from: "mt", to: "plugins" }, { from: "mt", to: "modes" }, { from: "mt", to: "persist" },
   { from: "code", to: "agents" }, { from: "code", to: "workflow" }, { from: "code", to: "modes" }, { from: "code", to: "context" },
@@ -1212,12 +1255,12 @@ var INFO = {
   runtime: {
     kicker: "代码模块 · 3 项", paths: ["backend/src/main/java/jobapply/harness/runtime/ToolRegistry.java", "backend/src/main/java/jobapply/harness/runtime/AgentLoopEngine.java"],
     one: "循环、模型调用和工具集登记。文档说这里还有 <code>EventBus</code>，并把能力说成 6 个插件。",
-    points: ["D1 没有 <code>EventBus</code>，事件在 <code>workflow/RuntimeEvents</code>。（已核实）", "D2 能力是 <code>ToolRegistry</code> 里的 11 个工具集，不是插件。（已核实）", "D27 <code>ToolRegistry</code> 直接引用各工具集工厂，tools 又引用 <code>harness.runtime</code>，形成 harness ⇄ tools 环。（已核实）"]
+    points: ["D1 没有 <code>EventBus</code>，事件在 <code>workflow/RuntimeEvents</code>。（已核实）", "D2 能力是 <code>ToolRegistry</code> 里的 12 个工具集（含 P-005 <code>desktop</code>），不是插件。（已核实）", "D27 <code>ToolRegistry</code> 直接引用各工具集工厂，tools 又引用 <code>harness.runtime</code>，形成 harness ⇄ tools 环。（已核实）"]
   },
   plugins: {
-    kicker: "代码模块 · 4 项", paths: ["backend/src/main/java/jobapply/harness/plugins/", "backend/src/main/java/jobapply/harness/plugins/FollowupContextPlugin.java", "backend/src/main/java/jobapply/harness/plugins/CompactionPlugin.java"],
+    kicker: "代码模块 · 4 项", paths: ["backend/src/main/java/jobapply/harness/plugins/", "backend/src/main/java/jobapply/harness/plugins/FollowupContextPlugin.java", "backend/src/main/java/jobapply/harness/plugins/CompactionPlugin.java", "backend/src/main/java/jobapply/harness/plugins/ContextMeterPlugin.java", "backend/src/main/java/jobapply/harness/plugins/DesktopPlugin.java"],
     one: "被写错最多的地方：五份文档都提到「6 个 Capability Plugins」或 <code>SegmentBoundaryPlugin</code>，两者都不存在。",
-    points: ["D2 实际 10 个插件只管上下文、工具结果后处理和收尾，搜索 / 浏览器 / 台账 / 记忆都是工具。（已核实）", "D3 没有 <code>SegmentBoundaryPlugin</code>；后续段上下文由 <code>FollowupContextPlugin</code> 重新拼。（已核实）", "D17 没有插件实现 <code>prompt</code>、<code>tools</code>、<code>toolBefore</code>；<code>toolAfter</code> 只做自动记录、快照省略和打转提醒，不做占位符替换和遮值。（已核实）", "K6 后续段 Mode 没装 <code>CompactionPlugin</code>，没有压缩和超长兜底。（已核实）"]
+    points: ["D2 实际 12 个插件类（含 P-004 <code>ContextMeterPlugin</code> 与 P-005 <code>DesktopPlugin</code>）只管上下文、工具结果后处理、计量与收尾，搜索 / 浏览器 / 桌面 / 台账 / 记忆都是工具。（已核实）", "D3 没有 <code>SegmentBoundaryPlugin</code>；后续段上下文由 <code>FollowupContextPlugin</code> 重新拼。（已核实）", "D17 没有插件实现 <code>prompt</code>、<code>toolBefore</code>；<code>tools</code> 仅 <code>ContextMeterPlugin</code> 用于计量；<code>toolAfter</code> 只做自动记录、快照省略和打转提醒，不做占位符替换和遮值。（已核实）", "K6 后续段 Mode 没装 <code>CompactionPlugin</code>，没有压缩和超长兜底。（已核实）"]
   },
   context: {
     kicker: "代码模块 · 2 项", paths: ["backend/src/main/java/jobapply/harness/context/SkillCatalog.java", "backend/src/main/java/jobapply/harness/context/SkillLibrary.java"],
@@ -1241,9 +1284,9 @@ var INFO = {
     points: ["D1 事件总线叫 <code>RuntimeEvents</code>，不叫 <code>EventBus</code>。（已核实）", "D4 Session 由 <code>SessionRunner</code> 跑，没有 <code>SessionService</code>；Worker 池已收进 <code>RunTable</code>。（已核实）", "D5 文档说 <code>SubagentExecutor</code> 在这个包，实际不在。（已核实）", "D16 工具调用上限由这里的 <code>JobThreadService</code>（<code>perRun</code> / <code>perMessage</code>）和 <code>SessionRunner</code>（<code>perMessage</code>）决定，不看 Mode。（已核实）", "D23 没有关卡 A：<code>start</code> 直接开跑。（已核实）", "D25 <code>portalCheck</code> 是包内方法，<code>CONTEXT.md</code> 列成对外接口。（已核实）", "K2 丢弃后旧线程不计入 <code>awaitIdle</code> / <code>activeJobs</code>。（已核实）", "K4 <code>attention</code> 列表只在内存。（已核实）", "K8 <code>delta</code> 事件不重放（按设计）。（已核实）"]
   },
   tools: {
-    kicker: "代码模块 · 10 项", paths: ["backend/src/main/java/jobapply/tools/BrowserLaunch.java", "backend/src/main/java/jobapply/tools/WebSearch.java", "backend/src/main/java/jobapply/tools/BrowserReadTools.java", "backend/src/main/java/jobapply/tools/SkillScriptRunner.java"],
-    one: "给模型的工具都在这里。问题多是文档描述过时，加上 skill 脚本的隔离边界。",
-    points: ["D9 <code>BrowserLaunch</code> 的 Javadoc 还写 <code>--cdp-endpoint chrome</code>。（已核实）", "D12 搜索顺序已固定为 DuckDuckGo → SearXNG → Brave。（已核实）", "D13 后续段「只读」浏览器工具包含点击。（已核实）", "D14 模型侧 <code>browser_tabs</code> 是进程内工具。（已核实，不冲突）", "D17 提交守卫和 <code>{KEY}</code> 替换在 <code>BrowserFillTools</code>，不在插件钩子。（已核实）", "D24 <code>CONTEXT.md</code> 把 <code>OwnerBrowser.readBack</code> 字段写成方法链。（已核实）", "D26 <code>CONTEXT.md</code> 的搜索来源漏了 DuckDuckGo。（已核实）", "D27 harness ⇄ tools、tools ⇄ memory 两个环；<code>AttachmentStore</code> 反向引用 <code>tools.SecretFileRules</code>。（已核实）", "K1 <code>BrowserTools</code> 注释里的旧称。（已核实）", "K5 skill 脚本只隔离环境变量，PATH 只按 macOS / Linux。（已核实）"]
+    kicker: "代码模块 · 7 项", paths: ["backend/src/main/java/jobapply/tools/BrowserReadTools.java", "backend/src/main/java/jobapply/tools/BrowserFillTools.java", "backend/src/main/java/jobapply/tools/SkillScriptRunner.java", "backend/src/main/java/jobapply/tools/ChromeVision.java"],
+    one: "给模型的工具都在这里。原 D9、D12、D26 与 K13 已在 P-004 / P-005 解决，现余 7 项文档分歧与脚本隔离边界。",
+    points: ["D13 后续段「只读」浏览器工具包含点击。（已核实）", "D14 模型侧 <code>browser_tabs</code> 是进程内工具。（已核实，不冲突）", "D17 提交守卫和 <code>{KEY}</code> 替换在 <code>BrowserFillTools</code>，不在插件钩子。（已核实）", "D24 <code>CONTEXT.md</code> 把 <code>OwnerBrowser.readBack</code> 字段写成方法链。（已核实）", "D27 harness ⇄ tools、tools ⇄ memory 两个环；<code>AttachmentStore</code> 反向引用 <code>tools.SecretFileRules</code>。（已核实）", "K1 <code>BrowserTools</code> 注释里的旧称。（已核实）", "K5 skill 脚本只隔离环境变量，PATH 只按 macOS / Linux。（已核实）"]
   },
   modes: {
     kicker: "代码模块 · 6 项", paths: ["backend/src/main/resources/modes/apply.md", "backend/src/main/resources/modes/followup.md", "backend/src/main/resources/modes/portal-check.md"],
@@ -1251,14 +1294,14 @@ var INFO = {
     points: ["D6 <code>apply.md</code> 第 86 行让模型在提交前自己交 <code>reflect</code>。（已核实）", "D13 <code>portal-check.md</code> 的 <code>allow-tools</code> 有 <code>browser_click</code>。（已核实）", "D16 8 个 Mode 都写了 <code>tool-call-limit</code>，运行时不读。（已核实）", "D23 确认简历靠 <code>apply.md</code> 的 <code>opening-resume-first</code> + <code>ask_user</code>，不是系统关卡。（已核实）", "K6 <code>followup.md</code> 的 <code>plugins:</code> 没有 <code>compaction</code>。（已核实）", "K10 用户 storage 里改过的 Mode 不会自动带上新插件。（未核实）"]
   },
   cfg: {
-    kicker: "代码模块 · 4 项", paths: ["backend/src/main/resources/application.yml", "backend/src/main/resources/application-desktop.yml", "backend/src/main/java/jobapply/config/ModelFactory.java", "backend/src/main/java/jobapply/config/OpenBrowser.java", "appbuild/windows/build.ps1"],
-    one: "运行配置、模型创建和打包。文档对浏览器连接参数、支持平台和模型格式的说法都落后于代码。",
-    points: ["D9 实际 <code>--cdp-endpoint ws://127.0.0.1:9222/devtools/browser</code>。（已核实）", "D10 已有 Windows / Linux 桌面版（<code>desktop</code> profile + <code>OpenBrowser</code>）。（已核实）", "D11 第三种接口格式 <code>chatgpt</code>。（已核实）", "K7 上下文窗口只能写 <code>models.yaml</code>。（已核实）"]
+    kicker: "代码模块 · 2 项", paths: ["backend/src/main/java/jobapply/config/ModelFactory.java", "backend/src/main/java/jobapply/config/ModelPresets.java", "appbuild/macos/build.sh", "appbuild/macos/JobApply/DesktopWindow.swift", "appbuild/macos/JobApply/DesktopInput.swift"],
+    one: "运行配置、模型创建与 macOS 打包。原 D9、D10、K7 已解决，K12 假接管已修复待复测；现余 <code>chatgpt</code> 文档缺口与无签名 TCC 环境限制。",
+    points: ["D11 第三种接口格式 <code>chatgpt</code> 未写进 <code>ui.md</code>。（已核实）", "K14 本地无签名 ad-hoc 重打包改变 CDHash 导致 macOS TCC 辅助功能「假开启」；已补提示并支持 <code>JOBAPPLY_CODESIGN_IDENTITY</code>。（环境限制 · 已缓解）"]
   },
   frontend: {
-    kicker: "代码模块 · 3 项", paths: ["frontend/src/chat/SubRuns.tsx", "frontend/src/pages/job/Followup.tsx"],
-    one: "界面层。分隔线是真的，但它背后没有文档说的那个事件。",
-    points: ["D3 「已投递 · 后续」分隔线只是前端渲染。（已核实）", "K3 <code>SubRuns</code> 3 秒轮询。（已核实）", "K7 设置页没有上下文窗口输入框。（已核实）"]
+    kicker: "代码模块 · 2 项", paths: ["frontend/src/chat/SubRuns.tsx", "frontend/src/pages/job/Followup.tsx", "frontend/src/pages/ModelSettings.tsx"],
+    one: "界面层。原 K7 已在 <code>ModelSettings.tsx</code> 开放上下文窗口输入框解决；现余 2 项。",
+    points: ["D3 「已投递 · 后续」分隔线只是前端渲染。（已核实）", "K3 <code>SubRuns</code> 3 秒轮询。（已核实）"]
   },
   persist: {
     kicker: "代码模块 · 5 项", title: "persistence / domain",
@@ -1285,35 +1328,35 @@ var INFO = {
     points: ["D1 第 117、155 行 <code>EventBus</code>。", "D2 第 126–132 行 6 个插件清单。", "D3 第 144–145 行 <code>SegmentBoundary</code> 与插件。", "D5 第 149 行「Depth = 2/3」。", "D6 第 156 行 <code>reflect</code> 在投递后由摩擦信号派生。", "D17 第 119–124 行插件钩子职责（<code>prompt</code>、<code>tools</code>、<code>toolBefore</code> 没有实现）。"]
   },
   base: {
-    kicker: "设计文档 · 4 项", paths: ["docs/system-design/base.md"],
-    one: "总体架构图和技术栈表。版本号都对，结构名和部署范围不对。",
-    points: ["D2 第 42 行「6 Capability Plugins」。", "D4 第 40 行 <code>SessionService</code>。", "D5 第 40、55 行「Depth=2/3」。", "D10 第 61 行「只做 macOS App」。"]
+    kicker: "设计文档 · 3 项", paths: ["docs/system-design/base.md"],
+    one: "总体架构图和技术栈表。版本号与三平台范围（原 D10 已修）已对齐，结构名仍沿用旧称。",
+    points: ["D2 第 42 行「6 Capability Plugins」。", "D4 第 40 行 <code>SessionService</code>。", "D5 第 40、55 行「Depth=2/3」。"]
   },
   wf: {
-    kicker: "设计文档 · 9 项", paths: ["docs/system-design/workflow.md"],
-    one: "主流程文档，分歧条数最多；多数是早期方案的说法没有随施工更新。",
-    points: ["D2 第 194 行「6 个 Capability Plugins」。", "D3 第 49、194 行 <code>SegmentBoundary</code>。", "D5 第 194 行「Depth=2/3」。", "D6 第 27、47 行 <code>reflect</code> 投递后自动派生。", "D8 第 3 行「未施工」。", "D9 第 68、125 行 <code>--cdp-endpoint chrome</code>。", "D12 第 127–131 行搜索来源「施工时再定」。", "D13 第 60 行只读子任务不挂写浏览器工具。", "D23 第 18、36、190 行关卡 A。"]
+    kicker: "设计文档 · 6 项", paths: ["docs/system-design/workflow.md"],
+    one: "主流程文档。原 D8、D9、D12 已在 P-004 / P-005 补齐；现余 6 项早期方案说法未同步。",
+    points: ["D2 第 194 行「6 个 Capability Plugins」。", "D3 第 49、194 行 <code>SegmentBoundary</code>。", "D5 第 194 行「Depth=2/3」。", "D6 第 27、47 行 <code>reflect</code> 投递后自动派生。", "D13 第 60 行只读子任务不挂写浏览器工具。", "D23 第 18、36、190 行关卡 A。"]
   },
   ui: {
-    kicker: "设计文档 · 3 项", paths: ["docs/system-design/ui.md"],
-    one: "界面设计文档。",
-    points: ["D3 第 15、43 行 <code>SegmentBoundary</code> 与插件。", "D8 第 3 行「未施工」。", "D11 第 67 行只写两种接口格式。"]
+    kicker: "设计文档 · 2 项", paths: ["docs/system-design/ui.md"],
+    one: "界面设计文档。头部「未施工」（原 D8）已移除，现余 2 项。",
+    points: ["D3 第 15、43 行 <code>SegmentBoundary</code> 与插件。", "D11 第 80 行只写两种接口格式。"]
   },
   mt: {
     kicker: "设计文档 · 4 项", paths: ["docs/system-design/memory.md", "docs/system-design/tracking.md"],
     one: "记忆与台账两份文档。",
-    points: ["D3 <code>memory.md</code> 第 36 行、<code>tracking.md</code> 第 199 行 <code>SegmentBoundary</code>。", "D6 <code>memory.md</code> 第 276 行 <code>reflect</code> 投递后自动派生。", "D8 两份第 3 行都写「未施工」。", "D20 <code>memory.md</code> 目录树与 job.md 示例过时。"]
+    points: ["D3 <code>memory.md</code> 第 36 行、<code>tracking.md</code> 第 199 行 <code>SegmentBoundary</code>。", "D6 <code>memory.md</code> 第 276 行 <code>reflect</code> 投递后自动派生。", "D8 两份第 3 行都仍写「未施工」。", "D20 <code>memory.md</code> 目录树与 job.md 示例过时。"]
   },
   code: {
-    kicker: "代码注释 · 7 项", title: "代码注释 / CONTEXT.md",
+    kicker: "代码注释 · 6 项", title: "代码注释 / CONTEXT.md",
     paths: ["backend/src/main/java/jobapply/agents/CONTEXT.md", "backend/src/main/java/jobapply/domain/CONTEXT.md", "backend/src/main/java/jobapply/tools/CONTEXT.md", "backend/src/main/java/jobapply/workflow/CONTEXT.md"],
-    one: "不在 docs/ 里、但离代码最近的说明：Javadoc 和各包的模块地图。改代码的人最先看它们，过时了最容易误导。",
-    points: ["D16 <code>Mode.java</code> 注释和 <code>agents/CONTEXT.md</code> 把 <code>toolCallLimit</code> 当成 Mode 决定上限。", "D18 <code>SkillCatalog</code> 注释：自动带正文、<code>load_skill</code>、<code>platforms/</code>。", "D19 <code>domain/CONTEXT.md</code> 的 <code>Actor</code> 少了 <code>SYSTEM</code>。", "D22 五个类的注释引用 <code>plan/master/*.md</code>。", "D24 <code>tools/CONTEXT.md</code> 的 <code>readBack</code> 写成方法链。", "D25 <code>workflow/CONTEXT.md</code> 把 <code>portalCheck</code> 列为对外接口。", "D26 <code>tools/CONTEXT.md</code> 搜索来源漏 DuckDuckGo。"]
+    one: "不在 docs/ 里、但离代码最近的说明：Javadoc 和各包的模块地图。原 D26 已在 P-004 解决，现余 6 项。",
+    points: ["D16 <code>Mode.java</code> 注释和 <code>agents/CONTEXT.md</code> 把 <code>toolCallLimit</code> 当成 Mode 决定上限。", "D18 <code>SkillCatalog</code> 注释：自动带正文、<code>load_skill</code>、<code>platforms/</code>。", "D19 <code>domain/CONTEXT.md</code> 的 <code>Actor</code> 少了 <code>SYSTEM</code>。", "D22 五个类的注释引用 <code>plan/master/*.md</code>。", "D24 <code>tools/CONTEXT.md</code> 的 <code>readBack</code> 写成方法链。", "D25 <code>workflow/CONTEXT.md</code> 把 <code>portalCheck</code> 列为对外接口。"]
   },
   ho: {
-    kicker: "交接记录 · 11 项", paths: ["docs/dev-plans/P-002-handoff.md", "docs/dev-plans/P-003-handoff.md"],
-    one: "两份交接里写下的已知边界和遗留，逐条打开代码核对：9 条仍存在或按设计如此，2 条未核实。",
-    points: ["K1 旧称；K2 丢弃后不计入等待；K3 3 秒轮询；K4 attention 只在内存。", "K5 skill 脚本隔离边界；K6 后续段无压缩；K7 无窗口输入框；K8 delta 不重放。", "K9、K10 未核实。", "K11 真实环境验证都没跑，是多数任务仍 open 的原因。"]
+    kicker: "交接记录 · 11 未关 / 3 已修", paths: ["docs/dev-plans/P-002-handoff.md", "docs/dev-plans/P-003-handoff.md", "docs/dev-plans/P-005-handoff.md"],
+    one: "三份交接记录里的 14 条已知坑与修复项（K1–K14）：3 条已解决或已修复（K7、K12、K13），9 条仍存在、按设计或环境限制，2 条未核实。",
+    points: ["已解决 / 已修复：K7 上下文窗口预设与设置页输入框；K12 macOS <code>.cghidEventTap</code> 假接管（待 V6/V7 复测）；K13 Chrome Computer Use 394 轮 → 21 轮提速。", "仍存在 / 环境限制：K1 旧称；K2 丢弃后不计入等待；K3 3 秒轮询；K4 attention 只在内存；K5 skill 脚本隔离与 Windows PATH；K6 后续段无压缩；K11 部分真实环境验证未跑；K14 本地无签名重打包 TCC 假开启。", "按设计 / 未核实：K8 delta 不重放；K9、K10 未核实。"]
   }
 };
 

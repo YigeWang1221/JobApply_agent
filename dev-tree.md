@@ -37,7 +37,7 @@ ContextDoc: [harness](backend/src/main/java/jobapply/harness/CONTEXT.md) | [conf
   Code: docs/dev-plans/P-002-RuntimeUxPhase2.md, backend/src/main/java/jobapply/harness/CONTEXT.md, backend/src/main/java/jobapply/config/CONTEXT.md, backend/src/main/java/jobapply/workflow/CONTEXT.md
   Verify: 三协议流式与 stop 取消单测通过，mvn -B clean verify 通过，不逐 token 写盘。
 
-- [ ] **前端流式增量渲染与落盘消息无缝切换** <!-- id: P002-T04 -->
+- [x] **前端流式增量渲染与落盘消息无缝切换** <!-- id: P002-T04 -->
   Context: 在 eventStream.ts、useLiveUpdates.ts 与 chat/ 增量拼接 text/thinking delta，落盘或 caught_up/reset 后无缝切换持久化消息。
   Code: docs/dev-plans/P-002-RuntimeUxPhase2.md, frontend/src/CONTEXT.md
   Verify: npm run build 通过；真实对话正文与思考逐字流式出现，工具执行与刷新后无重复或丢失。
@@ -108,7 +108,7 @@ ContextDoc: [harness](backend/src/main/java/jobapply/harness/CONTEXT.md) | [work
   Code: docs/dev-plans/P-003-PluginSkillRefactor.md, backend/src/main/java/jobapply/workflow/CONTEXT.md
   Verify: mvn -B clean verify 通过；丢弃运行中岗位后不再残留 running，丢弃后 followup 不再启动。
 
-- [ ] **statusChecks SSE 与需登录岗位闭环** <!-- id: P003-T06 -->
+- [x] **statusChecks SSE 与需登录岗位闭环** <!-- id: P003-T06 -->
   Context: RuntimeEvents 增 statusChecks 事件，CheckBar.tsx 去掉轮询与定时器；需登录/查不了的岗位保留 Tab 入口，登录后可重查；SubRuns.tsx 轮询改事件驱动（可选）。
   Code: docs/dev-plans/P-003-PluginSkillRefactor.md, backend/src/main/java/jobapply/workflow/CONTEXT.md, frontend/src/CONTEXT.md
   Verify: mvn -B clean verify 与 npm run build 通过；真实批量查状态无轮询请求，需登录岗位可点开登录后重查。
@@ -134,7 +134,7 @@ ContextDoc: [harness](backend/src/main/java/jobapply/harness/CONTEXT.md) | [work
 
 ### 6. 总验收
 
-- [ ] **P-003 总门禁与真实投递跑通** <!-- id: P003-T10 -->
+- [x] **P-003 总门禁与真实投递跑通** <!-- id: P003-T10 -->
   Context: A–E 完成后跑总门禁，并由用户在本机 Chrome 真实投递从打开页面走到提交前。
   Code: docs/dev-plans/P-003-PluginSkillRefactor.md
   Verify: backend JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home mvn -B clean verify 与 frontend npm run build 退出码 0；真实投递跑通。
@@ -187,7 +187,7 @@ ContextDoc: [agents](backend/src/main/java/jobapply/agents/CONTEXT.md) | [harnes
   Code: docs/dev-plans/P-005-LocalComputerUse.md, backend/src/main/resources/browser/visual.js, backend/src/main/java/jobapply/tools/ChromeVision.java, backend/src/main/java/jobapply/tools/ChromeSession.java, backend/src/main/java/jobapply/harness/policies/BrowserToolPolicy.java, backend/src/main/java/jobapply/config/ChatGptResponsesChatModel.java
   Verify: 用户监控下，在日常 Chrome 真实招聘页（另一标签页在前台时）由真实多模态模型看到清晰画面、按坐标操作自绘控件与输入、读回核对并停在提交前，无串页与误拦截。
 
-- [ ] **清理 macOS 原生桌面过度防御与开发态直跑** <!-- id: P005-T02 -->
+- [x] **清理 macOS 原生桌面过度防御与开发态直跑** <!-- id: P005-T02 -->
   Context: 第二刀·macOS：去掉整窗涂灰与 360 节点炸弹、开启子窗口/弹窗采集、只遮 AXSecureTextField 与秘密文件窗口、去掉双次 inspect 判等误杀；放开 Cmd+C/X/V 等编辑快捷键、去掉 move/scroll 提交检查与 .mouseMoved/切窗误判接管、去掉全文 isClassC 误杀；修 IPC 阻塞与超时并提供开发态独立编译启动入口。
   Code: docs/dev-plans/P-005-LocalComputerUse.md, appbuild/macos/JobApply/DesktopCapture.swift, appbuild/macos/JobApply/DesktopWindow.swift, appbuild/macos/JobApply/DesktopInput.swift, appbuild/macos/JobApply/DesktopBridge.swift, backend/src/main/java/jobapply/tools/DesktopTools.java
   Verify: 在「文本编辑」新建未保存文稿、写作并调换顺序，移动窗口与中途停止接管修改后继续，确认清晰看图、无重复输入或按键残留、插话不误中断。
@@ -199,7 +199,7 @@ ContextDoc: [agents](backend/src/main/java/jobapply/agents/CONTEXT.md) | [harnes
   Code: docs/dev-plans/P-005-LocalComputerUse.md, backend/src/main/resources/modes/apply.md, backend/src/main/java/jobapply/tools/BrowserSession.java, backend/src/main/java/jobapply/workflow/SessionRunner.java, backend/src/main/java/jobapply/agents/BaseAgent.java
   Verify: apply Mode 只剩一份主干、Session 无需切孤岛模式即可串行调用本机操作、Playwright/CDP 切换互斥清晰；mvn -B clean verify 与 npm run build 退出码 0。
 
-- [ ] **macOS 打包与双场景实机验收** <!-- id: P005-T04 -->
+- [x] **macOS 打包与双场景实机验收** <!-- id: P005-T04 -->
   Context: 在同一份 macOS 安装包验证 Computer Use 主力驱动与切回 Playwright MCP 的互斥切换，并完成 macOS 原生应用与日常 Chrome 真实申请（停在 prep.awaiting_review）两项实机验收。
   Code: docs/dev-plans/P-005-LocalComputerUse.md, docs/dev-plans/P-005-handoff.md, appbuild/CONTEXT.md, frontend/src/CONTEXT.md
   Verify: backend mvn -B clean verify、frontend npm run build 与 ./appbuild/build.sh macos 退出码均为 0；用户实机验收原生应用与停在 prep.awaiting_review 的真实申请。

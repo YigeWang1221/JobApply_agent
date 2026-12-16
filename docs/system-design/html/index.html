@@ -239,7 +239,7 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
 <main class="wrap">
   <header class="page-head">
     <h1>系统总览</h1>
-    <p class="sub">JobApply 全部跑在用户自己的电脑上：React 前端通过 REST 和一条 SSE 事件流跟 Spring Boot 后端说话；后端调用模型、搜索和读网页，并起一个 Playwright MCP 子进程，经 CDP 操作用户正在用的 Chrome。数据都是 <code>storage/</code> 下的文件，没有数据库。最终提交永远由用户在 Chrome 里亲手点。</p>
+    <p class="sub">JobApply 全部跑在用户自己的电脑上：React 前端通过 REST 和一条 SSE 事件流跟 Spring Boot 后端通信；后端调用模型、搜索和读网页，并按设置页开关互斥连接用户正在用的 Chrome（默认走 Playwright MCP 子进程，手动开启 Computer Use 后由 Java 25 经 WebSocket 直连 Chrome CDP 走纯视觉主线）。macOS 打包版另通过 Swift 外壳的私有 Unix 域套接字桌面桥提供 Session 的「本机操作」。数据都是 <code>storage/</code> 下的文件，没有数据库。最终提交永远由用户在 Chrome 里亲手点。</p>
   </header>
 
   <nav class="tabs">
@@ -277,19 +277,36 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
         <thead><tr><th>组件</th><th>技术</th><th>入口文件</th><th>通信方式</th></tr></thead>
         <tbody>
           <tr><td>前端界面</td><td>React 19 + Vite（TypeScript）</td><td><span class="path">frontend/src/main.tsx</span><br><span class="path">frontend/src/api.ts</span></td><td>REST <code>/api/*</code>；SSE <code>GET /api/events</code>（全局、<code>?session=</code>、<code>?job=</code>）</td></tr>
-          <tr class="highlight-row"><td>后端</td><td>Spring Boot（Java 25），只监听 127.0.0.1</td><td><span class="path">backend/src/main/java/jobapply/JobApplyApplication.java</span><br><span class="path">backend/src/main/resources/application.yml</span></td><td>对前端：HTTP + SSE；对外：HTTPS；对浏览器：MCP</td></tr>
+          <tr class="highlight-row"><td>后端</td><td>Spring Boot（Java 25），只监听 127.0.0.1</td><td><span class="path">backend/src/main/java/jobapply/JobApplyApplication.java</span><br><span class="path">backend/src/main/resources/application.yml</span></td><td>对前端：HTTP + SSE；对外：HTTPS；对浏览器：Playwright MCP 或直连 CDP（互斥）；对 macOS 外壳：Unix 域套接字</td></tr>
           <tr><td>本机请求守卫</td><td>Servlet 过滤器</td><td><span class="path">backend/src/main/java/jobapply/api/LocalRequestGuard.java</span></td><td>带 Origin 的请求只放行本机前端地址，写请求要求 JSON</td></tr>
           <tr><td>事件流</td><td>SSE（内存环形缓冲 + Last-Event-ID 补发）</td><td><span class="path">backend/src/main/java/jobapply/api/EventController.java</span><br><span class="path">backend/src/main/java/jobapply/workflow/RuntimeEvents.java</span></td><td>后端 → 前端推送「什么变了」，前端再读 REST</td></tr>
-          <tr class="highlight-row"><td>Playwright MCP 服务进程</td><td>开发版 <code>npx -y @playwright/mcp@0.0.83</code>；打包版用自带的 node 跑 <code>@playwright/mcp/cli.js</code>；全应用一个</td><td><span class="path">backend/src/main/java/jobapply/tools/PlaywrightMcpClient.java</span><br><span class="path">backend/src/main/java/jobapply/tools/BrowserSession.java</span><br><span class="path">backend/src/main/java/jobapply/tools/BrowserLaunch.java</span></td><td>后端 → MCP：Streamable HTTP（127.0.0.1 随机端口，一个使用者一个会话）</td></tr>
-          <tr><td>用户的 Chrome</td><td>用户自己的 profile 和登录状态</td><td>启动参数见 <span class="path">backend/src/main/resources/application.yml</span>（<code>jobapply.browser.mcp</code>）</td><td>MCP → Chrome：CDP <code>ws://127.0.0.1:9222/devtools/browser</code></td></tr>
-          <tr><td>模型提供方</td><td>三种接口格式：openai、anthropic、chatgpt</td><td><span class="path">backend/src/main/java/jobapply/config/ModelFactory.java</span><br><span class="path">backend/src/main/java/jobapply/config/ModelRegistry.java</span><br><span class="path">backend/src/main/java/jobapply/config/ChatGptResponsesChatModel.java</span></td><td>HTTPS，主循环走流式</td></tr>
-          <tr><td>搜索与读网页</td><td>DuckDuckGo、SearXNG（配了地址）、Brave（有 key）；后端直接读页</td><td><span class="path">backend/src/main/java/jobapply/tools/WebSearch.java</span><br><span class="path">backend/src/main/java/jobapply/tools/WebFetch.java</span></td><td>HTTPS；每次请求和重定向先过 <code>WebUrlPolicy</code></td></tr>
+          <tr class="highlight-row"><td>Playwright MCP 服务进程（默认）</td><td>开发版 <code>npx -y @playwright/mcp@0.0.83</code>；打包版用自带的 node 跑 <code>@playwright/mcp/cli.js</code>；全应用一个</td><td><span class="path">backend/src/main/java/jobapply/tools/PlaywrightSession.java</span><br><span class="path">backend/src/main/java/jobapply/tools/PlaywrightMcpClient.java</span><br><span class="path">backend/src/main/java/jobapply/tools/BrowserSession.java</span><br><span class="path">backend/src/main/java/jobapply/tools/PlaywrightLaunch.java</span></td><td>后端 → MCP：Streamable HTTP（127.0.0.1 随机端口，按使用者隔离会话）；开启 Computer Use 后不启动</td></tr>
+          <tr class="highlight-row"><td>Chrome Computer Use（CDP 直连）</td><td>Java 25 原生 WebSocket 直连 Chrome CDP；「设置 → 通用 → 投递时使用 Computer Use」开启（<code>settings/computer-use.yaml</code>）</td><td><span class="path">backend/src/main/java/jobapply/tools/CdpConnection.java</span><br><span class="path">backend/src/main/java/jobapply/tools/ChromeSession.java</span><br><span class="path">backend/src/main/java/jobapply/tools/ChromeVision.java</span><br><span class="path">backend/src/main/java/jobapply/tools/ChromeComputer.java</span></td><td>后端 → Chrome：CDP WebSocket（纯视觉主线：<code>overview</code> / <code>scroll_to</code> / <code>batch</code>，写动作后 220ms 稳定抓图；仅保留 <code>browser_file_upload</code> 与限定 C 级 <code>{KEY}</code> 的 <code>browser_type</code>）</td></tr>
+          <tr><td>用户的 Chrome</td><td>用户自己的 profile 和登录状态</td><td>启动与端点参数见 <span class="path">backend/src/main/resources/application.yml</span>（<code>jobapply.browser.endpoint</code> 与 <code>jobapply.browser.mcp</code>）</td><td>双驱动互斥接入 <code>ws://127.0.0.1:9222/devtools/browser</code>；运行中切换返回 409</td></tr>
+          <tr><td>模型提供方</td><td>三种接口格式：openai、anthropic、chatgpt</td><td><span class="path">backend/src/main/java/jobapply/config/ModelFactory.java</span><br><span class="path">backend/src/main/java/jobapply/config/ModelRegistry.java</span><br><span class="path">backend/src/main/java/jobapply/config/ChatGptResponsesChatModel.java</span></td><td>HTTPS，主循环走流式；视觉驱动时随当轮请求附内存观察图</td></tr>
+          <tr><td>搜索与读网页</td><td>DeepSeek、Exa、Parallel、Firecrawl、Tavily、智谱、Brave、SearXNG、DuckDuckGo；后端直接读页</td><td><span class="path">backend/src/main/java/jobapply/tools/WebSearch.java</span><br><span class="path">backend/src/main/java/jobapply/tools/SearchProviders.java</span><br><span class="path">backend/src/main/java/jobapply/tools/WebFetch.java</span></td><td>HTTPS；在「设置 → Web Search」配置提供方与 Key；每次请求和重定向先过 <code>WebUrlPolicy</code></td></tr>
           <tr><td>文件存储</td><td>Markdown + YAML frontmatter、JSONL、JSON、CSV</td><td><span class="path">backend/src/main/java/jobapply/persistence/StorageLayout.java</span><br><span class="path">backend/src/main/java/jobapply/persistence/AtomicFiles.java</span></td><td>后端进程内读写 <code>storage/</code></td></tr>
-          <tr><td>macOS 外壳</td><td>Swift + WKWebView</td><td><span class="path">appbuild/macos/JobApply/main.swift</span><br><span class="path">backend/src/main/resources/application-macapp.yml</span></td><td>启动自带的 Java 后端；窗口加载 <code>http://127.0.0.1:8088/</code></td></tr>
+          <tr><td>macOS 外壳与原生桌面桥</td><td>Swift + WKWebView + ScreenCaptureKit / Accessibility</td><td><span class="path">appbuild/macos/JobApply/main.swift</span><br><span class="path">appbuild/macos/JobApply/DesktopBridge.swift</span><br><span class="path">appbuild/macos/JobApply/DesktopWindow.swift</span><br><span class="path">appbuild/macos/JobApply/DesktopCapture.swift</span><br><span class="path">appbuild/macos/JobApply/DesktopInput.swift</span><br><span class="path">backend/src/main/resources/application-macapp.yml</span></td><td>守护自带 Java 后端、WKWebView 加载 <code>http://127.0.0.1:8088/</code>；经私有 Unix 域套接字向 Session 提供「本机操作」（单线程独占，含 <code>hasHumanInput</code> 扣除自身点击避免假接管）</td></tr>
         </tbody>
       </table>
     </div>
     <p class="muted">端口：开发时后端用 Spring Boot 默认 8080，Vite 开发服务器 5173 把 <code>/api</code> 代理过去（<span class="path">frontend/vite.config.ts</span>）；打包后（<code>macapp</code> / <code>desktop</code> profile）后端在 8088，并直接提供 <code>frontend/dist</code> 静态页面。</p>
+
+    <h2>实测效率对比：Playwright MCP vs Chrome Computer Use</h2>
+    <p class="muted">基于本机脱敏投递日志（<code>runs/*.json</code>，<code>base64_hits = 0</code>）统计。引入 <code>overview</code> 全页概览、<code>scroll_to</code> 纵向直跳、<code>batch</code> 批动作与 512k 上下文窗口后，模型轮数、工具调用与 Token 消耗明显下降：</p>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>方案与口径</th><th>模型轮数</th><th>工具调用</th><th>Token 消耗</th><th>上下文 / 压缩</th><th>端到端耗时</th></tr></thead>
+        <tbody>
+          <tr><td>Playwright MCP（历史完整填表 <code>n=23</code> 中位数）</td><td>56 轮</td><td>63 次</td><td>2.56M</td><td>默认窗口</td><td>—</td></tr>
+          <tr><td>Playwright MCP（同 Moka 站单次）</td><td>33 轮</td><td>40 次</td><td>1.24M</td><td>默认窗口</td><td>—</td></tr>
+          <tr><td>Computer Use 初版（Moka 从零填 10+ 卡片，单步 + 128k）</td><td>394 轮</td><td>398 次</td><td>27.22M</td><td>128k / 压缩 1 次</td><td>~25 分钟</td></tr>
+          <tr class="highlight-row"><td><b>Computer Use 优化版（Moka 差异核对 + 修补 + 保存回读，512k）</b></td><td><b>21 轮</b></td><td><b>25 次</b></td><td><b>0.77M</b>（772,857）</td><td><b>46k / 512k（0 次压缩）</b></td><td><b>~5 分钟</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="muted">对比 Playwright 历史中位数（<code>n=23</code>），优化版轮数下降 62.5%、工具调用下降 60.3%、Token 下降 69.8%（对比同 Moka 站 Playwright 单次记录分别下降 36.4% / 37.5% / 37.8%）；对比初版耗时由约 25 分钟降至约 5 分钟。截图仅在内存随当轮请求流转，不落盘 Base64，优化版单次运行日志仅 114 KB（<code>base64_hits = 0</code>），后端 JVM（<code>-Xmx384m</code>）常驻内存稳定在约 600 MB。</p>
+    <p class="muted">口径说明：Playwright 基线取自本机 42 次历史运行中的 23 次完整填表（覆盖 Moka、得物、飞书招聘、小红书、B 站、网易、牛客等）；Computer Use 初版为空白在线简历从零填写 10+ 张卡片，优化版为同页差异核对、定点修正与重载回读验证，后续可在空白新站补充完全同口径对比（详录见 <span class="path">docs/dev-plans/P-005-handoff.md</span>）。</p>
   </section>
 
   <!-- 页面导航 -->
@@ -654,55 +671,64 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
 /* ==== PAGE DATA BEGIN ==== */
 /* 本页数据：节点、连线、详情、巡检顺序，以及本页专用的小段脚本。格式见 README.md */
 var NODES = [
-  { id: "mac",    x: 20,  y: 20,   title: "macOS 外壳",      sub: "打包版才有", tone: "forest", chips: ["Swift", "WKWebView"] },
-  { id: "user",   x: 20,  y: 180, title: "用户",            sub: "看进度、回答问题", tone: "ochre", chips: ["亲手提交"] },
-  { id: "chrome", x: 20,  y: 340, title: "用户的 Chrome",   sub: "自己的 profile 与登录", tone: "ochre", chips: ["CDP :9222"] },
-  { id: "sites",  x: 20,  y: 500, title: "招聘网站",        sub: "职位页、申请表、门户", tone: "slate", chips: ["ATS", "门户"] },
-  { id: "fe",     x: 300, y: 180, title: "前端",            sub: "frontend/src", tone: "forest", chips: ["React 19", "Vite"] },
-  { id: "mcp",    x: 300, y: 340, title: "Playwright MCP",  sub: "后端起的子进程", tone: "forest", chips: ["@playwright/mcp"] },
-  { id: "be",     x: 620, y: 168, w: 220, h: 124, title: "Spring Boot 后端", sub: "127.0.0.1，Agent 循环在这里", tone: "forest", chips: ["Java 25", "api", "harness", "tools"] },
-  { id: "llm",    x: 940, y: 20,  w: 230,  title: "模型提供方",      sub: "设置页里配置", tone: "slate", chips: ["openai", "anthropic", "chatgpt"] },
-  { id: "search", x: 940, y: 180, w: 230, title: "搜索与网页",      sub: "WebSearch / WebFetch", tone: "slate", chips: ["DuckDuckGo", "SearXNG", "Brave"] },
-  { id: "store",  x: 940, y: 340, w: 230, title: "文件存储",        sub: "storage/，没有数据库", tone: "muted", chips: ["md", "jsonl", "json"] }
+  { id: "mac",    x: 20,  y: 20,  w: 200, h: 104, title: "macOS 外壳",          sub: "打包版 · 桌面桥", tone: "forest", chips: ["Swift", "WKWebView", "桌面桥"] },
+  { id: "user",   x: 20,  y: 186, w: 200, h: 100, title: "用户",                sub: "看进度、回答问题", tone: "ochre", chips: ["亲手提交"] },
+  { id: "chrome", x: 20,  y: 356, w: 200, h: 108, title: "用户的 Chrome",       sub: "自己的 profile 与登录", tone: "ochre", chips: ["CDP :9222", "双驱动互斥"] },
+  { id: "sites",  x: 20,  y: 526, w: 200, h: 100, title: "招聘网站",            sub: "职位页、申请表、门户", tone: "slate", chips: ["ATS", "门户"] },
+  { id: "fe",     x: 320, y: 186, w: 220, h: 100, title: "前端",                sub: "frontend/src", tone: "forest", chips: ["React 19", "Vite"] },
+  { id: "mcp",    x: 320, y: 342, w: 220, h: 100, title: "Playwright MCP",      sub: "默认 · 后端子进程", tone: "forest", chips: ["@playwright/mcp"] },
+  { id: "cdp",    x: 320, y: 478, w: 220, h: 108, title: "Chrome Computer Use", sub: "开启开关 · 纯视觉", tone: "forest", chips: ["Java WebSocket", "纯视觉"] },
+  { id: "be",     x: 650, y: 172, w: 230, h: 128, title: "Spring Boot 后端",    sub: "127.0.0.1，Agent 循环在这里", tone: "forest", chips: ["Java 25", "api", "harness", "tools"] },
+  { id: "llm",    x: 980, y: 20,  w: 220, h: 100, title: "模型提供方",          sub: "设置页里配置", tone: "slate", chips: ["openai", "anthropic", "chatgpt"] },
+  { id: "search", x: 980, y: 186, w: 220, h: 108, title: "搜索与网页",          sub: "WebSearch / WebFetch", tone: "slate", chips: ["多提供方", "直读网页"] },
+  { id: "store",  x: 980, y: 356, w: 220, h: 100, title: "文件存储",            sub: "storage/，没有数据库", tone: "muted", chips: ["md", "jsonl", "json"] }
 ];
 
 var EDGES = [
-  { from: "mac",  to: "be",  label: "启动 / 重启 Java 后端", dashed: true, fromShift: -18, toSide: "top" },
-  { from: "mac",  to: "fe",  label: "WKWebView 加载 :8088", fromShift: 18, toSide: "top" },
+  { from: "mac",  to: "be",  label: "启动 / 重启 Java 后端", dashed: true,
+    d: "M220,48 C420,48 765,48 765,172", lx: 510, ly: 48 },
+  { from: "be",   to: "mac", label: "本机操作 · Unix 域套接字", both: true,
+    d: "M710,172 C710,96 420,96 220,86", lx: 510, ly: 96 },
+  { from: "mac",  to: "fe",  label: "WKWebView 加载 :8088",
+    d: "M220,114 C310,114 420,130 420,186", lx: 345, ly: 138 },
   { from: "user", to: "fe",  label: "操作界面" },
   { from: "fe",   to: "be",  label: "REST /api/*", offset: -18 },
   { from: "be",   to: "fe",  label: "SSE /api/events", dashed: true, offset: 18 },
-  { from: "be",   to: "mcp", label: "MCP · Streamable HTTP", fromSide: "bottom", toSide: "right" },
-  { from: "mcp",  to: "chrome", label: "CDP" },
+  { from: "be",   to: "mcp", label: "默认 · Streamable HTTP", fromSide: "bottom", fromShift: -40, toSide: "right" },
+  { from: "be",   to: "cdp", label: "开启开关 · Java 直连",
+    d: "M795,300 C795,470 680,532 540,532", lx: 715, ly: 495 },
+  { from: "mcp",  to: "chrome", label: "CDP", fromSide: "left", toSide: "right", toShift: -18 },
+  { from: "cdp",  to: "chrome", label: "CDP WebSocket",
+    d: "M320,532 C260,532 270,438 220,438", lx: 270, ly: 495 },
   { from: "user", to: "chrome", label: "亲手点最终提交" },
   { from: "chrome", to: "sites", label: "浏览 / 填表" },
-  { from: "be",   to: "llm",    label: "HTTPS 流式", fromShift: -34 },
+  { from: "be",   to: "llm",    label: "HTTPS 流式", fromShift: -36 },
   { from: "be",   to: "search", label: "HTTPS" },
-  { from: "be",   to: "store",  label: "读写文件", fromShift: 34 }
+  { from: "be",   to: "store",  label: "读写文件", fromShift: 36 }
 ];
 
 var INFO = {
   mac: {
-    kicker: "本机进程 · 打包版", title: "macOS 外壳",
-    paths: ["appbuild/macos/JobApply/main.swift", "appbuild/macos/build.sh", "backend/src/main/resources/application-macapp.yml"],
-    one: "一个 WKWebView 窗口：负责启动、重启、关闭自带的 Java 后端，再加载 <code>http://127.0.0.1:8088/</code> 显示界面。",
-    io: [["输入", "App 内打包的 JRE、<code>jobapply.jar</code>、<code>frontend/dist</code>（复制为 <code>web/</code>）"], ["输出", "后端进程（<code>--spring.profiles.active=macapp</code>）和一个界面窗口"]],
-    points: ["8088 被占用时直接报错（多半是开发版后端在跑），不抢端口。", "<code>macapp</code> profile 让 Spring Boot 直接提供 <code>web/</code> 静态页面，所以不需要 Vite。", "给网页一个小桥：选文件夹、重启后端、在 Finder 中显示。"],
-    verify: ["后端日志：<code>~/Library/Logs/JobApply/backend.log</code>。", "Windows / Linux 没有外壳，由 <code>config/OpenBrowser.java</code> 打开系统默认浏览器。"]
+    kicker: "本机进程 · 打包版", title: "macOS 外壳与原生桌面桥",
+    paths: ["appbuild/macos/JobApply/main.swift", "appbuild/macos/JobApply/DesktopBridge.swift", "appbuild/macos/JobApply/DesktopWindow.swift", "appbuild/macos/JobApply/DesktopCapture.swift", "appbuild/macos/JobApply/DesktopInput.swift", "appbuild/macos/build.sh", "appbuild/macos/dev-bridge.sh", "backend/src/main/resources/application-macapp.yml"],
+    one: "Swift + WKWebView 原生外壳：守护自带的 Java 后端、加载 <code>http://127.0.0.1:8088/</code>，并通过私有 Unix 域套接字向 Session 提供 macOS 原生窗口的「本机操作」能力。",
+    io: [["输入", "App 内打包的 JRE、<code>jobapply.jar</code>、<code>frontend/dist</code>（复制为 <code>web/</code>）；后端经 Unix 域套接字发来的观察/键鼠/取消请求"], ["输出", "后端进程（<code>--spring.profiles.active=macapp</code>）、WKWebView 界面窗口，以及脱敏后的窗口截图与动作回执"]],
+    points: ["8088 被占用时直接报错（多半是开发版后端在跑），不抢端口；<code>macapp</code> profile 让后端直接提供 <code>web/</code> 静态页面。", "桌面桥由 <code>DesktopBridge.swift</code> 按 <code>LOCAL_PEERPID</code>（开发态 <code>dev-bridge.sh</code> 校验同用户 <code>LOCAL_PEERCRED</code>）鉴权；仅允许单线程独占前台鼠标与键盘。", "<code>DesktopCapture.swift</code> 走 ScreenCaptureKit 清晰全窗采集，仅精准遮蔽 <code>AXSecureTextField</code>，拒绝浏览器、密码管理器与密钥文件窗口。", "<code>DesktopInput.swift</code> 提供 <code>hasHumanInput</code>，按自身注入点击数扣除 <code>.hidSystemState</code> 左键增量，避免把自身点击误判为用户接管。"],
+    verify: ["后端日志：<code>~/Library/Logs/JobApply/backend.log</code>。", "开发态直跑桌面桥：<span class=\"path\">appbuild/macos/dev-bridge.sh</span>（通过 <code>JOBAPPLY_DESKTOP_SOCKET</code> 接入开发版后端）。", "Windows / Linux 没有外壳，由 <span class=\"path\">backend/src/main/java/jobapply/config/OpenBrowser.java</span> 打开系统默认浏览器。"]
   },
   user: {
     kicker: "用户", title: "用户",
     one: "在界面里提需求、看进度、回答 Agent 的问题；在自己的 Chrome 里亲手点最终提交。",
-    points: ["程序永远不替用户点最终提交：硬提交词按钮、文本框回车、<code>submit: true</code> 都被拦截（见 <code>dev-limit.md</code>）。", "Agent 卡住时会把标签页转交给用户，用户处理完再交回。"],
+    points: ["程序永远不替用户点最终提交：硬提交词按钮、文本框回车、<code>submit: true</code> 都被拦截（见 <code>dev-limit.md</code>）。", "Agent 卡住时会把标签页转交给用户，用户处理完再交回；本机操作随时可「停止并接管」。"],
     verify: ["提交拦截在 <span class=\"path\">backend/src/main/java/jobapply/harness/policies/SubmitGuard.java</span>。"]
   },
   chrome: {
     kicker: "用户的 Chrome", title: "用户的 Chrome",
-    paths: ["backend/src/main/resources/application.yml"],
+    paths: ["backend/src/main/resources/application.yml", "backend/src/main/java/jobapply/tools/BrowserSession.java", "backend/src/main/java/jobapply/api/ComputerUseSettingsController.java"],
     one: "Agent 就在用户正在用的 Chrome 里干活：用户自己的 profile、Google 账号、登录状态和同步，不另起空白浏览器。",
-    io: [["连接", "Playwright MCP 直连 <code>ws://127.0.0.1:9222/devtools/browser</code>"], ["前提", "在 <code>chrome://inspect/#remote-debugging</code> 打开远程调试开关；第一次连接时 Chrome 弹一次允许"]],
-    points: ["写 127.0.0.1 不写 localhost：Chrome 只监听 IPv4。", "不用 <code>--cdp-endpoint chrome</code>：那样要读 Chrome 资料夹里的文件，打包后会被 macOS 拦下。", "所有申请共用一条 CDP 连接，每个申请各自开标签页。"],
-    verify: ["连不上时的提示文字在 <span class=\"path\">backend/src/main/java/jobapply/tools/PlaywrightMcpClient.java</span>（「127.0.0.1:9222 没有在监听」）。", "界面上的「重新连接」调用 <code>POST /api/browser/reconnect</code>（<span class=\"path\">backend/src/main/java/jobapply/api/BrowserController.java</span>）。"]
+    io: [["连接", "默认由 Playwright MCP、开启 Computer Use 后由 Java 25 WebSocket 互斥直连 <code>ws://127.0.0.1:9222/devtools/browser</code>"], ["前提", "在 <code>chrome://inspect/#remote-debugging</code> 打开远程调试开关；第一次连接时 Chrome 弹一次允许"]],
+    points: ["驱动开关存在 <code>storage/settings/computer-use.yaml</code>（「设置 → 通用 → 投递时使用 Computer Use」），默认关闭；投递或浏览器调用进行中切换返回 409。", "切换后断开旧连接并清除标签页绑定，Chrome 中已开页面保持打开；连接失败时直接报错，不自动切驱动。", "写 127.0.0.1 不写 localhost：Chrome 只监听 IPv4；所有申请共用一条 CDP 连接，每个申请各自开标签页。"],
+    verify: ["端点配置在 <code>jobapply.browser.endpoint</code>；界面上的「重新连接」调用 <code>POST /api/browser/reconnect</code>（<span class=\"path\">backend/src/main/java/jobapply/api/BrowserController.java</span>）。"]
   },
   sites: {
     kicker: "外部服务", title: "招聘网站",
@@ -719,48 +745,56 @@ var INFO = {
     verify: ["模块地图：<span class=\"path\">frontend/src/CONTEXT.md</span>。", "浏览器开发者工具 Network 里看 <code>/api/events</code> 是否一直挂着。"]
   },
   mcp: {
-    kicker: "本机进程 · 子进程", title: "Playwright MCP 服务进程",
-    paths: ["backend/src/main/java/jobapply/tools/PlaywrightMcpClient.java", "backend/src/main/java/jobapply/tools/BrowserSession.java", "backend/src/main/java/jobapply/tools/OwnerBrowser.java", "backend/src/main/java/jobapply/tools/BrowserLaunch.java", "backend/src/main/java/jobapply/config/BrowserMcpProperties.java"],
-    one: "后端起一个 Playwright MCP 服务进程（全应用一个；开发版用 <code>npx -y @playwright/mcp@0.0.83</code>，打包版用 App 自带的 node），它持有到 Chrome 的唯一一条 CDP 连接；后端每个使用者开一个 MCP 会话。",
+    kicker: "本机进程 · 默认驱动", title: "Playwright MCP 服务进程",
+    paths: ["backend/src/main/java/jobapply/tools/PlaywrightSession.java", "backend/src/main/java/jobapply/tools/PlaywrightMcpClient.java", "backend/src/main/java/jobapply/tools/PlaywrightLaunch.java", "backend/src/main/java/jobapply/tools/BrowserSession.java", "backend/src/main/java/jobapply/tools/OwnerBrowser.java", "backend/src/main/java/jobapply/config/BrowserMcpProperties.java"],
+    one: "默认驱动（Computer Use 关闭时使用）：后端起一个 Playwright MCP 子进程（开发版用 <code>npx -y @playwright/mcp@0.0.83</code>，打包版用 App 自带的 node），持有到 Chrome 的唯一 CDP 连接，使用结构快照与控件工具，不向模型发截图。",
     io: [["后端 → MCP", "Streamable HTTP，<code>--port &lt;随机&gt; --host 127.0.0.1 --shared-browser-context</code>"], ["MCP → Chrome", "CDP，参数见 <code>jobapply.browser.mcp.args</code>"]],
-    points: ["<code>BrowserSession</code>：全局唯一的连接和状态，另有一个空闲的保活会话，连接不会自己断。", "<code>OwnerBrowser</code>：一个申请或一次调研的会话，有自己的当前标签页，锁按使用者。", "子进程只拿到 PATH 和 HOME 两个环境变量；日志只记工具名和耗时，不记返回内容。", "普通调用 30 秒没回话算卡住，不算断开；建立连接最多等 60 秒（等用户点允许）。"],
+    points: ["开启 Computer Use 时不会构造 <code>PlaywrightSession</code>，也不会启动 MCP 子进程。", "<code>OwnerBrowser</code> 按使用者隔离当前标签页与锁；另有一个保活会话防止连接空闲断开。", "子进程只拿到 PATH 和 HOME 两个环境变量；日志只记工具名和耗时，不记返回内容。", "普通调用 30 秒超时算卡住，建立连接最多等 60 秒（等用户在 Chrome 点允许）。"],
     verify: ["每次调用先过 <code>BrowserToolPolicy</code>，被拒的调用不会发出。", "MCP 输出目录：<code>storage/cache/playwright-mcp/</code>，建立连接和关闭时清空。", "启动命令按 profile 不同：<code>application.yml</code>、<code>application-macapp.yml</code>、<code>application-desktop.yml</code>。"]
+  },
+  cdp: {
+    kicker: "后端内直连 · 纯视觉驱动", title: "Chrome Computer Use（CDP 直连）",
+    paths: ["backend/src/main/java/jobapply/tools/CdpConnection.java", "backend/src/main/java/jobapply/tools/CdpSession.java", "backend/src/main/java/jobapply/tools/ChromeSession.java", "backend/src/main/java/jobapply/tools/ChromeVision.java", "backend/src/main/java/jobapply/tools/ChromeComputer.java", "backend/src/main/java/jobapply/tools/ChromeInput.java", "backend/src/main/java/jobapply/persistence/ComputerUseSettingsFile.java"],
+    one: "手动开启「投递时使用 Computer Use」后启用：Java 25 经 WebSocket 直连用户的 Chrome CDP，按 <code>targetId</code> 与 <code>sessionId</code> 在后台标签页执行纯视觉操作，不启动或调用 Playwright。",
+    io: [["后端 → Chrome", "Java 原生 WebSocket 直连 <code>ws://127.0.0.1:9222/devtools/browser</code>（CDP 命令与事件）"], ["给模型", "脱敏 JPEG 内存观察图（仅随紧接一轮模型请求发送，不落盘、不进日志）"]],
+    points: ["纯视觉主线：<code>computer_use</code> 提供 <code>overview</code> 全页概览（左侧带 CSS <code>scrollY</code> 标尺与视口高亮）、<code>scroll_to</code> 纵向直跳、<code>batch</code> 批动作（1–20 步，首错即停）及单步键鼠，写动作后稳定等待 220ms 再抓图。", "工具收口：移除冲突的 <code>browser_fill_form</code> / <code>browser_select_option</code> / <code>browser_set_date</code>，仅保留 <code>browser_file_upload</code> 编号上传与限定用于 C 级 <code>{KEY}</code> 的 <code>browser_type</code>。", "精准遮蔽：只遮蔽密码框、直接标签命中 C 级词的控件及 JVM 内存比对 <code>personal.env</code> 命中的矩形，明文永不离开 JVM。", "调研、后续与查状态保持只读，不使用视觉操作。"],
+    verify: ["开关接口：<span class=\"path\">backend/src/main/java/jobapply/api/ComputerUseSettingsController.java</span>（<code>GET/PUT /api/settings/computer-use</code>）。", "脱敏实测对比见「组件清单」页与 <span class=\"path\">docs/dev-plans/P-005-handoff.md</span>。"]
   },
   be: {
     kicker: "本机进程", title: "Spring Boot 后端",
     paths: ["backend/src/main/java/jobapply/JobApplyApplication.java", "backend/src/main/java/jobapply/api/LocalRequestGuard.java", "backend/src/main/java/jobapply/api/EventController.java", "backend/src/main/java/jobapply/workflow/RuntimeEvents.java", "backend/src/main/resources/application.yml"],
-    one: "整个系统的中枢：提供 REST 和 SSE，跑 Agent 循环（模型主持、工具执行），管浏览器连接，读写 <code>storage/</code>。",
-    io: [["输入", "前端的 REST 请求；模型返回的工具调用"], ["输出", "SSE 事件、模型请求、MCP 调用、文件写入"]],
+    one: "整个系统的中枢：提供 REST 和 SSE，跑 Agent 循环（模型主持、工具执行），互斥管理 Playwright MCP / CDP 直连两种 Chrome 驱动，接入 macOS 桌面桥，读写 <code>storage/</code>。",
+    io: [["输入", "前端的 REST 请求；模型返回的工具调用；桌面桥回执"], ["输出", "SSE 事件、模型请求、MCP 或 CDP 调用、Unix 域套接字桌面命令、文件写入"]],
     points: ["<code>server.address: 127.0.0.1</code>，只监听本机。", "<code>LocalRequestGuard</code>：带 Origin 的请求只放行本机前端地址，写请求必须是 JSON（上传例外）。", "<code>RuntimeEvents</code> 只说「什么变了」，真相在文件里；SSE 断线带 Last-Event-ID 补发。", "分层：api → workflow → agents → harness → tools / memory → persistence → domain（domain 在最底层，persistence 依赖 domain），见「后端分层」页。"],
-    verify: ["<code>cd backend && mvn -B clean verify</code>（需先设 <code>JAVA_HOME</code> 为 openjdk@25）。", "各包的 <code>CONTEXT.md</code> 是模块地图。"]
+    verify: ["<code>cd backend &amp;&amp; mvn -B clean verify</code>（需先设 <code>JAVA_HOME</code> 为 openjdk@25）。", "各包的 <code>CONTEXT.md</code> 是模块地图。"]
   },
   llm: {
     kicker: "外部服务", title: "模型提供方",
     paths: ["backend/src/main/java/jobapply/config/ModelFactory.java", "backend/src/main/java/jobapply/config/ModelRegistry.java", "backend/src/main/java/jobapply/config/ChatGptResponsesChatModel.java", "backend/src/main/java/jobapply/config/ModelPresets.java"],
     one: "按接口格式（openai / anthropic / chatgpt）、Base URL、模型名和 Key 创建模型；设置保存后热替换，不用重启。",
-    io: [["openai 格式", "OpenAI 以及 Gemini、DeepSeek、通义、Kimi、智谱、OpenRouter、Ollama 等兼容接口"], ["anthropic 格式", "Anthropic Messages API"], ["chatgpt 格式", "用 ChatGPT 套餐额度，走 Responses API（<code>ChatGptResponsesChatModel</code>）"]],
-    points: ["Base URL 和 Key 一律显式传入，不让 SDK 去读进程环境变量。", "只把工具定义交给模型，工具调用由 Agent 循环自己执行。", "没有配置时明确报错，不猜默认值。"],
+    io: [["openai 格式", "OpenAI 以及 Gemini、DeepSeek、通义、Kimi、智谱、OpenRouter、Ollama 等兼容接口"], ["anthropic 格式", "Anthropic Messages API"], ["chatgpt 格式", "用 ChatGPT 套餐额度，走 Responses API（<code>ChatGptResponsesChatModel</code>，工具观察图走原生 <code>function_call_output</code> 图片数组）"]],
+    points: ["Base URL 和 Key 一律显式传入，不让 SDK 去读进程环境变量。", "<code>ModelPresets</code> 内置常见窗口（含 <code>deepseek-v4</code> 512k、<code>gpt-6</code> 400k），设置页可为用途手动覆盖或清空回退默认。", "没有配置时明确报错，不猜默认值。"],
     verify: ["设置页的连接测试：<span class=\"path\">backend/src/main/java/jobapply/config/ConnectionTester.java</span>。"]
   },
   search: {
     kicker: "外部服务", title: "搜索与网页读取",
-    paths: ["backend/src/main/java/jobapply/tools/WebSearch.java", "backend/src/main/java/jobapply/tools/WebFetch.java", "backend/src/main/java/jobapply/harness/policies/WebUrlPolicy.java", "backend/src/main/java/jobapply/config/SearchProperties.java"],
-    one: "<code>WebSearch</code> 依次试 DuckDuckGo（不要 key）、本机 SearXNG（配了地址才有）、Brave（有 key 才有）；<code>WebFetch</code> 由后端直接读网页并转成文字。",
-    points: ["模型可以点名用哪个来源；不点名时免费的优先，失败就换下一个，都不行时把每个的原因告诉模型。", "同一查询缓存 20 分钟。", "<code>WebFetch</code> 每次请求和重定向前过 <code>WebUrlPolicy</code>；长页面全文存到 <code>storage/cache/web/</code>。", "内容太少（要渲染的单页应用）时改用浏览器读。"],
-    verify: ["SearXNG 地址：<code>application.yml</code> 的 <code>jobapply.search.searxng-url</code>（默认空）。"]
+    paths: ["backend/src/main/java/jobapply/tools/WebSearch.java", "backend/src/main/java/jobapply/tools/SearchProviders.java", "backend/src/main/java/jobapply/tools/WebFetch.java", "backend/src/main/java/jobapply/harness/policies/WebUrlPolicy.java", "backend/src/main/java/jobapply/persistence/WebSearchSettingsFile.java"],
+    one: "<code>WebSearch</code> 按「设置 → Web Search」配置的提供方（<code>auto</code> / 指定提供方 / <code>off</code>）调用 DeepSeek、Exa、Parallel、Firecrawl、Tavily、智谱、Brave、SearXNG、DuckDuckGo；<code>WebFetch</code> 优先后端直读网页，不足时回退第三方读取或 Chrome。",
+    points: ["支持 429 冷却、401/403 报错不回退、同一查询缓存 20 分钟。", "各家 Key 经 <code>EnvFile</code> 存在 <code>storage/settings/.env</code>（600 权限），响应与报错不回显 Key。", "<code>WebFetch</code> 每次请求和重定向前过 <code>WebUrlPolicy</code>；长页面全文存到 <code>storage/cache/web/</code>。"],
+    verify: ["设置接口：<span class=\"path\">backend/src/main/java/jobapply/api/WebSearchSettingsController.java</span>；SearXNG 地址在 <code>jobapply.search.searxng-url</code>。"]
   },
   store: {
     kicker: "本地文件", title: "文件存储",
     paths: ["backend/src/main/java/jobapply/persistence/StorageLayout.java", "backend/src/main/java/jobapply/persistence/AtomicFiles.java", "backend/src/main/java/jobapply/persistence/EventLog.java"],
     one: "所有数据都是 <code>storage/</code> 下的文件：Markdown + YAML frontmatter、JSONL 事件、JSON 运行状态、CSV 导出。没有数据库，不进 git。",
-    points: ["<code>StorageLayout</code> 是所有路径的唯一来源，拼路径前先校验 ID。", "<code>events.jsonl</code> 和 <code>transcript.jsonl</code> 只追加。", "密钥文件（<code>storage/settings/</code> 下的 <code>.env</code> 类文件）代理不读不改，见 <code>dev-limit.md</code>。", "目录与状态细节见「状态与数据」页。"],
+    points: ["<code>StorageLayout</code> 是所有路径的唯一来源，拼路径前先校验 ID。", "<code>events.jsonl</code> 和 <code>transcript.jsonl</code> 只追加；Computer Use 观察图仅在内存流转，不落盘 Base64。", "密钥文件（<code>storage/settings/</code> 下的 <code>.env</code> 类文件）代理不读不改，见 <code>dev-limit.md</code>。", "目录与状态细节见「状态与数据」页。"],
     verify: ["模块地图：<span class=\"path\">backend/src/main/java/jobapply/persistence/CONTEXT.md</span>。"]
   }
 };
 
-var TOUR = ["user", "fe", "be", "llm", "search", "store", "mcp", "chrome", "sites", "mac"];
+var TOUR = ["user", "fe", "be", "llm", "search", "store", "mcp", "cdp", "chrome", "sites", "mac"];
 
-Suite.diagram({ svg: "map", panel: "detail", width: 1190, height: 620, nodes: NODES, edges: EDGES, info: INFO, tour: TOUR, start: "be" });
+Suite.diagram({ svg: "map", panel: "detail", width: 1220, height: 650, nodes: NODES, edges: EDGES, info: INFO, tour: TOUR, start: "be" });
 
 /* 页面导航卡片：从套件的页面清单生成，和顶部导航保持一致 */
 var TONES = ["forest", "slate", "ochre", "forest", "slate", "ochre"];

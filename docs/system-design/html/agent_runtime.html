@@ -239,7 +239,7 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
 <main class="wrap">
   <header class="page-head">
     <h1>Agent 运行时</h1>
-    <p class="sub">Session 对话、投递段、后续段和所有子任务跑的是同一个循环 <code>AgentLoopEngine</code>，差别只在 Mode：系统提示词、工具集、插件组合。流程上的事交给模型判断，代码只守用户定下的线：不替用户点最终提交，C 级明文不进模型。这页按「一轮循环 → 插件钩子 → Mode 与工具集 → 安全链路 → Skill」讲清每一块在哪个文件、出问题去哪看。</p>
+    <p class="sub">Session 对话、投递段、后续段和所有子任务跑的是同一个循环 <code>AgentLoopEngine</code>，差别只在 Mode 与按需叠加的插件/工具集。流程上的事交给模型判断，代码只守用户定下的线：不替用户点最终提交，C 级明文与本机密钥不进模型，脱敏观察图只在内存中随下一次模型请求发送、不落盘不进历史。这页按「一轮循环 → 插件钩子 → Mode 与工具集 → 安全链路 → Skill」讲清每一块在哪个文件、出问题去哪看。</p>
   </header>
 
   <nav class="tabs">
@@ -277,12 +277,12 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
         <p>调用方都经 <span class="path">backend/src/main/java/jobapply/agents/AgentLauncher.java</span> 取一个 <code>BaseAgent</code>，再由 <code>BaseAgent.run</code> 按 Mode 装好工具和插件、建 <code>AgentLoopEngine</code> 跑到结束。</p>
       </div>
       <div class="section-card tone-ochre">
-        <h3>停止与插话</h3>
-        <p><code>RunControl</code> 里的 <code>stop</code> 每次调模型、每个工具之前都查；用户插的话进收件箱，下一次调模型之前才加进对话，正在执行的工具不打断。</p>
+        <h3>停止、插话与排队</h3>
+        <p><code>RunControl</code> 里的 <code>stop</code> 每次调模型、每个工具之前都查；用户运行中发的消息可按「插话」（<code>queue: false</code>，下一次调模型前加进对话，不打断正在执行的工具）或「排队」（<code>queue: true</code>，本次运行模型看不到，结束后作为新消息接着跑）处理。</p>
       </div>
       <div class="section-card tone-slate">
-        <h3>模型出错</h3>
-        <p><code>ModelCaller</code> 只对临时错误重试，从 5 秒起翻倍、单次最多等 30 秒，总共不超过 2 分钟；重试也不行就抛出，调用方把这次运行记为出错。</p>
+        <h3>模型出错与内存图像</h3>
+        <p><code>ModelCaller</code> 只对临时错误重试，从 5 秒起翻倍、单次最多等 30 秒，总共不超过 2 分钟。工具返回的脱敏 JPEG（Computer Use / 本机操作）只在内存 <code>images</code> 中随紧接下一次模型请求发送并随即清空，不落盘、不进对话历史、不进压缩摘要。</p>
       </div>
     </div>
   </section>
@@ -291,8 +291,8 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
   <section class="tab-panel" id="tab-plugins">
     <div class="section-card">
       <h3>插件怎么接上</h3>
-      <p>插件接口是 <span class="path">backend/src/main/java/jobapply/harness/plugins/Plugin.java</span>，8 个钩子都有默认实现，插件只覆盖用得到的。<code>BaseAgent.plugins</code> 按 Mode 的 <code>plugins:</code> 顺序建插件，最后自动接上 <code>EndingPlugin</code> 和 <code>UsagePlugin</code>，组成 <code>PluginChain</code>。PluginChain 按顺序调同一个钩子：<code>prompt</code> / <code>tools</code> / <code>toolAfter</code> 依次接力，<code>toolBefore</code> 第一个返回结果的插件生效（后面的不再调），<code>overflow</code> 只要有一个插件答应就重试。</p>
-      <p class="muted">包里共 14 个类：10 个插件实现，加上 <code>Plugin</code>、<code>PluginChain</code>、<code>ContextView</code>（每次调模型前要发的东西）和 <code>LoopDetector</code>（打转检测，由 LoopReminderPlugin 用）。</p>
+      <p>插件接口是 <span class="path">backend/src/main/java/jobapply/harness/plugins/Plugin.java</span>，8 个钩子都有默认实现，插件只覆盖用得到的。<code>BaseAgent.plugins</code> 按 Mode 的 <code>plugins:</code> 顺序建插件（Session 开启本机操作时将 <code>DesktopPlugin</code> 动态插在 <code>compaction</code> 之前），最后自动接上 <code>EndingPlugin</code>、含 <code>compaction</code> 的 Mode 自动接上 <code>ContextMeterPlugin</code>，链尾自动接上 <code>UsagePlugin</code>，组成 <code>PluginChain</code>。PluginChain 按顺序调同一个钩子：<code>prompt</code> / <code>tools</code> / <code>toolAfter</code> 依次接力，<code>toolBefore</code> 第一个返回结果的插件生效（后面的不再调），<code>overflow</code> 只要有一个插件答应就重试。</p>
+      <p class="muted">包里共 16 个类：12 个插件实现（含 <code>DesktopPlugin</code> 与 <code>ContextMeterPlugin</code>），加上 <code>Plugin</code>、<code>PluginChain</code>、<code>ContextView</code>（每次调模型前要发的东西）和 <code>LoopDetector</code>（打转检测，由 LoopReminderPlugin 用）。</p>
     </div>
     <div class="table-wrap">
       <table class="data-table">
@@ -301,30 +301,32 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
           <tr><td><code>ResearchContextPlugin</code></td><td><code>research-context</code></td><td>session、web-research</td><td>—</td><td>—</td><td>是</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
           <tr><td><code>FollowupContextPlugin</code></td><td><code>followup-context</code></td><td>followup、portal-check、interview-prep</td><td>—</td><td>—</td><td>是</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
           <tr class="highlight-row"><td><code>ApplicationStatePlugin</code></td><td><code>application-state</code></td><td>apply</td><td>—</td><td>—</td><td>是</td><td>—</td><td>—</td><td>—</td><td>是</td><td>Heard、RoundDone、LimitReached、Finished</td></tr>
-          <tr><td><code>JobPagePlugin</code></td><td><code>job-page</code></td><td>apply</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>Started</td></tr>
+          <tr class="highlight-row"><td><code>JobPagePlugin</code></td><td><code>job-page</code></td><td>apply</td><td>—</td><td>—</td><td>是</td><td>—</td><td>—</td><td>—</td><td>—</td><td>Started</td></tr>
+          <tr class="highlight-row"><td><code>DesktopPlugin</code></td><td><code>desktop</code>（动态挂载）</td><td>session（开启本机操作时）</td><td>—</td><td>—</td><td>是</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
           <tr><td><code>PageElisionPlugin</code></td><td><code>page-elision</code></td><td>session、apply、followup、web-research、portal-check</td><td>—</td><td>—</td><td>是</td><td>—</td><td>—</td><td>—</td><td>是</td><td>PageShown</td></tr>
           <tr><td><code>LoopReminderPlugin</code></td><td><code>loop-reminder</code></td><td>apply、web-research</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>是</td><td>PageShown</td></tr>
           <tr><td><code>OldResultsPlugin</code></td><td><code>old-results</code></td><td>session、web-research</td><td>—</td><td>—</td><td>是</td><td>—</td><td>—</td><td>—</td><td>—</td><td>Started</td></tr>
           <tr><td><code>CompactionPlugin</code></td><td><code>compaction</code>（必须排最后）</td><td>session、apply</td><td>—</td><td>—</td><td>是</td><td>是</td><td>是</td><td>—</td><td>—</td><td>—</td></tr>
           <tr class="highlight-row"><td><code>EndingPlugin</code></td><td>自动接上</td><td>全部</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>LimitReached、Finished</td></tr>
+          <tr class="highlight-row"><td><code>ContextMeterPlugin</code></td><td>自动接上（含 compaction 时）</td><td>session、apply</td><td>—</td><td>是</td><td>是</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
           <tr class="highlight-row"><td><code>UsagePlugin</code></td><td>自动接上（链尾）</td><td>全部</td><td>—</td><td>—</td><td>—</td><td>—</td><td>是</td><td>—</td><td>—</td><td>—</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="muted">「是」= 这个插件覆盖了这个钩子（按代码里的 <code>@Override</code> 核对）。<code>prompt</code>、<code>tools</code>、<code>toolBefore</code> 三个钩子现在没有插件实现，PluginChain 仍然在循环里调用它们（建循环时调 prompt / tools，每个工具执行前调 toolBefore），留给以后用。提交守卫和 <code>{KEY}</code> 替换不在插件里，在浏览器填写工具里，见「安全链路」。</p>
+    <p class="muted">「是」= 这个插件覆盖了这个钩子（按代码里的 <code>@Override</code> 核对）。<code>prompt</code>、<code>toolBefore</code> 两个钩子现在没有插件实现（<code>tools</code> 已由 <code>ContextMeterPlugin</code> 覆盖，只估算工具定义 token、不改写列表），PluginChain 仍然在循环里调用它们，留给以后用。提交守卫、<code>{KEY}</code> 替换和视觉遮蔽不在插件里，在浏览器与桌面执行链路里，见「安全链路」。</p>
 
     <div class="card-grid">
       <div class="section-card tone-ochre">
         <h3>上下文由谁拼</h3>
-        <p>每次调模型前建一个新的 <code>ContextView</code>，各插件的 <code>context</code> 依次改它：<code>research-context</code> / <code>followup-context</code> / <code>application-state</code> 放每一步重新生成的上下文（资料、偏好、skill 目录），<code>page-elision</code> 只留最新一份页面，<code>old-results</code> 截短以前读过的网页，<code>compaction</code> 最后截掉前面、换成摘要锚点。存下的对话不改，只改发给模型的那份。</p>
+        <p>每次调模型前建一个新的 <code>ContextView</code>，各插件的 <code>context</code> 依次改它：<code>research-context</code> / <code>followup-context</code> / <code>application-state</code> 放每一步重新生成的上下文（资料、偏好、skill 目录），<code>job-page</code> 按当前浏览器驱动动态追加 Computer Use 或 Playwright MCP 指引，<code>desktop</code> 在 Session 开启本机操作时挂附件并追加桌面指引，<code>page-elision</code> 只留最新页面，<code>old-results</code> 截短旧网页，<code>compaction</code> 截掉前面换成摘要锚点，最后 <code>ContextMeterPlugin</code> 只量不改、按类别拆分估算上下文占用。存下的对话不改，只改发给模型的那份。</p>
       </div>
       <div class="section-card tone-forest">
         <h3>收尾按三种样式</h3>
         <p><code>EndingPlugin.Style</code>：Mode 里有 <code>application-state</code> 时是 <code>STATE</code>（申请状态由 ApplicationStatePlugin 写）；子运行是 <code>HAND_BACK</code>（什么都不补，结果交回父运行）；其余是 <code>REPLY</code>（把模型的文字写成给用户的回复，停下时回一句已停止，到上限时在总结后补「回复继续」）。</p>
       </div>
       <div class="section-card tone-slate">
-        <h3>压缩什么时候发生</h3>
-        <p><code>CompactionPlugin</code> 估算这次要发的 token 到了窗口的 80% 就压缩，从后往前留约 20% 窗口的原文，之前的交给模型写摘要；服务商报上下文超长时 <code>overflow</code> 答应下一次强制压缩，循环重拼消息再调一次。断点记在 <code>compactions.jsonl</code>。只用于 Session 和申请工作台，后续段装它会直接报错。</p>
+        <h3>压缩与占用拆分</h3>
+        <p><code>CompactionPlugin</code> 估算这次要发的 token 到了阈值（默认窗口 80%，可在上下文面板调为 30%–95%，存 <code>storage/settings/compaction.yaml</code>）就压缩，从后往前留约 20% 窗口的原文，之前的交给模型写摘要；服务商报上下文超长时 <code>overflow</code> 答应下一次强制压缩，循环重拼消息再调一次。断点记在 <code>compactions.jsonl</code>。拿到服务商真实输入 token 后，<code>ContextMeterPlugin</code> 把 system / tools / skills / memory / state / page / summary / messages 估算按比例校正并上报给前端。</p>
       </div>
     </div>
   </section>
@@ -333,14 +335,14 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
   <section class="tab-panel" id="tab-modes">
     <div class="section-card">
       <h3>Mode 是什么</h3>
-      <p>一个 Mode 是一个 Markdown 文件：frontmatter 写装配（工具集、插件、能交给哪些子 Mode、循环参数、文字模板），正文就是系统提示词。内置 8 个在 <span class="path">backend/src/main/resources/modes/</span>；<code>Modes.get</code> 每次运行开始时现读，先找 <code>storage/modes/&lt;name&gt;.md</code>（用户覆盖），没有再用内置的。用户的旧文件缺 <code>needs-job</code> 或某段 <code>templates</code> 时用内置同名 Mode 的那一段。写错（工具集、插件、allow-tools 不认识）直接报错，不悄悄回退。</p>
+      <p>一个 Mode 是一个 Markdown 文件：frontmatter 写装配（工具集、插件、能交给哪些子 Mode、循环参数、文字模板），正文就是系统提示词。内置 8 个在 <span class="path">backend/src/main/resources/modes/</span>（没有独立的 <code>desktop.md</code> 或 <code>apply-computer-use.md</code>：<code>apply.md</code> 是唯一投递主干，由 <code>JobPagePlugin</code> 按当前驱动动态追加指引；本机原生应用操作以 <code>DesktopPlugin</code> + <code>desktop</code> 工具集挂载进统一 <code>session</code> Mode，完整保留简历、候选池、搜索、记忆与压缩能力，独占锁下沉在 <code>AgentLauncher</code> 实例级 <code>desktopLock</code>）。<code>Modes.get</code> 每次运行开始时现读，先找 <code>storage/modes/&lt;name&gt;.md</code>（用户覆盖），没有再用内置的。用户的旧文件缺 <code>needs-job</code> 或某段 <code>templates</code> 时用内置同名 Mode 的那一段。写错（工具集、插件、allow-tools 不认识）直接报错，不悄悄回退。</p>
     </div>
     <div class="table-wrap">
       <table class="data-table">
         <thead><tr><th>Mode</th><th>做什么</th><th>tools（工具集）</th><th>allow-tools</th><th>plugins</th><th>subagents</th><th>needs-job</th><th>tool-call-limit</th><th>skills 范围</th><th>templates</th></tr></thead>
         <tbody>
-          <tr class="highlight-row"><td><code>session</code></td><td>Session 对话：找岗位、调研、候选池、开始申请</td><td>research、delegate、skill-scripts</td><td>全部</td><td>research-context、old-results、page-elision、compaction</td><td>web-research、resume-match</td><td>否</td><td>per-message</td><td>只列 research 组</td><td>compaction</td></tr>
-          <tr class="highlight-row"><td><code>apply</code></td><td>投递段：排简历、在用户的 Chrome 里填表，停在最终提交前</td><td>browser-fill、apply-control、workbench-fill、delegate、skill-scripts</td><td>全部</td><td>application-state、job-page、page-elision、loop-reminder、compaction</td><td>resume-match、reflect</td><td>否</td><td>per-run</td><td>不限</td><td>opening-chosen、opening-skipped、opening-resume-first、compaction</td></tr>
+          <tr class="highlight-row"><td><code>session</code></td><td>Session 对话：找岗位、调研、候选池、开始申请；开启本机操作时动态挂载 <code>desktop</code> 工具集与 <code>DesktopPlugin</code>，保留全部能力</td><td>research、delegate、skill-scripts（开启本机操作时 + desktop）</td><td>全部</td><td>research-context、old-results、page-elision、compaction（开启本机操作时动态插 desktop）</td><td>web-research、resume-match</td><td>否</td><td>per-message</td><td>只列 research 组</td><td>compaction</td></tr>
+          <tr class="highlight-row"><td><code>apply</code></td><td>唯一投递主干：排简历、按当前驱动（Playwright MCP 或纯视觉 Computer Use）在用户的 Chrome 里填表，停在最终提交前</td><td>browser-fill、apply-control、workbench-fill、delegate、skill-scripts</td><td>全部</td><td>application-state、job-page、page-elision、loop-reminder、compaction</td><td>resume-match、reflect</td><td>否</td><td>per-run</td><td>不限</td><td>opening-chosen、opening-skipped、opening-resume-first、compaction</td></tr>
           <tr class="highlight-row"><td><code>followup</code></td><td>后续段：笔试、面试、复盘、记状态</td><td>followup、workbench-followup、delegate、skill-scripts</td><td>全部</td><td>followup-context、page-elision</td><td>portal-check、interview-prep</td><td>否</td><td>per-message</td><td>去掉 components、research 组和 apply-form</td><td>—</td></tr>
           <tr><td><code>web-research</code></td><td>子任务：搜索、读详情页、上官网核验，要入池时当场 add_lead</td><td>research</td><td>web_search、web_fetch、list_jobs、add_lead、update_lead、read_skill 和 8 个只读浏览器工具</td><td>research-context、old-results、page-elision、loop-reminder</td><td>—</td><td>否</td><td>per-message</td><td>只列 research 组</td><td>—</td></tr>
           <tr><td><code>resume-match</code></td><td>子任务：读 JD 和全部简历，交回排名和修改建议</td><td>followup、experience</td><td>read_jd、list_resumes、read_resume、search_experience、read_skill</td><td>（无）</td><td>—</td><td>是</td><td>per-message</td><td>不限</td><td>—</td></tr>
@@ -350,7 +352,7 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
         </tbody>
       </table>
     </div>
-    <p class="muted">每个 Mode 都另有 <code>drop-reply-when-stopped</code>（只有 apply 是 true：用户已要求停止时丢掉刚回来的回复直接停）和 <code>limit-note</code>（到上限时给模型的系统说明）。plugins 一栏不含每次自动接上的 EndingPlugin 和 UsagePlugin。</p>
+    <p class="muted">每个 Mode 都另有 <code>drop-reply-when-stopped</code>（只有 apply 是 true：用户已要求停止时丢掉刚回来的回复直接停）和 <code>limit-note</code>（到上限时给模型的系统说明）。plugins 一栏不含每次自动接上的 EndingPlugin、ContextMeterPlugin（含 compaction 的 Mode）和 UsagePlugin。</p>
 
     <div class="legend">
       <span class="tone-forest"><i></i>第 0 层：Session</span>
@@ -372,15 +374,16 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
     </div>
 
     <h2>工具集</h2>
-    <p>工具集登记在 <span class="path">backend/src/main/java/jobapply/harness/runtime/ToolRegistry.java</span> 一处，共 11 个。Mode 的 <code>tools:</code> 写工具集名字，<code>allow-tools:</code> 不为空时只留这些名字。工具的定义和执行写在一起（<span class="path">backend/src/main/java/jobapply/tools/Tool.java</span>），建的时候拿到这次运行的 <code>RunContext</code>。</p>
+    <p>工具集登记在 <span class="path">backend/src/main/java/jobapply/harness/runtime/ToolRegistry.java</span> 一处，共 12 个。Mode 的 <code>tools:</code> 写工具集名字（Session 开启本机操作时由 <code>BaseAgent.session</code> 动态叠加 <code>desktop</code>），<code>allow-tools:</code> 不为空时只留这些名字。工具的定义和执行写在一起（<span class="path">backend/src/main/java/jobapply/tools/Tool.java</span>），建的时候拿到这次运行的 <code>RunContext</code>。</p>
     <div class="table-wrap">
       <table class="data-table">
         <thead><tr><th>工具集</th><th>工厂</th><th>给模型的工具</th><th>用在哪些 Mode</th></tr></thead>
         <tbody>
-          <tr class="highlight-row"><td><code>browser-fill</code></td><td><span class="path">backend/src/main/java/jobapply/tools/BrowserFillTools.java</span></td><td>browser_snapshot、find、navigate、click、type、fill_form、select_option、set_date、file_upload、press_key、wait_for，browser_tabs；提交守卫、<code>{KEY}</code> 替换、快照遮值都在里面</td><td>apply</td></tr>
+          <tr class="highlight-row"><td><code>browser-fill</code></td><td><span class="path">backend/src/main/java/jobapply/tools/BrowserFillTools.java</span></td><td>按当前浏览器驱动装配：默认 Playwright MCP 提供 <code>browser_snapshot</code>、<code>find</code>、<code>navigate</code>、<code>click</code>、<code>type</code>、<code>fill_form</code>、<code>select_option</code>、<code>set_date</code>、<code>file_upload</code>、<code>press_key</code>、<code>wait_for</code>、<code>browser_tabs</code>；开启 Computer Use 时移除 <code>browser_click</code> / <code>press_key</code> / <code>fill_form</code> / <code>select_option</code> / <code>set_date</code>，提供纯视觉 <code>computer_use</code>（<code>observe</code> / <code>overview</code> / <code>scroll_to</code> / <code>batch</code> / 键鼠），仅保留 <code>browser_file_upload</code>、限定 C 级 <code>{KEY}</code> 的 <code>browser_type</code> 及快照/查找/导航/等待/标签页</td><td>apply</td></tr>
           <tr><td><code>apply-control</code></td><td><span class="path">backend/src/main/java/jobapply/tools/ControlTools.java</span></td><td>ask_user、update_state、read_skill、list_resumes、read_resume、choose_resume、read_jd、remember、finish（另有不对模型列出的 update_plan，只认旧对话里的调用）</td><td>apply</td></tr>
           <tr><td><code>workbench-fill</code></td><td><span class="path">backend/src/main/java/jobapply/tools/WorkbenchTools.java</span>（<code>fill</code>）</td><td>mark_submitted、search_experience、record_outcome</td><td>apply</td></tr>
           <tr><td><code>research</code></td><td><span class="path">backend/src/main/java/jobapply/tools/ResearchTools.java</span></td><td>web_search、web_fetch、list_jobs、add_lead、update_lead、start_application、list_resumes、read_resume、choose_resume、ask_user、read_skill、remember，加只读浏览器（<code>BrowserReadTools</code>）</td><td>session、web-research</td></tr>
+          <tr class="highlight-row"><td><code>desktop</code></td><td><span class="path">backend/src/main/java/jobapply/tools/DesktopTools.java</span></td><td><code>desktop</code>（<code>open</code> / <code>observe</code> / <code>move</code> / <code>click</code> / <code>double_click</code> / <code>drag</code> / <code>scroll</code> / <code>type</code> / <code>key</code>），经 Unix 域套接字交 macOS 外壳执行；<code>ask_user</code> 复用 <code>research</code> 工具集</td><td>session（开启本机操作时动态叠加）</td></tr>
           <tr><td><code>followup</code></td><td><span class="path">backend/src/main/java/jobapply/tools/FollowupTools.java</span>（<code>create</code>）</td><td>record_status、record_round、save_review、read_resume、read_jd、list_resumes、ask_user、read_skill、remember，加只读浏览器</td><td>followup、portal-check、resume-match、interview-prep</td></tr>
           <tr><td><code>portal-check</code></td><td><span class="path">backend/src/main/java/jobapply/tools/FollowupTools.java</span>（<code>portalCheck</code>）</td><td>record_portal_check</td><td>portal-check</td></tr>
           <tr><td><code>workbench-followup</code></td><td><span class="path">backend/src/main/java/jobapply/tools/WorkbenchTools.java</span>（<code>followup</code>）</td><td>search_experience、record_outcome</td><td>followup</td></tr>
@@ -391,7 +394,7 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
         </tbody>
       </table>
     </div>
-    <p class="muted">哪些工具能结束一次运行，看它返回的 <code>Ending</code>（<span class="path">backend/src/main/java/jobapply/tools/Ending.java</span>）：<code>AskUser</code>（ask_user）、<code>Finish</code>（finish，停在提交前）、<code>Disconnected</code>（浏览器断开）、<code>Waiting</code>（系统停下等用户，例如开始时读不到页面）。</p>
+    <p class="muted">哪些工具能结束一次运行，看它返回的 <code>Ending</code>（<span class="path">backend/src/main/java/jobapply/tools/Ending.java</span>）：<code>AskUser</code>（ask_user）、<code>Finish</code>（finish，停在提交前）、<code>Disconnected</code>（浏览器断开）、<code>Waiting</code>（系统停下等用户，例如开始时读不到页面、本机操作独占锁被占用、命中密钥或用户接管后交还控制）。</p>
   </section>
 
   <!-- 安全链路 -->
@@ -400,18 +403,18 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
       <span class="tone-slate"><i></i>模型</span>
       <span class="tone-forest"><i></i>工具里的步骤</span>
       <span class="tone-risk"><i></i>守卫（会拒绝）</span>
-      <span class="tone-ochre"><i></i>用户与用户的 Chrome</span>
+      <span class="tone-ochre"><i></i>用户、Chrome 与 macOS 原生窗口</span>
       <span class="tone-muted"><i></i>本地文件</span>
       <span><i class="line"></i>放行后继续</span>
-      <span><i class="line dashed"></i>拒绝 / 交给用户 / 取值</span>
+      <span><i class="line dashed"></i>拒绝 / 交给用户 / 取值 / 接管</span>
     </div>
     <div class="split">
       <div class="diagram-box">
         <div class="toolbar">
-          <span>投递段一次浏览器写操作经过的每一道检查</span>
+          <span>投递段双驱动（Playwright MCP / Computer Use）写操作与 Session macOS 原生桌面通道的每一道检查</span>
           <button class="btn" type="button" data-reset="safe-map">复位</button>
         </div>
-        <svg id="safe-map" aria-label="提交守卫与 KEY 占位符链路图"></svg>
+        <svg id="safe-map" aria-label="提交守卫、KEY 占位符、视觉遮蔽与桌面通道链路图"></svg>
       </div>
       <aside class="detail" id="safe-detail" aria-live="polite"></aside>
     </div>
@@ -419,11 +422,11 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
       <table class="data-table">
         <thead><tr><th>底线（dev-limit.md）</th><th>在哪里守</th><th>被拦下时模型看到什么</th></tr></thead>
         <tbody>
-          <tr><td>不点提交类按钮</td><td><code>SubmitGuard.click</code>（词表 <code>SubmitWords.isHard</code> / <code>isConfirm</code>）；只读浏览器用 <code>SubmitGuard.readOnly</code></td><td>「被拒绝：这个按钮可能完成提交，由用户自己点」，工作台记一条被拒绝的提交类按钮</td></tr>
-          <tr><td>文本框不回车、不 <code>submit: true</code>、不按空格提交</td><td><code>BrowserToolPolicy.check</code></td><td>「被拒绝：…」（<code>ToolNotAllowedException</code>），这次调用不发给 MCP</td></tr>
-          <tr><td>不开放任意 JS、坐标点击等工具</td><td><code>BrowserToolPolicy</code> 白名单；<code>browser_run_code_unsafe</code> 只由系统用固定脚本代发</td><td>同上</td></tr>
-          <tr><td>C 级字段由用户亲填</td><td><code>FieldClassGuard.check</code></td><td>整次调用不发，报告记「用户亲填」，模型用 ask_user 交给用户</td></tr>
-          <tr><td>C 级明文不进模型</td><td><code>BrowserFillTools.withRealValues</code> 只在发出那一刻换值；<code>SnapshotRedactor.withoutValues</code> / <code>redact</code> 遮回</td><td>只看到 <code>{KEY}</code> 和 <code>[已省略]</code></td></tr>
+          <tr><td>不点提交类按钮</td><td>结构化路径：<code>SubmitGuard.click</code>（词表 <code>SubmitWords.isHard</code> / <code>isConfirm</code>）；Computer Use：<code>visual.js</code> 坐标命中检查（同源词表，<code>batch</code> 每步逐项检查、首错即停）；桌面：<code>DesktopInput.swift</code> 用后端下发的词表检查</td><td>「被拒绝：这个按钮可能完成提交，由用户自己点」或「命中提交或敏感目标，请交给用户」；工作台记一条被拒绝的提交类按钮</td></tr>
+          <tr><td>文本框不回车、不 <code>submit: true</code>、不按空格提交</td><td><code>BrowserToolPolicy.check</code>（含 <code>computer_use</code> 单步与 <code>batch</code> 全部子动作的按键白名单）；<code>DesktopTools</code> 拒 <code>submit</code></td><td>「被拒绝：…」（<code>ToolNotAllowedException</code>），这次调用不发给浏览器或桌面</td></tr>
+          <tr><td>不开放任意 JS / 未授权工具；Computer Use 统一纯视觉</td><td><code>BrowserToolPolicy</code> 白名单；开启 Computer Use 时 <code>BrowserTools.definitions(true)</code> 移除 <code>browser_click</code> / <code>press_key</code> / <code>fill_form</code> / <code>select_option</code> / <code>set_date</code>，仅保留 <code>computer_use</code>、<code>browser_file_upload</code> 与限定 <code>{KEY}</code> 的 <code>browser_type</code></td><td>白名单外一律拒绝；<code>computer_use</code> 中传 <code>{KEY}</code> 直接拒</td></tr>
+          <tr><td>C 级字段由用户亲填；明文不进模型</td><td><code>FieldClassGuard.check</code>；<code>BrowserFillTools.withRealValues</code> 仅在结构化工具发出那一刻换值；快照经 <code>SnapshotRedactor</code> 遮回；视觉画面在 <code>visual.js</code> + <code>ChromeVision</code> 精准遮蔽密码框、C 级控件与 JVM 内存比对 <code>personal.env</code> 命中的矩形（不整图作废）</td><td>文本只见 <code>{KEY}</code> 和 <code>[已省略]</code>；图像里敏感区域涂灰块且明文永不离开 JVM</td></tr>
+          <tr><td>macOS 原生桌面隔离与接管</td><td><code>DesktopWindow.swift</code> 拒浏览器与钥匙串/密码管理器；<code>DesktopCapture.swift</code> 仅遮 <code>AXSecureTextField</code>；<code>DesktopTools</code> 拒 <code>{KEY}</code> 并拦截命中 <code>.env</code> / <code>personal.env</code> 的输出；<code>DesktopInput.swift</code> 用 <code>hasHumanInput</code> 扣除自身注入点击识别真实用户接管</td><td>命中边界返回 <code>skipped</code> 或以 <code>Ending.Waiting</code> 暂停并交还控制，由用户确认或接管</td></tr>
         </tbody>
       </table>
     </div>
@@ -846,14 +849,30 @@ var P = {
   ending: "backend/src/main/java/jobapply/harness/plugins/EndingPlugin.java",
   state: "backend/src/main/java/jobapply/harness/plugins/ApplicationStatePlugin.java",
   compaction: "backend/src/main/java/jobapply/harness/plugins/CompactionPlugin.java",
+  meter: "backend/src/main/java/jobapply/harness/plugins/ContextMeterPlugin.java",
+  desktopPlug: "backend/src/main/java/jobapply/harness/plugins/DesktopPlugin.java",
+  conv: "backend/src/main/java/jobapply/harness/context/Conversation.java",
+  chatgpt: "backend/src/main/java/jobapply/config/ChatGptResponsesChatModel.java",
   base: "backend/src/main/java/jobapply/agents/BaseAgent.java",
+  launcher: "backend/src/main/java/jobapply/agents/AgentLauncher.java",
   sub: "backend/src/main/java/jobapply/agents/SubagentExecutor.java",
   events: "backend/src/main/java/jobapply/workflow/RuntimeEvents.java",
   limits: "backend/src/main/java/jobapply/workflow/ToolCallLimits.java",
   fill: "backend/src/main/java/jobapply/tools/BrowserFillTools.java",
   session: "backend/src/main/java/jobapply/tools/BrowserSession.java",
+  pwSession: "backend/src/main/java/jobapply/tools/PlaywrightSession.java",
   owner: "backend/src/main/java/jobapply/tools/OwnerBrowser.java",
   mcp: "backend/src/main/java/jobapply/tools/PlaywrightMcpClient.java",
+  chromeSession: "backend/src/main/java/jobapply/tools/ChromeSession.java",
+  cdp: "backend/src/main/java/jobapply/tools/CdpConnection.java",
+  vision: "backend/src/main/java/jobapply/tools/ChromeVision.java",
+  visualJs: "backend/src/main/resources/browser/visual.js",
+  dTools: "backend/src/main/java/jobapply/tools/DesktopTools.java",
+  dConn: "backend/src/main/java/jobapply/tools/DesktopConnection.java",
+  dBridge: "appbuild/macos/JobApply/DesktopBridge.swift",
+  dWindow: "appbuild/macos/JobApply/DesktopWindow.swift",
+  dCapture: "appbuild/macos/JobApply/DesktopCapture.swift",
+  dInput: "appbuild/macos/JobApply/DesktopInput.swift",
   pol: "backend/src/main/java/jobapply/harness/policies/"
 };
 
@@ -905,11 +924,11 @@ var LOOP_EDGES = [
 var LOOP_INFO = {
   "l-start": {
     kicker: "第 0 步", paths: [P.engine, P.base, P.event],
-    one: "<code>BaseAgent.run</code> 按 Mode 建好工具箱和插件链，建 <code>AgentLoopEngine</code>，调 <code>run()</code>。第一件事是发 <code>LoopEvent.Started</code> 给所有插件。",
+    one: "<code>BaseAgent.run</code> 按 Mode（及按需叠加的工具集/插件）建好工具箱和插件链，建 <code>AgentLoopEngine</code>，调 <code>run()</code>。第一件事是发 <code>LoopEvent.Started</code> 给所有插件。",
     io: [["输入", "Mode 的系统提示词、到现在的对话（复制一份）、<code>RunControl</code>"], ["输出", "跑到结束时返回一个 <code>LoopEnd</code>"]],
     points: [
-      "建循环时就调了 <code>plugins.prompt</code>（改系统提示词）和 <code>plugins.tools</code>（过滤工具），现在没有插件用这两个钩子。",
-      "<code>Started</code> 时插件可以用 <code>Loop.end</code> 直接结束这次运行：例如 <code>JobPagePlugin</code> 打开岗位页时发现浏览器断开或读不到页面，循环不调模型，直接以 <code>Ended</code> 收尾。",
+      "建循环时就调了 <code>plugins.prompt</code>（改系统提示词，现无实现）和 <code>plugins.tools</code>（<code>ContextMeterPlugin</code> 在此估算工具定义 token，不改写列表）。",
+      "<code>Started</code> 时插件可以用 <code>Loop.end</code> 直接结束这次运行：例如 <code>JobPagePlugin</code> 打开岗位页时发现浏览器断开或读不到页面，循环不调模型，直接以 <code>Ended</code> 收尾；开启 Computer Use 时还会把开页首屏画面经 <code>showPage</code> 暂存为 <code>OpeningFrame</code>（仅内存，不进历史）。",
       "<code>OldResultsPlugin</code> 在这里记下哪些是这次运行之前的消息（之后截短它们里读过的网页）。"
     ],
     verify: ["运行一开始就停了、没调模型：看 <code>JobPagePlugin</code>（<span class=\"path\">backend/src/main/java/jobapply/harness/plugins/JobPagePlugin.java</span>）给的结束说明，对话末尾会有一条状态说明。"]
@@ -927,14 +946,14 @@ var LOOP_INFO = {
   },
   "l-heard": {
     kicker: "每轮第 2 步", paths: [P.engine, P.control],
-    one: "<code>heard()</code> 取走收件箱里用户运行中插的话，作为用户消息加进对话，再发 <code>LoopEvent.Heard</code>。",
+    one: "<code>heard()</code> 取走收件箱里用户运行中插的话（<code>queue: false</code>），作为用户消息加进对话，再发 <code>LoopEvent.Heard</code>。",
     points: [
       "先查停止再取：「打断并发送」是界面先停止再发送，那句话留给下一次运行。",
-      "插话只在两次调模型之间生效，正在执行的工具不打断。",
+      "插话只在两次调模型之间生效，正在执行的工具不打断；设为「排队」（<code>queue: true</code>，P-004）的消息不进收件箱，本次运行模型看不到，运行结束后作为新消息接着跑。",
       "子运行的 <code>RunControl</code> 不给收件箱，子任务收不到用户插话。",
       "<code>ApplicationStatePlugin</code> 听 <code>Heard</code>，<code>LoopObserver.heard</code> 让界面重读，「已插入」变成对话里的一条。"
     ],
-    verify: ["插的话没被看到：确认运行还在跑；运行结束时还没被取走的话由调用方写进对话、开始下一次运行。"]
+    verify: ["插的话没被看到：确认运行还在跑且模式不是排队；运行结束时还没被取走的话由调用方写进对话、开始下一次运行。"]
   },
   "l-limit": {
     kicker: "每轮第 3 步", paths: [P.engine, P.limits, "backend/src/main/resources/application.yml"],
@@ -957,25 +976,26 @@ var LOOP_INFO = {
     verify: ["界面上总结后面有「回复继续」：对话类 Mode 由 <code>EndingPlugin.summarized</code> 补上。"]
   },
   "l-ctx": {
-    kicker: "调模型之前", paths: [P.engine, P.view, P.chain],
-    one: "<code>send()</code> 每次新建一个 <code>ContextView</code>（系统提示词 + 对话），所有插件的 <code>context</code> 依次改它，最后拼成发给模型的消息。",
+    kicker: "调模型之前", paths: [P.engine, P.view, P.conv, P.chatgpt, P.meter],
+    one: "<code>send()</code> 每次新建一个 <code>ContextView</code>（系统提示词 + 对话），所有插件的 <code>context</code> 依次改它，再在内存中挂上本轮脱敏观察图（不落盘、不进历史），拼成发给模型的消息。",
     points: [
       "存下的对话一条都不改，只改发给模型的那份。",
-      "按 Mode 的插件顺序改：上下文插件放资料、偏好、skill 目录；<code>page-elision</code> 只留最新页面；<code>old-results</code> 截短旧网页；<code>compaction</code> 排最后，截掉前面换成摘要锚点。",
-      "申请 Mode 的申请状态接在最后一条消息末尾（<code>ContextView.tail</code>）。"
+      "按插件顺序改：上下文插件放资料、偏好、skill 目录；<code>job-page</code> 按当前驱动追加指引；<code>desktop</code> 在 Session 开启本机操作时挂附件并追加桌面指引；<code>page-elision</code> 只留最新页面；<code>old-results</code> 截短旧网页；<code>compaction</code> 截掉前面换成摘要锚点；最后 <code>ContextMeterPlugin</code> 只量不改，按类别拆分估算上下文占用。",
+      "内存图像通路：有首帧 <code>OpeningFrame</code> 或本轮工具图 <code>images</code> 时，先临时摘下 <code>tail</code>（如 <code># 申请状态</code>），经 <code>Conversation.attachOpeningImage</code> / <code>attachOpeningFrame</code> 与 <code>Conversation.attachObservations</code> 挂上脱敏 JPEG，再用 <code>Conversation.appendTail</code> 接回末尾，避免连续 <code>UserMessage</code>；<code>ChatGptResponsesChatModel</code> 将工具图原生内联进 <code>function_call_output</code> 数组，OpenAI / Anthropic 合并进单条多模态用户消息。",
+      "每次调模型返回（或溢出重试结束）后，循环立刻执行 <code>images.clear()</code> 并清空 <code>openingFrame</code>，图片绝不落盘、不进持久化 <code>Turn</code> 或压缩摘要。"
     ],
-    verify: ["模型「看不到」某样东西：先看对应 Mode 的 <code>plugins:</code> 里有没有负责它的插件，再看那个插件的 <code>context</code>。"]
+    verify: ["模型「看不到」某样东西：先看对应 Mode 的 <code>plugins:</code>（含动态挂载的 <code>DesktopPlugin</code>）和插件的 <code>context</code>；视觉画面缺失先看 <code>ToolOutcome.image()</code> 是否为空。"]
   },
   "l-model": {
     kicker: "调模型", tone: "slate", paths: [P.caller, P.engine],
-    one: "<code>ModelCaller.stream</code> 订阅模型的流，正文和思考的增量每 50ms 合成一条交给观察方推到界面；收完后拼成完整回复交回循环。",
+    one: "<code>ModelCaller.stream</code> 订阅模型的流，正文和思考的增量每 50ms 合成一条交给观察方推到界面；收完后拼成完整回复交回循环，并立刻清空本轮内存 <code>images</code>。",
     points: [
       "只对临时错误重试：从 5 秒起翻倍，单次最多 30 秒，总共不超过 2 分钟；<code>NON_TRANSIENT</code> 里的错误（例如 401、参数错）直接抛出。",
       "已经推过增量再重试时，先推一条 <code>restart</code>，界面丢掉之前的流式文字。",
-      "模型不支持流式时退回 <code>ModelCaller.call</code>。",
+      "带着观察图调用失败时经 <code>ModelFactory.observationError</code> 转成面向用户的视觉错误提示；模型不支持流式时退回 <code>ModelCaller.call</code>。",
       "调之前 <code>observer.thinking()</code> 让界面显示「正在思考」。"
     ],
-    verify: ["模型报错导致整次运行失败：看后端日志里调用方记的错误；重试也不行时 <code>run()</code> 抛出，调用方记为出错。", "用量：<code>storage/usage/YYYY-MM.jsonl</code>（<code>UsagePlugin</code>）。"]
+    verify: ["模型报错导致整次运行失败：看后端日志里调用方记的错误；重试也不行时 <code>run()</code> 抛出，调用方记为出错。", "用量：<code>storage/usage/YYYY-MM.jsonl</code>（<code>UsagePlugin</code>）；上下文占用拆分由 <code>ContextMeterPlugin</code> 在每次模型响应后上报。"]
   },
   "l-obs": {
     kicker: "推给界面", paths: [P.observer, P.events],
@@ -991,21 +1011,21 @@ var LOOP_INFO = {
     verify: ["模型说了话但没有动作：这就是 <code>Answered</code>，等用户回复；对话末尾有模型的原话。"]
   },
   "l-over": {
-    kicker: "插件钩子 overflow", paths: [P.engine, P.compaction, P.chain],
+    kicker: "插件钩子 overflow", paths: [P.engine, P.compaction, P.chain, "backend/src/main/java/jobapply/persistence/CompactionSettingsFile.java"],
     one: "调模型抛错时问插件链 <code>overflow(error)</code>：<code>CompactionPlugin</code> 认出是服务商报上下文超长、并答应下一次强制压缩时，循环重新拼消息再调一次；只重试一次。",
-    points: ["别的错误照常抛出。", "<code>compaction</code> 只在 session、apply 两个 Mode 里装；其余 Mode 超长时直接失败。", "压缩断点追加到 <code>compactions.jsonl</code>（Session 目录或这个 Job 目录下）。"],
+    points: ["别的错误照常抛出。", "<code>compaction</code> 只在 session、apply 两个 Mode 里装；阈值默认 80%，可在上下文面板调整（30%–95%，存 <code>storage/settings/compaction.yaml</code>）。", "溢出重试仍复用同一批内存 <code>images</code> / <code>openingFrame</code>，完成后再清空；压缩断点追加到 <code>compactions.jsonl</code>。"],
     verify: ["对话很长后报错：看 <code>compactions.jsonl</code> 有没有新断点；写不出摘要时只记日志、这次不压缩。"]
   },
   "l-before": {
     kicker: "插件钩子 toolBefore", paths: [P.engine, P.chain, P.plugin],
     one: "每个工具执行前先问插件链：第一个返回结果的插件生效，这个工具就不执行，直接用那个结果。",
-    points: ["现在没有插件实现 <code>toolBefore</code>，这一步总是放行。", "提交守卫、C 级字段守卫不在这里，在浏览器填写工具 <code>BrowserFillTools</code> 里（见「安全链路」）。", "执行前计数 <code>calls++</code>，并 <code>observer.tool(call)</code>。"]
+    points: ["现在没有插件实现 <code>toolBefore</code>，这一步总是放行。", "提交守卫、C 级字段守卫、视觉坐标命中检查与桌面边界都在浏览器与桌面工具执行链路里（见「安全链路」）。", "执行前计数 <code>calls++</code>，并 <code>observer.tool(call)</code>。"]
   },
   "l-run": {
     kicker: "执行工具", paths: [P.box, "backend/src/main/java/jobapply/harness/runtime/ToolRegistry.java", "backend/src/main/java/jobapply/tools/Tool.java"],
     one: "<code>ToolBox.run</code> 按名字找到这次运行的工具并执行。没有这个工具、被策略拒绝、参数不对，都转成结果交回模型，不让循环崩掉。",
-    io: [["拒绝", "<code>ToolNotAllowedException</code> → 「被拒绝：…」"], ["失败", "<code>IllegalArgumentException</code> 等 → 「失败：…」"], ["结束", "结果里带 <code>Ending</code> 时，这一轮剩下的工具不再执行"]],
-    points: ["同一轮的多个工具调用按顺序一个一个执行。", "每个结果带开始时间和用时。"],
+    io: [["拒绝", "<code>ToolNotAllowedException</code> → 「被拒绝：…」"], ["失败", "<code>IllegalArgumentException</code> 等 → 「失败：…」"], ["画面与结束", "返回 <code>ToolOutcome.image()</code> 时暂存进本轮 <code>images</code>（仅内存）；带 <code>Ending</code> 时本轮剩余工具不再执行"]],
+    points: ["同一轮的多个工具调用按顺序一个一个执行。", "写入对话历史前经 <code>ToolBox.forHistory</code> 保留普通输入并对 <code>personal.env</code> / <code>.env</code> 真值做兜底脱敏。", "每个结果带开始时间和用时。"],
     verify: ["工具结果看界面的步骤列表（SSE <code>step</code>）；投递段另有过程日志 <code>run-log.jsonl</code>（只记工具、元素角色和名字、守卫判断，不记值）。"]
   },
   "l-after": {
@@ -1041,7 +1061,7 @@ var LOOP_INFO = {
   "l-endend": {
     kicker: "结束方式", paths: [P.end, "backend/src/main/java/jobapply/tools/Ending.java", P.state],
     one: "<code>LoopEnd.Ended(ending)</code>：工具（或开始时的系统动作）结束了这次运行。",
-    io: [["AskUser", "<code>ask_user</code>：等用户回答（申请 Mode 带问题和上传位置）"], ["Finish", "<code>finish</code>：停在最终提交前"], ["Disconnected", "浏览器断开，等用户说重连"], ["Waiting", "系统停下等用户，例如开始时读不到页面"]],
+    io: [["AskUser", "<code>ask_user</code>：等用户回答（申请 Mode 带问题和上传位置）"], ["Finish", "<code>finish</code>：停在最终提交前"], ["Disconnected", "浏览器断开，等用户说重连"], ["Waiting", "系统停下等用户，例如开始时读不到页面、本机操作 <code>desktopLock</code> 冲突、命中密钥或用户接管后交还控制"]],
     points: ["申请 Mode 由 <code>ApplicationStatePlugin</code> 按这几种原因写出这次运行的 <code>AgentRun</code>。"]
   }
 };
@@ -1052,10 +1072,10 @@ Suite.diagram({ svg: "loop-map", panel: "loop-detail", width: 1060, height: 820,
 
 /* ---------- 图 2：Mode 委托关系 ---------- */
 var MODE_NODES = [
-  { id: "m-session", x: 30,  y: 250, w: 210, h: 92, title: "session", sub: "Session 对话 · 第 0 层", tone: "forest", chips: ["research", "delegate"] },
+  { id: "m-session", x: 30,  y: 250, w: 210, h: 92, title: "session", sub: "Session 对话 · 含本机操作", tone: "forest", chips: ["research", "+desktop"] },
   { id: "m-web",     x: 30,  y: 430, w: 210, h: 92, title: "web-research", sub: "找岗位 / 官网核验", tone: "slate", chips: ["research"] },
   { id: "m-system",  x: 30,  y: 600, w: 210, h: 92, title: "系统直接起", sub: "查状态（单个 / 批量）", tone: "muted", chips: ["BaseAgent.subagent"] },
-  { id: "m-apply",   x: 350, y: 40,  w: 210, h: 92, title: "apply", sub: "投递段 · 第 1 层", tone: "ochre", chips: ["browser-fill", "per-run"] },
+  { id: "m-apply",   x: 350, y: 40,  w: 210, h: 92, title: "apply", sub: "唯一投递主干 · 第 1 层", tone: "ochre", chips: ["browser-fill", "双驱动"] },
   { id: "m-follow",  x: 350, y: 470, w: 210, h: 92, title: "followup", sub: "后续段 · 第 1 层", tone: "ochre", chips: ["followup"] },
   { id: "m-reflect", x: 680, y: 20,  w: 210, h: 92, title: "reflect", sub: "投递后复盘", tone: "slate", chips: ["needs-job"] },
   { id: "m-match",   x: 680, y: 170, w: 210, h: 92, title: "resume-match", sub: "简历匹配排名", tone: "slate", chips: ["needs-job"] },
@@ -1078,17 +1098,17 @@ var MODE_EDGES = [
 var MODE_SRC = "backend/src/main/resources/modes/";
 var MODE_INFO = {
   "m-session": {
-    kicker: "Mode · 第 0 层", paths: [MODE_SRC + "session.md", "backend/src/main/java/jobapply/workflow/SessionRunner.java", P.base],
-    one: "Session 对话：找岗位、调研、整理候选池，把用户选定的岗位交给申请工作台。",
-    io: [["工具集", "research、delegate、skill-scripts"], ["插件", "research-context、old-results、page-elision、compaction"], ["子任务", "web-research、resume-match"]],
-    points: ["撒网找岗和官网核验交给 <code>web-research</code>；用户要求对比简历时交给 <code>resume-match</code>（要写 job）。", "<code>start_application</code> 开一条 Job 线程跑 apply，这不是 delegate，是新的一次运行。", "上限按每条消息算（默认 40）。"],
+    kicker: "Mode · 第 0 层", paths: [MODE_SRC + "session.md", "backend/src/main/java/jobapply/workflow/SessionRunner.java", P.launcher, P.base, P.desktopPlug],
+    one: "Session 统一对话：找岗位、调研、整理候选池、把选定岗位交给工作台；开启本机操作时以插件叠加 <code>desktop</code> 工具集与 <code>DesktopPlugin</code>，不另设 <code>desktop.md</code>。",
+    io: [["工具集", "research、delegate、skill-scripts（开启本机操作时动态叠加 desktop）"], ["插件", "research-context、old-results、page-elision、compaction（本机操作时动态插 desktop；自动接 Ending / ContextMeter / Usage）"], ["子任务", "web-research、resume-match"]],
+    points: ["撒网找岗和官网核验交给 <code>web-research</code>；用户要求对比简历时交给 <code>resume-match</code>（要写 job）。", "开启本机操作时完整保留简历、候选池、搜索、记忆与上下文压缩能力；前台独占锁下沉到 <code>AgentLauncher</code> 实例级 <code>desktopLock</code>，抢不到锁直接返回 <code>Ending.Waiting</code>。", "<code>start_application</code> 开一条 Job 线程跑 apply，这不是 delegate，是新的一次运行。", "上限按每条消息算（默认 40）。"],
     verify: ["对话存在 Session 目录的 <code>transcript.jsonl</code>；压缩断点在同目录 <code>compactions.jsonl</code>。"]
   },
   "m-apply": {
-    kicker: "Mode · 第 1 层", paths: [MODE_SRC + "apply.md", "backend/src/main/java/jobapply/workflow/JobThreadService.java", P.base],
-    one: "申请工作台的投递段：排简历、在用户的 Chrome 里填表，停在最终提交前。",
-    io: [["工具集", "browser-fill、apply-control、workbench-fill、delegate、skill-scripts"], ["插件", "application-state、job-page、page-elision、loop-reminder、compaction"], ["子任务", "resume-match、reflect"]],
-    points: ["开场白在 <code>templates</code>：<code>opening-chosen</code> / <code>opening-skipped</code> / <code>opening-resume-first</code>。", "唯一 <code>drop-reply-when-stopped: true</code> 的 Mode。", "这次运行有过摩擦时，模型在 finish 之前把复盘交给 <code>reflect</code>。", "<code>BaseAgent.apply</code> 先建 <code>Workbench</code>，结束后从 <code>ApplicationStatePlugin</code> 取运行记录。"],
+    kicker: "Mode · 第 1 层", paths: [MODE_SRC + "apply.md", "backend/src/main/java/jobapply/workflow/JobThreadService.java", P.launcher, P.base, "backend/src/main/java/jobapply/harness/plugins/JobPagePlugin.java"],
+    one: "申请工作台的唯一投递主干：排简历、在用户的 Chrome 里填表，停在最终提交前。不再有独立 <code>apply-computer-use.md</code>，由 <code>JobPagePlugin</code> 按当前驱动动态注入 Playwright MCP 或 Computer Use 指引。",
+    io: [["工具集", "browser-fill、apply-control、workbench-fill、delegate、skill-scripts"], ["插件", "application-state、job-page、page-elision、loop-reminder、compaction（自动接 Ending / ContextMeter / Usage）"], ["子任务", "resume-match、reflect"]],
+    points: ["<code>AgentLauncher.apply</code> 在 <code>BrowserSession.duringApplication</code> 读锁内执行，保证单次投递全程同一浏览器驱动，运行期间不允许在设置页切换驱动。", "开场白在 <code>templates</code>：<code>opening-chosen</code> / <code>opening-skipped</code> / <code>opening-resume-first</code>。", "唯一 <code>drop-reply-when-stopped: true</code> 的 Mode；有摩擦时在 finish 之前把复盘交给 <code>reflect</code>。", "<code>BaseAgent.apply</code> 先建 <code>Workbench</code>，结束后从 <code>ApplicationStatePlugin</code> 取运行记录。"],
     verify: ["运行记录在 <code>runs/&lt;job-id&gt;.json</code>；过程日志在这个 Job 目录的 <code>run-log.jsonl</code>。"]
   },
   "m-follow": {
@@ -1144,20 +1164,24 @@ Suite.diagram({ svg: "mode-map", panel: "mode-detail", width: 920, height: 712, 
 
 /* ---------- 图 3：安全链路 ---------- */
 var SAFE_NODES = [
-  { id: "s-model",  x: 20,  y: 30,  w: 200, h: 92, title: "模型的写操作", sub: "click / type / fill_form …", tone: "slate", chips: ["值写 {KEY}"] },
-  { id: "s-act",    x: 300, y: 30,  w: 200, h: 92, title: "BrowserFillTools", sub: "browser() → act()", tone: "forest", chips: ["browser-fill"] },
-  { id: "s-submit", x: 580, y: 30,  w: 200, h: 92, title: "SubmitGuard.click", sub: "提交类按钮硬拒绝", tone: "risk", chips: ["硬边界"] },
-  { id: "s-words",  x: 860, y: 30,  w: 200, h: 92, title: "SubmitWords", sub: "提交词表，写在代码里", tone: "muted", chips: ["isHard", "isConfirm"] },
-  { id: "s-env",    x: 20,  y: 210, w: 200, h: 92, title: "PersonalEnv", sub: "personal.env 的键和值", tone: "muted", chips: ["代理不读"] },
-  { id: "s-real",   x: 300, y: 210, w: 200, h: 92, title: "withRealValues", sub: "只在发出这一刻换值", tone: "forest", chips: ["send()"] },
-  { id: "s-field",  x: 580, y: 210, w: 200, h: 92, title: "FieldClassGuard", sub: "C 级字段交给用户", tone: "risk", chips: ["classC()"] },
-  { id: "s-reject", x: 860, y: 210, w: 200, h: 92, title: "被拒绝 / 交给用户", sub: "不发给浏览器", tone: "risk", chips: ["结果交回模型"] },
-  { id: "s-policy", x: 300, y: 390, w: 200, h: 92, title: "BrowserToolPolicy", sub: "白名单与参数检查", tone: "risk", chips: ["check()"] },
-  { id: "s-mcp",    x: 580, y: 390, w: 200, h: 92, title: "Playwright MCP", sub: "OwnerBrowser → 客户端", tone: "forest", chips: ["再查一次"] },
-  { id: "s-chrome", x: 860, y: 390, w: 200, h: 92, title: "用户的 Chrome", sub: "页面上是真实值", tone: "ochre", chips: ["CDP"] },
-  { id: "s-user",   x: 860, y: 570, w: 200, h: 92, title: "用户", sub: "亲手点最终提交", tone: "ochre", chips: ["dev-limit"] },
-  { id: "s-mask",   x: 300, y: 570, w: 200, h: 92, title: "withoutValues", sub: "真实值换回 {KEY}", tone: "forest", chips: ["BrowserSession"] },
-  { id: "s-redact", x: 20,  y: 570, w: 200, h: 92, title: "SnapshotRedactor", sub: "redact：C 级字段的值遮掉", tone: "forest", chips: ["[已省略]"] }
+  { id: "s-model",  x: 20,  y: 24,  w: 200, h: 92, title: "模型的写操作", sub: "computer_use / type / fill_form …", tone: "slate", chips: ["值写 {KEY}", "像素坐标"] },
+  { id: "s-act",    x: 300, y: 24,  w: 200, h: 92, title: "BrowserFillTools", sub: "browser-fill · act()", tone: "forest", chips: ["双驱动装配"] },
+  { id: "s-submit", x: 580, y: 24,  w: 200, h: 92, title: "SubmitGuard.click", sub: "提交类按钮硬拒绝", tone: "risk", chips: ["硬边界"] },
+  { id: "s-words",  x: 860, y: 24,  w: 200, h: 92, title: "SubmitWords", sub: "提交词表，写在代码里", tone: "muted", chips: ["isHard", "isConfirm"] },
+  { id: "s-env",    x: 20,  y: 192, w: 200, h: 92, title: "PersonalEnv", sub: "personal.env 的键和值", tone: "muted", chips: ["代理不读"] },
+  { id: "s-real",   x: 300, y: 192, w: 200, h: 92, title: "withRealValues", sub: "仅结构化工具发出时换值", tone: "forest", chips: ["send()"] },
+  { id: "s-field",  x: 580, y: 192, w: 200, h: 92, title: "FieldClassGuard", sub: "C 级字段交给用户", tone: "risk", chips: ["classC()"] },
+  { id: "s-reject", x: 860, y: 192, w: 200, h: 92, title: "被拒绝 / 交给用户", sub: "不发给浏览器或桌面", tone: "risk", chips: ["结果交回模型"] },
+  { id: "s-policy", x: 300, y: 360, w: 200, h: 92, title: "BrowserToolPolicy", sub: "白名单、batch 与参数检查", tone: "risk", chips: ["check()"] },
+  { id: "s-drv",    x: 580, y: 360, w: 200, h: 92, title: "双驱动互斥路由", sub: "PlaywrightSession / ChromeSession", tone: "forest", chips: ["MCP", "CDP + Vision"] },
+  { id: "s-chrome", x: 860, y: 360, w: 200, h: 92, title: "用户的 Chrome", sub: "页面上是真实值", tone: "ochre", chips: ["MCP / CDP"] },
+  { id: "s-redact", x: 20,  y: 528, w: 200, h: 92, title: "SnapshotRedactor", sub: "redact：C 级字段的值遮掉", tone: "forest", chips: ["[已省略]"] },
+  { id: "s-mask",   x: 300, y: 528, w: 200, h: 92, title: "文本脱敏与视觉遮蔽", sub: "withoutValues · visual.js", tone: "forest", chips: ["ChromeVision"] },
+  { id: "s-user",   x: 860, y: 528, w: 200, h: 92, title: "用户", sub: "亲手点最终提交 / 接管", tone: "ochre", chips: ["dev-limit"] },
+  { id: "s-dtools", x: 20,  y: 696, w: 200, h: 92, title: "DesktopTools", sub: "Session 本机操作网关", tone: "forest", chips: ["无 {KEY}", "密钥拦截"] },
+  { id: "s-dconn",  x: 300, y: 696, w: 200, h: 92, title: "DesktopConnection", sub: "Unix 域套接字通道", tone: "forest", chips: ["30s 超时", "cancel"] },
+  { id: "s-bridge", x: 580, y: 696, w: 200, h: 92, title: "DesktopBridge.swift", sub: "Window / Capture / Input", tone: "ochre", chips: ["AXSecure", "hasHumanInput"] },
+  { id: "s-macos",  x: 860, y: 696, w: 200, h: 92, title: "macOS 原生窗口", sub: "禁浏览器与钥匙串", tone: "ochre", chips: ["desktopLock"] }
 ];
 
 var SAFE_EDGES = [
@@ -1170,87 +1194,112 @@ var SAFE_EDGES = [
   { from: "s-field", to: "s-real", label: "放行" },
   { from: "s-env", to: "s-real", label: "取值", dashed: true },
   { from: "s-real", to: "s-policy" },
-  { from: "s-policy", to: "s-mcp", label: "放行" },
-  { from: "s-policy", to: "s-reject", label: "白名单外 / 回车提交", dashed: true, d: "M460,390 C460,352 490,346 540,346 L930,346 C950,346 960,330 960,302", lx: 700, ly: 346 },
-  { from: "s-mcp", to: "s-chrome" },
+  { from: "s-policy", to: "s-drv", label: "放行" },
+  { from: "s-policy", to: "s-reject", label: "白名单外 / 回车 / 越界", dashed: true, d: "M460,360 C460,324 490,318 540,318 L930,318 C950,318 960,306 960,284", lx: 700, ly: 318 },
+  { from: "s-drv", to: "s-chrome", label: "MCP 或 CDP 直连" },
   { from: "s-user", to: "s-chrome", label: "亲手提交" },
-  { from: "s-mcp", to: "s-mask", label: "快照 / 报错 / 查找结果", fromSide: "bottom", toSide: "right" },
+  { from: "s-drv", to: "s-mask", label: "快照 / 视觉遮蔽 JPEG", fromSide: "bottom", toSide: "right" },
   { from: "s-env", to: "s-mask", label: "真实值表", dashed: true, fromSide: "bottom", toSide: "top", toShift: -60 },
   { from: "s-mask", to: "s-redact" },
-  { from: "s-redact", to: "s-model", label: "只见占位符", d: "M20,616 C10,616 6,606 6,592 L6,90 C6,80 10,76 20,76", lx: 54, ly: 340 }
+  { from: "s-redact", to: "s-model", label: "只见占位符与脱敏图", d: "M20,574 C10,574 6,564 6,550 L6,84 C6,74 10,70 20,70", lx: 58, ly: 320 },
+  { from: "s-dtools", to: "s-dconn", label: "带 SubmitWords" },
+  { from: "s-dconn", to: "s-bridge", label: "Unix socket" },
+  { from: "s-bridge", to: "s-macos", label: "SCKit / CGEvent" },
+  { from: "s-user", to: "s-macos", label: "硬件输入即接管", dashed: true, fromSide: "bottom", toSide: "top" }
 ];
 
 var SAFE_INFO = {
   "s-model": {
     kicker: "模型", paths: ["backend/src/main/resources/modes/apply.md", "backend/src/main/java/jobapply/domain/Placeholder.java"],
-    one: "模型只见过占位符：资料里登记过的 C 级值写成 <code>{KEY}</code>，填表时原样写进工具参数。",
-    points: ["提交类按钮、文本框回车、C 级字段会被系统拒绝，这些在 apply 的提示词里写成「系统强制的线」。", "被拒绝后结果里写明原因，由模型用 <code>ask_user</code> 交给用户。"]
+    one: "模型只见过占位符与脱敏画面：资料里登记过的 C 级值写成 <code>{KEY}</code>；开启 Computer Use 时操作像素坐标（左上角为原点，带最新 <code>frame</code>），不经 <code>computer_use</code> 传占位符。",
+    points: ["提交类按钮、文本框回车、C 级字段会被系统拒绝，这些在 apply 的提示词与 <code>JobPagePlugin</code> 动态指引里写明。", "被拒绝后结果里写明原因，由模型用 <code>ask_user</code> 交给用户。"]
   },
   "s-act": {
     kicker: "工具", paths: [P.fill, "backend/src/main/java/jobapply/tools/BrowserTools.java"],
-    one: "投递段的浏览器写操作网关。<code>act()</code> 依次做：点击守卫 → 选下拉 / 设日期的 target 是按钮时同样过点击守卫 → C 级字段守卫 → 跳过不能键入的字段 → <code>send()</code>。",
-    points: ["只读框、自定义下拉上键入必然超时，发出前先查一次（<code>cannotFill</code>），这些字段不发，其余照常。", "Session 和后续段用的是只读浏览器 <code>BrowserReadTools</code>，点击走 <code>SubmitGuard.readOnly</code>（申请 / 提交类按钮一律拒绝）。"],
+    one: "投递段的浏览器写操作网关，按当前驱动装配工具（<code>BrowserTools.definitions(computerUse)</code>）：默认 Playwright MCP 提供完整表单工具；开启 Computer Use 时移除 <code>browser_click</code> / <code>press_key</code> / <code>fill_form</code> / <code>select_option</code> / <code>set_date</code>，统一走纯视觉 <code>computer_use</code>，仅保留 <code>browser_file_upload</code> 与限定 C 级 <code>{KEY}</code> 的 <code>browser_type</code>。",
+    points: ["<code>computer_use</code> 支持 <code>observe</code> / <code>overview</code>（全页脱敏缩略图+左侧 <code>scrollY</code> 标尺）/ <code>scroll_to</code> / <code>batch</code>（1–20 步 <code>actions[]</code>，逐项底线检查、首错即停）及单步键鼠；写动作后统一 220ms 稳定等待（<code>STABILIZE_MS</code>）再抓新图。", "默认 Playwright MCP 路径依次过点击守卫 → 下拉/日期按钮点击守卫 → C 级字段守卫 → <code>cannotFill</code> 预检跳过只读框/自定义下拉 → <code>send()</code>。", "Session 和后续段用的是只读浏览器 <code>BrowserReadTools</code>，点击走 <code>SubmitGuard.readOnly</code>（申请 / 提交类按钮一律拒绝）。"],
     verify: ["守卫的每次判断记进这个 Job 的 <code>run-log.jsonl</code>（<code>reject</code> / <code>handoff</code>），不记值。"]
   },
   "s-submit": {
-    kicker: "守卫", paths: [P.pol + "SubmitGuard.java", P.pol + "GuardDecision.java"],
-    one: "点击之前看最新快照里这个 ref 的名字：含提交类词的按钮一律不点；「确定」「确认」这类按钮本身放行，但所在对话框文字里有提交类词时同样拒绝。",
-    points: ["纯函数：输入最新快照和 ref，输出 <code>GuardDecision</code>。", "「下一步」「继续」「保存」不拦，由模型判断。", "<code>pageWarning</code>：页面出现安全验证或像是已经提交时不停，只在结果里提醒模型。"],
-    verify: ["被拒绝的结果是「被拒绝：这个按钮可能完成提交，由用户自己点（「按钮名」）」，工作台记一条被拒绝的提交类按钮。"]
+    kicker: "守卫", paths: [P.pol + "SubmitGuard.java", P.pol + "GuardDecision.java", P.visualJs],
+    one: "结构化路径按最新快照里这个 ref 的名字检查，Computer Use 路径在 <code>visual.js</code> 里对坐标命中元素用同源词表检查：含提交类词的按钮一律不点；确认提交对话框里的「确定」「确认」同样拒绝。",
+    points: ["纯函数：输入最新快照和 ref，输出 <code>GuardDecision</code>；Computer Use 在 <code>ChromeVision.check</code> 执行按下前与输入前核查，<code>batch</code> 每步逐项检查、首错即停。", "「下一步」「继续」「保存」不拦，由模型判断。", "<code>pageWarning</code>：页面出现安全验证或像是已经提交时不停，只在结果里提醒模型。"],
+    verify: ["被拒绝的结果是「被拒绝：这个按钮可能完成提交，由用户自己点…」或「命中提交或敏感目标，请交给用户」，工作台记一条被拒绝的提交类按钮。"]
   },
   "s-words": {
-    kicker: "词表", paths: [P.pol + "SubmitWords.java"],
-    one: "提交守卫的词表。只能由开发代理改，运行时的 skill、站点记录、用户确认都不能删减它。",
+    kicker: "词表", paths: [P.pol + "SubmitWords.java", P.pol + "BrowserToolPolicy.java"],
+    one: "提交守卫的唯一词表。只能由开发代理改，运行时的 skill、站点记录、用户确认都不能删减它；通过 <code>BrowserToolPolicy.visualWords()</code> 同源下发给 <code>visual.js</code> 与 <code>DesktopInput.swift</code>。",
     points: ["匹配前先规范化：全角转半角、忽略大小写、合并空白。", "中文按子串匹配且忽略空白（「提 交」也命中）；英文按词首匹配。", "<code>looksSubmitted</code> 也给 <code>finish</code> 判断页面是不是已经投递了。"]
   },
   "s-field": {
     kicker: "守卫", paths: [P.pol + "FieldClassGuard.java", P.pol + "FieldIntent.java"],
     one: "字段名或它所在分组的名字命中 C 级词表（证件、签证、薪资、民族、健康、声明等）时，整次调用不发，交给用户亲自填。",
-    points: ["例外：值正好是资料里登记过的占位符 <code>{KEY}</code>，并且 personal.env 里有这个键时放行。", "占位符登记了但没有值：照样交给用户，原因里写明缺哪个键。", "宁可多拦：误判的代价只是多问用户一次。"]
+    points: ["例外：结构化工具（如 <code>browser_type</code>）里值正好是资料登记过的占位符 <code>{KEY}</code>，并且 personal.env 里有这个键时放行；<code>computer_use</code> 绝不放行 <code>{KEY}</code>。", "占位符登记了但没有值：照样交给用户，原因里写明缺哪个键。", "宁可多拦：误判的代价只是多问用户一次。"]
   },
   "s-env": {
     kicker: "本地文件", paths: ["backend/src/main/java/jobapply/persistence/PersonalEnv.java"],
     one: "<code>storage/settings/personal.env</code> 的读写类：<code>has</code> / <code>value</code> / <code>values</code>。",
-    points: ["真实值只在内存里用：发给浏览器前取一次，快照交出来前再拿来比对遮回。", "代理不读、不改、不建这个文件（<code>dev-limit.md</code>）。"]
+    points: ["真实值只在 JVM 内存里用：结构化写操作发给浏览器前取一次；文本快照与视觉画面交出来前再在 JVM 内存比对遮回/遮蔽，明文永不离开 JVM。", "代理不读、不改、不建这个文件（<code>dev-limit.md</code>）。"]
   },
   "s-real": {
     kicker: "工具", paths: [P.fill],
-    one: "<code>send()</code> 调 <code>browser.act</code> 时，写操作的参数经 <code>withRealValues</code> 把 <code>{KEY}</code> 换成 personal.env 的真实值；只换资料里登记过的占位符。",
+    one: "<code>send()</code> 调 <code>browser.act</code> 时，仅结构化工具（<code>browser_type</code> / <code>fill_form</code> 等）的参数经 <code>withRealValues</code> 把已登记的 <code>{KEY}</code> 换成 personal.env 真实值；<code>computer_use</code> 不走换值。",
     points: ["只在这一次调用里用，不存、不记日志。", "结果、日志、报告、对话里都还是占位符。", "读操作（快照、查找）的参数原样发。"]
   },
   "s-policy": {
-    kicker: "守卫", paths: [P.pol + "BrowserToolPolicy.java", P.owner, P.mcp, P.pol + "ToolNotAllowedException.java"],
-    one: "浏览器工具白名单。<code>OwnerBrowser.act</code> 发出前先查一次，<code>PlaywrightMcpClient</code> 调用时再查一次；不允许时抛 <code>ToolNotAllowedException</code>，这次调用不发给 MCP。",
-    points: ["<code>browser_type</code> 不许 <code>submit: true</code>；<code>browser_press_key</code> 不许回车和空格。", "不开放 evaluate、run_code_unsafe、handle_dialog、坐标类工具；<code>browser_run_code_unsafe</code> 只由系统用固定脚本代发。", "<code>target</code> 必须是最新快照里的 ref；上传路径必须在这个 Job 的上传目录里；<code>browser_tabs</code> 只由系统发。"]
+    kicker: "守卫", paths: [P.pol + "BrowserToolPolicy.java", P.owner, P.chromeSession, P.pol + "ToolNotAllowedException.java"],
+    one: "浏览器工具白名单与参数策略。<code>PlaywrightSession</code>（<code>OwnerBrowser</code> / <code>PlaywrightMcpClient</code>）与 <code>ChromeSession</code> 发出前都过 <code>BrowserToolPolicy.check</code>；不允许时抛 <code>ToolNotAllowedException</code>，调用不发出。",
+    points: ["<code>browser_type</code> 不许 <code>submit: true</code>；<code>browser_press_key</code> 与 <code>computer_use</code> 均不允许回车和空格，编辑快捷键只放行白名单（<code>Cmd/Ctrl+A/C/X/V/Z/Shift+Z</code> 与导航键）。", "<code>computer_use</code> 校验动作枚举、最新 <code>frame</code>、整数像素坐标、<code>crop</code>、<code>scroll_to</code>（<code>scrollY</code> / <code>ratio</code>）、<code>batch</code>（1–20 步 <code>actions[]</code> 逐项校验），禁止传 <code>{KEY}</code> 占位符。", "<code>target</code> 必须是最新快照里的 ref；上传路径必须在这个 Job 的上传目录里；<code>browser_tabs</code> 只由系统发。"]
   },
-  "s-mcp": {
-    kicker: "浏览器", paths: [P.session, P.owner, P.mcp],
-    one: "<code>BrowserSession.act</code> → <code>OwnerBrowser.act</code> → <code>PlaywrightMcpClient</code>，经 MCP 在用户的 Chrome 里执行，再取快照。",
-    points: ["每个使用者（Job、Session、子运行）一个会话、自己的标签页。", "断开、卡住、标签页丢了都转成结果或 <code>Ending.Disconnected</code>，不伪装成功。"]
+  "s-drv": {
+    kicker: "双驱动路由", paths: [P.session, P.pwSession, P.owner, P.mcp, P.chromeSession, P.cdp, P.vision],
+    one: "<code>BrowserSession</code> 用读写锁管理两套互斥驱动，任一时刻只有当前选中的驱动连接 Chrome，单次投递期间（<code>duringApplication</code>）持读锁不可切换。",
+    io: [["默认：Playwright MCP", "<code>PlaywrightSession</code> → <code>OwnerBrowser</code> → <code>PlaywrightMcpClient</code>（结构快照与表单工具）"], ["开启 Computer Use", "<code>ChromeSession</code> → <code>ChromeOwner</code> / <code>ChromeComputer</code> → <code>CdpConnection</code> + <code>ChromeVision</code>（WebSocket CDP 直连，纯视觉帧与键鼠事件）"]],
+    points: ["每个使用者（Job、Session、子运行）独立绑定标签页，按任务串行、跨任务并行。", "断开、卡住、标签页丢了都转成结果或 <code>Ending.Disconnected</code>，绝不重发输入或关闭用户 Chrome。"]
   },
   "s-chrome": {
-    kicker: "用户的 Chrome", paths: ["backend/src/main/resources/application.yml"],
-    one: "填表发生在用户正在用的 Chrome 里，页面上是真实值；这些值不会回到模型手里。"
+    kicker: "用户的 Chrome", paths: ["backend/src/main/resources/application.yml", "backend/src/main/java/jobapply/api/ComputerUseSettingsController.java"],
+    one: "填表发生在用户正在用的 Chrome 里（通过 <code>chrome://inspect/#remote-debugging</code> 连接），页面上是真实值；这些值不会回到模型手里。",
+    points: ["切换驱动在 设置 → 通用 → 投递时使用 Computer Use（<code>PUT /api/settings/computer-use</code>，存 <code>storage/settings/computer-use.yaml</code>），无投递进行时才允许切换。"]
   },
   "s-user": {
     kicker: "用户", paths: ["dev-limit.md"],
-    one: "最终提交永远由用户本人在 Chrome 里点。投递段的终点是 <code>finish</code>：停在提交前，写好报告。",
-    points: ["用户提交后告诉系统（或模型调 <code>mark_submitted</code>），申请进入后续段。"]
+    one: "最终提交永远由用户本人在 Chrome 里亲手点；本机操作期间任何真实硬件输入或切换应用都会立即交还控制。",
+    points: ["投递段的终点是 <code>finish</code>：停在提交前，写好报告；用户提交后告诉系统进入后续段。"]
   },
   "s-mask": {
-    kicker: "遮回", paths: [P.pol + "SnapshotRedactor.java", P.session],
-    one: "<code>BrowserSession</code> 把快照、查找结果、报错交出来之前，用 <code>SnapshotRedactor.withoutValues</code> 把出现的 personal.env 真实值换回 <code>{KEY}</code>，之后谁都只看到占位符。",
-    points: ["不管真实值出现在哪一行都换。", "复盘读记录（<code>ReflectTools</code>）也走这一步。"]
+    kicker: "脱敏与视觉遮蔽", paths: [P.pol + "SnapshotRedactor.java", P.vision, P.visualJs, P.chromeSession],
+    one: "文本与图像双通道脱敏：文本快照经 <code>SnapshotRedactor.withoutValues</code> 把真实值换回 <code>{KEY}</code>；视觉截图在 <code>visual.js</code> + <code>ChromeVision</code> 精准遮蔽敏感矩形，不整图作废。",
+    points: ["<code>visual.js</code>（<code>prepare</code> / <code>prepareFull</code>）定位密码框及直接标签命中 C 级/密码词的表单控件矩形。", "<code>ChromeVision.secretMasks</code> 在 JVM 内存中拉取 AX 树比对 <code>personal.env</code> 值，仅把命中的 <code>backendDOMNodeId</code> 传给页面换矩形，明文永不离开 JVM；先在原始像素上涂灰块再裁剪缩放到 JPEG（使用 <code>MemoryCacheImageOutputStream</code>，不落磁盘临时文件）。", "复盘读记录（<code>ReflectTools</code>）也走 <code>withoutValues</code>。"]
   },
   "s-redact": {
-    kicker: "遮值", paths: [P.pol + "SnapshotRedactor.java", "backend/src/main/java/jobapply/harness/context/Conversation.java", "backend/src/main/java/jobapply/harness/context/PopupView.java"],
+    kicker: "文本遮值", paths: [P.pol + "SnapshotRedactor.java", P.conv, "backend/src/main/java/jobapply/harness/context/PopupView.java"],
     one: "<code>redact</code>：字段名或祖先名命中 C 级词表的行，值换成 <code>[已省略]</code>，去掉勾选状态。用户接力时亲手填的 C 级值不会进模型。",
     points: ["发给模型（<code>Conversation</code>）、写报告、打转检测比较之前都过一遍。", "守卫仍用原始快照判断（只在内存里）。"]
+  },
+  "s-dtools": {
+    kicker: "本机桌面工具", paths: [P.dTools, P.launcher],
+    one: "Session 开启本机操作时按插件挂载的 <code>desktop</code> 工具。不解析 <code>{KEY}</code>，拒绝 <code>submit</code>、占位符与命中 <code>.env</code> / <code>personal.env</code> 真值的输入或返回内容。",
+    points: ["每次请求自动附带 <code>run</code> 编号与后端 <code>BrowserToolPolicy.visualWords()</code> 词表。", "窗口文本/AX/检查结果若命中本机密钥真值，直接隐藏观察并以 <code>Ending.Waiting</code> 暂停交还用户。", "前台独占锁在 <code>AgentLauncher.desktopLock</code>，与 Chrome 按页操作互不阻塞。"]
+  },
+  "s-dconn": {
+    kicker: "Unix 域套接字", paths: [P.dConn],
+    one: "后端经 Unix 域套接字（<code>JOBAPPLY_DESKTOP_SOCKET</code>）与 macOS 外壳进程一问一答，默认 30 秒超时，轮询停止开关。",
+    points: ["用户点停止或超时时另开短连接发 <code>action=cancel</code>，等待外壳松开鼠标/按键并返回实际已执行部分的回执（最多等 5 秒）。"]
+  },
+  "s-bridge": {
+    kicker: "macOS Swift 桥", paths: [P.dBridge, P.dWindow, P.dCapture, P.dInput],
+    one: "macOS 外壳内的原生桥：<code>DesktopBridge</code> 串行调度桌面队列，<code>DesktopWindow</code> 绑定窗口与黑名单，<code>DesktopCapture</code> 用 ScreenCaptureKit 截单窗（含子窗口），<code>DesktopInput</code> 发 CGEvent 键鼠输入。",
+    points: ["<code>DesktopWindow</code> 拒绝所有浏览器、钥匙串与密码管理器；截图仅精准遮蔽 <code>AXSecureTextField</code> 密码框，不误伤普通编辑内容。", "<code>DesktopInput.hasHumanInput</code> 读取硬件输入计数器并扣除本次动作自身注入的左键点击数（<code>injectedLeftClicks</code>），准确识别真实用户接管（切回 JobApply 发插话不误判为接管冲突）。", "同样按后端下发的 <code>SubmitWords</code> 拦截提交类按钮与敏感目标。"]
+  },
+  "s-macos": {
+    kicker: "macOS 原生窗口", paths: [P.dWindow, P.dInput],
+    one: "目标原生应用窗口（如 WPS / Word / Keynote / 备忘录等）。运行持有前台输入权；用户随时可动鼠标/按键或点「停止并接管」夺回控制，修改后再让 Agent 先 <code>observe</code> 继续。"
   }
 };
 
-Suite.diagram({ svg: "safe-map", panel: "safe-detail", width: 1080, height: 680, nodes: SAFE_NODES, edges: SAFE_EDGES, info: SAFE_INFO,
-  tour: ["s-model", "s-act", "s-submit", "s-words", "s-field", "s-reject", "s-real", "s-env", "s-policy", "s-mcp", "s-chrome", "s-user", "s-mask", "s-redact"], start: "s-act" });
+Suite.diagram({ svg: "safe-map", panel: "safe-detail", width: 1080, height: 816, nodes: SAFE_NODES, edges: SAFE_EDGES, info: SAFE_INFO,
+  tour: ["s-model", "s-act", "s-submit", "s-words", "s-field", "s-reject", "s-real", "s-env", "s-policy", "s-drv", "s-chrome", "s-user", "s-mask", "s-redact", "s-dtools", "s-dconn", "s-bridge", "s-macos"], start: "s-act" });
 
 /* ---------- 图 4：Skill ---------- */
 var SKILL_NODES = [

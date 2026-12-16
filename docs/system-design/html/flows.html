@@ -239,7 +239,7 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
 <main class="wrap">
   <header class="page-head">
     <h1>端到端流程</h1>
-    <p class="sub">一份申请从找到岗位到查官网状态，一共六步：找岗位、开始申请、填表、提交前停下、用户亲手提交（之后进入后续段）、查状态。每步一张泳道图，泳道从上到下是用户 / 前端、API、workflow、Agent 循环、工具 / 浏览器、存储；点节点看入口类和方法、接口或工具名、状态怎么变、写到哪里、推什么事件、出了问题先看哪里。</p>
+    <p class="sub">一份申请从找到岗位到查官网状态，一共六步：找岗位、开始申请、填表（支持默认 Playwright MCP 与开启 Computer Use 纯视觉双驱动）、提交前停下、用户亲手提交（之后进入后续段）、查状态；另含 Session 内开启「本机操作」的 macOS 原生应用流程。每步一张泳道图，泳道从上到下是用户 / 前端、API、workflow、Agent 循环、工具 / 浏览器（或本机桥）、存储；点节点看入口类和方法、接口或工具名、状态怎么变、写到哪里、推什么事件、出了问题先看哪里。</p>
   </header>
 
   <nav class="tabs">
@@ -250,6 +250,7 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
     <a data-tab="f4">4 提交前停下</a>
     <a data-tab="f5">5 用户提交与后续</a>
     <a data-tab="f6">6 查状态</a>
+    <a data-tab="desktop">本机操作</a>
     <a data-tab="steps">总表</a>
     <a data-tab="api">接口表</a>
     <a data-tab="sse">事件表</a>
@@ -274,7 +275,7 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
       </div>
       <aside class="detail" id="ov-detail" aria-live="polite"></aside>
     </div>
-    <p class="muted">一个 Job 只有一条线程（thread id 就是 job id）：投递段用 <code>apply</code> Mode，投递以后同一条线程换成 <code>followup</code> Mode。换哪个只看 <code>job.md</code> 里的阶段（<code>JobStatus#applySegment</code> / <code>JobThreadService.followupOpen</code>），代码里没有单独的「段切换」类。</p>
+    <p class="muted">一个 Job 只有一条线程（thread id 就是 job id）：投递段用 <code>apply</code> Mode，投递以后同一条线程换成 <code>followup</code> Mode。换哪个只看 <code>job.md</code> 里的阶段（<code>JobStatus#applySegment</code> / <code>JobThreadService.followupOpen</code>），代码里没有单独的「段切换」类。此外，在 macOS App 的 Session 中开启「本机操作」时，复用统一 <code>session</code> Mode 动态挂载 <code>DesktopPlugin</code> 与 <code>DesktopTools</code> 驱动原生窗口，详见 <a href="#desktop">本机操作泳道图</a>。</p>
   </section>
 
   <!-- 1 找岗位 -->
@@ -332,7 +333,7 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
     </div>
     <div class="split">
       <div class="diagram-box">
-        <div class="toolbar"><span>快照、填写、自动记录字段；缺信息时停下问用户，回复后接着跑</span>
+        <div class="toolbar"><span>双驱动互斥填表（默认 Playwright MCP / 开启 Computer Use 纯视觉闭环）；缺信息时停下问用户，回复后接着跑</span>
           <button class="btn" type="button" data-reset="m3">复位</button></div>
         <svg id="m3" aria-label="填表泳道图"></svg>
       </div>
@@ -402,18 +403,40 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
     </div>
   </section>
 
+  <!-- 本机操作 -->
+  <section class="tab-panel" id="tab-desktop">
+    <div class="legend">
+      <span class="tone-ochre"><i></i>用户 / 前端</span>
+      <span class="tone-slate"><i></i>API · 工具 / 本机桥</span>
+      <span class="tone-forest"><i></i>workflow</span>
+      <span class="tone-ink"><i></i>Agent 循环</span>
+      <span class="tone-muted"><i></i>存储</span>
+      <span><i class="line"></i>调用</span>
+      <span><i class="line dashed"></i>接管 / 恢复 / 落盘</span>
+    </div>
+    <div class="split">
+      <div class="diagram-box">
+        <div class="toolbar"><span>Session 开启「本机操作」：复用统一 session Mode，经 Unix 域套接字驱动 macOS 原生窗口，随时可停止并接管</span>
+          <button class="btn" type="button" data-reset="m_desk">复位</button></div>
+        <svg id="m_desk" aria-label="Session 本机操作泳道图"></svg>
+      </div>
+      <aside class="detail" id="d_desk" aria-live="polite"></aside>
+    </div>
+  </section>
+
   <!-- 总表 -->
   <section class="tab-panel" id="tab-steps">
     <div class="table-wrap">
       <table class="data-table">
         <thead><tr><th>步骤</th><th>入口</th><th>状态变化</th><th>写到哪里</th><th>SSE 事件</th><th>出问题先看</th></tr></thead>
         <tbody>
-          <tr><td>1 找岗位</td><td><code>POST /api/sessions/{id}/messages</code> → <code>SessionRunner.send</code></td><td>Session <code>idle → running → idle</code>；新 Job <code>lead_status: new</code></td><td><code>sessions/&lt;s&gt;/transcript.jsonl</code>、<code>session.md</code>、<code>jobs/&lt;id&gt;/job.md</code>、<code>events.jsonl</code>、<code>subruns/&lt;id&gt;.json</code></td><td><code>status</code> <code>activity</code> <code>step</code> <code>message</code> <code>delta</code> <code>changed</code> <code>subrun</code></td><td>Session 页的工具步骤；<code>session.md</code> 的 <code>error</code>；后端日志「Session … 的运行出错」</td></tr>
+          <tr><td>1 找岗位</td><td><code>POST /api/sessions/{id}/messages</code>（支持 <code>queue</code> 插话/排队）→ <code>SessionRunner.send</code></td><td>Session <code>idle → running → idle</code>；新 Job <code>lead_status: new</code></td><td><code>sessions/&lt;s&gt;/transcript.jsonl</code>、<code>session.md</code>（含上下文占用）、<code>jobs/&lt;id&gt;/job.md</code>、<code>events.jsonl</code>、<code>subruns/&lt;id&gt;.json</code></td><td><code>status</code> <code>activity</code> <code>step</code> <code>message</code> <code>delta</code> <code>changed</code> <code>subrun</code></td><td>Session 页的工具步骤与 Web Search 设置；<code>session.md</code> 的 <code>error</code>；后端日志「Session … 的运行出错」</td></tr>
           <tr><td>2 开始申请</td><td><code>POST /api/jobs/{jobId}/application</code> 或工具 <code>start_application</code> → <code>JobThreadService.start</code></td><td><code>new/shortlisted → converted</code>，<code>phase: prep</code>，<code>prep_state: PREPARING</code>；运行 <code>queued → running</code></td><td><code>runs/&lt;job&gt;.json</code>、<code>uploads/&lt;job&gt;/</code>、<code>jobs/&lt;id&gt;/job.md</code>、<code>events.jsonl</code></td><td><code>status</code>（queued / running）、<code>changed</code></td><td>409 原因文字；设置页的并发数（<code>settings/workers.yaml</code>）</td></tr>
-          <tr><td>3 填表</td><td><code>JobPagePlugin</code> 开局；回复走 <code>POST /api/jobs/{jobId}/application/reply</code></td><td>问用户时 <code>NEEDS_INPUT</code>，回复后回到 <code>PREPARING</code></td><td><code>jobs/&lt;id&gt;/fill-report.md</code> / <code>.json</code>（草稿）、<code>run-log.jsonl</code>、<code>runs/&lt;job&gt;.json</code></td><td><code>step</code> <code>message</code> <code>activity</code> <code>changed</code> <code>browser</code></td><td>工作台「进度」与报告草稿；<code>browser</code> 事件看连接状态</td></tr>
+          <tr><td>3 填表</td><td><code>JobPagePlugin</code> 开局（默认 Playwright MCP 快照；Computer Use 补抓首屏脱敏画面，走 <code>overview</code>/<code>scroll_to</code>/<code>batch</code>）；回复走 <code>POST /api/jobs/{jobId}/application/reply</code></td><td>问用户时 <code>NEEDS_INPUT</code>，回复后回到 <code>PREPARING</code>；单次投递锁死当前驱动</td><td><code>jobs/&lt;id&gt;/fill-report.md</code> / <code>.json</code>（草稿）、<code>run-log.jsonl</code>、<code>runs/&lt;job&gt;.json</code>（视觉截图仅内存，不落盘）</td><td><code>step</code> <code>message</code> <code>activity</code> <code>changed</code> <code>browser</code></td><td>工作台「进度」与报告草稿；<code>browser</code> 事件看连接状态与驱动模式（<code>settings/computer-use.yaml</code>）</td></tr>
           <tr><td>4 提交前停下</td><td>工具 <code>finish</code> → <code>JobThreadService.settle</code></td><td><code>AgentRun READY</code> → <code>prep_state: AWAITING_REVIEW</code></td><td><code>jobs/&lt;id&gt;/fill-report.md</code> / <code>.json</code>（定稿）；发起它的 Session 对话里多一条回报</td><td><code>status</code> <code>changed</code></td><td><code>GET /api/jobs/{jobId}/application/report</code>；后端日志「结束时更新台账出错」</td></tr>
           <tr><td>5 用户提交与后续</td><td>工具 <code>mark_submitted</code> 或 <code>POST /api/jobs/{id}/submitted</code> → <code>JobLedger.markSubmitted</code></td><td><code>phase: applied</code>，证据 <code>user-reported</code>，排下次查看日期</td><td><code>jobs/&lt;id&gt;/job.md</code>、<code>events.jsonl</code>、<code>tracker/</code>；后续段 <code>jobs/&lt;id&gt;/followup/</code></td><td><code>changed</code>；后续段的 <code>status</code> <code>step</code> <code>message</code></td><td>Job 详情里的事件列表；<code>followup.md</code> 的 <code>error</code></td></tr>
           <tr><td>6 查状态</td><td><code>POST /api/status-checks</code>（批量）或 <code>POST /api/jobs/{id}/followup/check</code>（单个）→ <code>StatusCheckBatch</code></td><td>阶段不变；写 <code>portal_check</code> 和 <code>status_proposal</code>；核准后才改阶段</td><td><code>jobs/&lt;id&gt;/job.md</code>、<code>events.jsonl</code>（<code>status_checked</code>）、<code>subruns/&lt;id&gt;.json</code></td><td><code>statusChecks</code>（全局）、<code>subrun</code>、<code>changed</code></td><td><code>GET /api/status-checks</code> 的 <code>attention</code> / <code>skipped</code>；对应的 <code>subruns/&lt;id&gt;.json</code></td></tr>
+          <tr><td>本机操作（Session 内）</td><td><code>POST /api/sessions/{id}/messages</code>（<code>desktop: true</code>）→ <code>SessionRunner.send</code> → <code>AgentLauncher.desktop</code></td><td>Session <code>idle → running → idle</code>；用户接管或停止后进 <code>desktopPaused</code>，暂停排队消息</td><td><code>sessions/&lt;s&gt;/transcript.jsonl</code>（用户消息带 <code>kind=desktop</code>）、<code>session.md</code>；截图仅内存不落盘</td><td><code>status</code> <code>activity</code> <code>step</code> <code>message</code> <code>delta</code> <code>changed</code></td><td>确认是否由 macOS App 启动（<code>desktopAvailable</code>）；屏幕录制 / 辅助功能权限；会话步骤与接管提示</td></tr>
         </tbody>
       </table>
     </div>
@@ -428,14 +451,16 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
         <thead><tr><th>方法与路径</th><th>Controller 方法</th><th>交给谁</th><th>属于哪步</th><th>返回</th></tr></thead>
         <tbody>
           <tr><td><code>POST /api/projects/{id}/sessions</code></td><td><code>ProjectController</code></td><td><code>SessionRunner.create</code></td><td>1 之前：新建 Session</td><td>201</td></tr>
-          <tr class="highlight-row"><td><code>POST /api/sessions/{id}/messages</code></td><td><code>SessionController.send</code></td><td><code>SessionRunner.send</code></td><td>1 找岗位</td><td>202，后台跑</td></tr>
-          <tr><td><code>POST /api/sessions/{id}/regenerate</code></td><td><code>SessionController.regenerate</code></td><td><code>SessionRunner.regenerate</code></td><td>1</td><td>202</td></tr>
-          <tr><td><code>POST /api/sessions/{id}/stop</code></td><td><code>SessionController.stop</code></td><td><code>SessionRunner.stop</code></td><td>1</td><td>200</td></tr>
+          <tr class="highlight-row"><td><code>POST /api/sessions/{id}/messages</code></td><td><code>SessionController.send</code></td><td><code>SessionRunner.send</code></td><td>1 找岗位 / 本机操作（带 <code>queue</code> 插话或排队，<code>desktop: true</code> 开本机操作）</td><td>202，后台跑</td></tr>
+          <tr><td><code>DELETE /api/sessions/{id}/queued/{index}</code></td><td><code>SessionController.unqueue</code></td><td><code>SessionRunner.unqueue</code></td><td>1 / 本机操作：取消排队消息</td><td>200</td></tr>
+          <tr><td><code>POST /api/sessions/{id}/regenerate</code></td><td><code>SessionController.regenerate</code></td><td><code>SessionRunner.regenerate</code></td><td>1（仅空闲调研对话；本机操作返回 409）</td><td>202</td></tr>
+          <tr><td><code>POST /api/sessions/{id}/stop</code></td><td><code>SessionController.stop</code></td><td><code>SessionRunner.stop</code></td><td>1 / 本机操作（停止并接管）</td><td>200</td></tr>
           <tr><td><code>GET /api/sessions/{id}/subruns</code></td><td><code>SubRunController</code></td><td><code>SubRunStore</code></td><td>1（web-research 子运行）</td><td>200</td></tr>
           <tr><td><code>PATCH /api/jobs/{id}/lead</code></td><td><code>JobController.lead</code></td><td><code>JobLedger.transition</code>（<code>MarkLead</code>）</td><td>1 → 2 之间：想投 / 不投</td><td>200；转为申请要走「开始申请」</td></tr>
           <tr class="highlight-row"><td><code>POST /api/jobs/{jobId}/application</code></td><td><code>ApplicationController.start</code></td><td><code>JobThreadService.start</code></td><td>2 开始申请</td><td>202；不能开始时 409</td></tr>
           <tr><td><code>GET /api/jobs/{jobId}/application</code></td><td><code>ApplicationController.status</code></td><td><code>JobThreadService.status</code></td><td>2–4</td><td>200；没有申请线程 404</td></tr>
-          <tr class="highlight-row"><td><code>POST /api/jobs/{jobId}/application/reply</code></td><td><code>ApplicationController.reply</code></td><td><code>JobThreadService.reply</code></td><td>3 回答问题 / 4 要求修改 / 投递后进后续段</td><td>202；C 级问题 400</td></tr>
+          <tr class="highlight-row"><td><code>POST /api/jobs/{jobId}/application/reply</code></td><td><code>ApplicationController.reply</code></td><td><code>JobThreadService.reply</code></td><td>3 回答问题 / 4 要求修改 / 投递后进后续段（支持 <code>queue</code>）</td><td>202；C 级问题 400</td></tr>
+          <tr><td><code>DELETE /api/jobs/{jobId}/application/queued/{index}</code></td><td><code>ApplicationController.unqueue</code></td><td><code>JobThreadService.unqueue</code></td><td>3–4：取消排队消息</td><td>200</td></tr>
           <tr><td><code>POST /api/jobs/{jobId}/application/attachments</code></td><td><code>ApplicationController.attach</code></td><td><code>AttachmentStore</code></td><td>3</td><td>201（multipart）</td></tr>
           <tr><td><code>POST /api/jobs/{jobId}/application/stop</code></td><td><code>ApplicationController.stop</code></td><td><code>JobThreadService.stop</code></td><td>2–4</td><td>200</td></tr>
           <tr><td><code>POST /api/jobs/{jobId}/application/tab</code></td><td><code>BrowserTabsController.handOver</code></td><td><code>BrowserSession.handOver</code></td><td>3：把用户自己开的标签页交给这个申请</td><td>200；已结束 409</td></tr>
@@ -447,7 +472,8 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
           <tr><td><code>POST /api/jobs/{id}/reopen</code></td><td><code>JobController.reopen</code></td><td><code>JobLedger.reopen</code></td><td>撤销上一条</td><td>200</td></tr>
           <tr><td><code>POST /api/jobs/{id}/posting-closed</code></td><td><code>JobController.postingClosed</code></td><td><code>JobLedger.transition</code></td><td>岗位下线</td><td>200</td></tr>
           <tr><td><code>GET /api/jobs/{id}</code></td><td><code>JobController.get</code></td><td>台账 + 线程状态 + 对话</td><td>全部</td><td>200</td></tr>
-          <tr class="highlight-row"><td><code>POST /api/jobs/{id}/followup/messages</code></td><td><code>FollowupController.send</code></td><td><code>JobThreadService.reply</code></td><td>5 后续段对话</td><td>202</td></tr>
+          <tr class="highlight-row"><td><code>POST /api/jobs/{id}/followup/messages</code></td><td><code>FollowupController.send</code></td><td><code>JobThreadService.reply</code></td><td>5 后续段对话（支持 <code>queue</code>）</td><td>202</td></tr>
+          <tr><td><code>DELETE /api/jobs/{id}/followup/queued/{index}</code></td><td><code>FollowupController.unqueue</code></td><td><code>JobThreadService.unqueue</code></td><td>5：取消排队消息</td><td>200</td></tr>
           <tr><td><code>POST /api/jobs/{id}/followup/check</code></td><td><code>FollowupController.check</code></td><td><code>StatusCheckBatch.check</code></td><td>6 单个查状态</td><td>202；没投递 / 已结束 409</td></tr>
           <tr><td><code>POST /api/jobs/{id}/followup/stop</code></td><td><code>FollowupController.stop</code></td><td><code>JobThreadService.stop</code></td><td>5</td><td>200</td></tr>
           <tr><td><code>GET /api/jobs/{id}/subruns</code></td><td><code>SubRunController</code></td><td><code>SubRunStore</code></td><td>2–6（resume-match、reflect、portal-check 等）</td><td>200</td></tr>
@@ -459,6 +485,9 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
           <tr><td><code>POST /api/status-proposals/reject</code></td><td><code>StatusCheckController.reject</code></td><td><code>JobLedger.rejectProposal</code></td><td>6 驳回建议</td><td>200</td></tr>
           <tr class="highlight-row"><td><code>GET /api/events</code>（<code>?session=</code> / <code>?job=</code>）</td><td><code>EventController.events</code></td><td><code>RuntimeEvents.subscribe</code></td><td>全部：推送「什么变了」</td><td>SSE；<code>Last-Event-ID</code> 补发，25 秒心跳</td></tr>
           <tr><td><code>GET /api/browser</code>、<code>POST /api/browser/reconnect</code></td><td><code>BrowserController</code></td><td><code>BrowserSession</code></td><td>3、6 浏览器断开时</td><td>200</td></tr>
+          <tr><td><code>GET</code> / <code>PUT /api/settings/computer-use</code></td><td><code>ComputerUseSettingsController</code></td><td><code>BrowserSession.switchComputerUse</code></td><td>3：切换 Playwright MCP / Computer Use 驱动（运行中 409）</td><td>200</td></tr>
+          <tr><td><code>GET</code> / <code>PUT /api/settings/web-search</code>（及 <code>/keys/{id}</code>）</td><td><code>WebSearchSettingsController</code></td><td><code>WebSearchSettingsFile</code></td><td>1：配置多提供方搜索与 key</td><td>200</td></tr>
+          <tr><td><code>GET</code> / <code>PUT /api/settings/compaction</code></td><td><code>CompactionSettingsController</code></td><td><code>CompactionSettingsFile</code></td><td>1、3：调整自动压缩阈值（30%–95%）</td><td>200</td></tr>
           <tr><td><code>GET</code> / <code>PUT /api/settings/workers</code></td><td><code>WorkerSettingsController</code></td><td><code>JobThreadService.setConcurrency</code></td><td>2、6 的并发上限</td><td>200</td></tr>
         </tbody>
       </table>
@@ -477,7 +506,7 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
           <tr><td><code>step</code></td><td>循环观察者：一次工具调用有了结果，或模型的思考</td><td><code>Step(call, result, thinking)</code></td><td>带 session / job</td><td>能</td></tr>
           <tr><td><code>message</code></td><td>循环观察者：模型回了一段文字</td><td>文字</td><td>带 session / job</td><td>能</td></tr>
           <tr class="highlight-row"><td><code>delta</code></td><td>循环观察者：流式增量</td><td><code>text</code> / <code>thinking</code> / <code>restart</code></td><td>带 session / job</td><td>不能：不进缓冲、不带 SSE id，重连不补发</td></tr>
-          <tr><td><code>changed</code></td><td>台账每次写（<code>JobLedger</code> 监听者）、每轮存盘、改名、附件、插话被看到</td><td>无</td><td>带 session / job</td><td>能</td></tr>
+          <tr><td><code>changed</code></td><td>台账每次写（<code>JobLedger</code> 监听者）、每轮存盘、上下文占用更新、排队/插话变动、改名、附件、本机操作暂停</td><td>无</td><td>带 session / job</td><td>能</td></tr>
           <tr><td><code>subrun</code></td><td>子运行开始和结束（<code>SubagentExecutor</code> → <code>SubRun.Listener</code>）</td><td>不带对话的 <code>SubRun</code></td><td>带子运行的 session / job</td><td>能</td></tr>
           <tr><td><code>browser</code></td><td><code>BrowserSession</code> 连接状态变了</td><td><code>BrowserState</code></td><td>只进全局流</td><td>能</td></tr>
           <tr class="highlight-row"><td><code>statusChecks</code></td><td><code>StatusCheckBatch.publish</code></td><td><code>Update(kind, jobId, result, checks)</code>，kind 为 started / checked / stopped / opened / finished</td><td>只进全局流</td><td>能</td></tr>
@@ -842,33 +871,34 @@ a.section-card h3 { margin: 0 0 6px; color: var(--fc, var(--ink)); }
 /* ==== SUITE SHARED END ==== */
 
 /* ==== PAGE DATA BEGIN ==== */
-/* 本页数据：一张总览图 + 六张泳道图（每步一张），以及本页专用的小段脚本。格式见 README.md */
+/* 本页数据：一张总览图 + 七张泳道图（六步求职流程 + Session 本机操作），以及本页专用的小段脚本。格式见 README.md */
 var J = "backend/src/main/java/jobapply/";
 var R = "backend/src/main/resources/";
 var FE = "frontend/src/";
+var S = "appbuild/macos/JobApply/";
 
 /* 泳道：六条横带，从上到下。节点按泳道取 y，按先后取 x */
 var LANES = ["用户 / 前端", "API", "workflow", "Agent 循环", "工具 / 浏览器", "存储"];
 var LANE_TONE = ["ochre", "slate", "forest", "ink", "slate", "muted"];
 var LANE_H = 116, W = 1200, H = 6 + LANES.length * LANE_H;
-function lanes() {
-  return LANES.map(function (l, i) { return { x: 6, y: 6 + i * LANE_H, w: W - 12, h: LANE_H - 6, label: l }; });
+function lanes(lane4) {
+  return LANES.map(function (l, i) { return { x: 6, y: 6 + i * LANE_H, w: W - 12, h: LANE_H - 6, label: i === 4 && lane4 ? lane4 : l }; });
 }
 function N(id, lane, x, title, sub, chips, tone) {
   return { id: id, x: x, y: 6 + lane * LANE_H + 24, w: 180, h: 82, title: title, sub: sub, chips: chips || [], tone: tone || LANE_TONE[lane] };
 }
 function midY(lane) { return 6 + lane * LANE_H + 24 + 41; }
 function topY(lane) { return 6 + lane * LANE_H + 24; }
-function go(svg, panel, nodes, edges, info, start) {
-  Suite.diagram({ svg: svg, panel: panel, width: W, height: H, groups: lanes(),
+function go(svg, panel, nodes, edges, info, start, lane4) {
+  Suite.diagram({ svg: svg, panel: panel, width: W, height: H, groups: lanes(lane4),
                   nodes: nodes, edges: edges, info: info, start: start });
 }
 
 /* ---------- 总览 ---------- */
 var OV_NODES = [
-  { id: "o1", x: 30,  y: 40,  w: 280, h: 110, title: "1 找岗位", sub: "Session 对话 · session Mode", tone: "forest", chips: ["web_search", "add_lead"] },
+  { id: "o1", x: 30,  y: 40,  w: 280, h: 110, title: "1 找岗位", sub: "Session 对话 · 多源搜索", tone: "forest", chips: ["web_search", "add_lead"] },
   { id: "o2", x: 460, y: 40,  w: 280, h: 110, title: "2 开始申请", sub: "JobThreadService.start", tone: "slate", chips: ["排队", "PREPARING"] },
-  { id: "o3", x: 890, y: 40,  w: 280, h: 110, title: "3 填表", sub: "apply Mode · 用户的 Chrome", tone: "forest", chips: ["fill_form", "ask_user"] },
+  { id: "o3", x: 890, y: 40,  w: 280, h: 110, title: "3 填表", sub: "apply Mode · 双驱动填表", tone: "forest", chips: ["MCP / 视觉", "ask_user"] },
   { id: "o4", x: 890, y: 270, w: 280, h: 110, title: "4 提交前停下", sub: "finish → 填写报告定稿", tone: "forest", chips: ["AWAITING_REVIEW"] },
   { id: "o5", x: 460, y: 270, w: 280, h: 110, title: "5 用户亲手提交", sub: "记为已投递 → 后续段", tone: "ochre", chips: ["applied", "followup"] },
   { id: "o6", x: 30,  y: 270, w: 280, h: 110, title: "6 查状态", sub: "portal-check 只读子运行", tone: "slate", chips: ["建议", "核准"] }
@@ -882,16 +912,16 @@ var OV_EDGES = [
   { from: "o5", to: "o6", label: "到期 / 手动" }
 ];
 var OV_INFO = {
-  o1: { kicker: "第 1 步", paths: [J + "workflow/SessionRunner.java", J + "tools/ResearchTools.java", R + "modes/session.md"],
-        one: "用户在 Session 里说想找什么岗位；session Mode 的 Agent 搜索、读页面，必要时交给 web-research 子运行，把合适的岗位用 <code>add_lead</code> 加进候选池。",
+  o1: { kicker: "第 1 步", paths: [J + "workflow/SessionRunner.java", J + "tools/ResearchTools.java", J + "tools/WebSearch.java", R + "modes/session.md"],
+        one: "用户在 Session 里说想找什么岗位；session Mode 经多提供方 <code>web_search</code> 与三层 <code>web_fetch</code> 读取详情（必要时交给 web-research 子运行），把合适的岗位用 <code>add_lead</code> 加进候选池。运行中支持插话与排队，并可按需开启本机原生应用操作。",
         io: [["结果", "<code>jobs/&lt;id&gt;/job.md</code>，<code>lead_status: new</code>"]],
-        points: ["<a href=\"#f1\">打开第 1 步泳道图</a>"] },
+        points: ["<a href=\"#f1\">打开第 1 步泳道图</a>", "<a href=\"#desktop\">打开 Session 本机操作泳道图</a>"] },
   o2: { kicker: "第 2 步", paths: [J + "workflow/JobThreadService.java", J + "workflow/RunTable.java"],
         one: "界面按钮或 Session 里的 <code>start_application</code> 都进 <code>JobThreadService.start</code>：候选转为申请、写开场白、排进队列；有空位就开跑。",
         io: [["结果", "<code>phase: prep</code>，<code>prep_state: PREPARING</code>；运行 <code>queued</code> 或 <code>running</code>"]],
         points: ["<a href=\"#f2\">打开第 2 步泳道图</a>"] },
-  o3: { kicker: "第 3 步", paths: [J + "harness/plugins/JobPagePlugin.java", J + "tools/BrowserFillTools.java", J + "harness/plugins/ApplicationStatePlugin.java"],
-        one: "apply Mode 在用户的 Chrome 里取快照、填字段、上传简历；每次填写自动记进申请状态和报告草稿。缺信息就 <code>ask_user</code> 停下等用户。",
+  o3: { kicker: "第 3 步", paths: [J + "harness/plugins/JobPagePlugin.java", J + "tools/BrowserFillTools.java", J + "tools/ChromeVision.java", J + "harness/plugins/ApplicationStatePlugin.java"],
+        one: "apply Mode 在用户的 Chrome 里按当前驱动填表：默认 Playwright MCP 走结构快照与表单工具；开启 Computer Use 后走纯视觉闭环（首屏画面 → <code>overview</code>/<code>scroll_to</code> → <code>batch</code> 批动作 + 220ms 稳定等待抓新图，仅上传与 C 级 <code>{KEY}</code> 走专用工具）。缺信息时 <code>ask_user</code> 停下等用户。",
         io: [["结果", "<code>fill-report.md</code> 草稿；问用户时 <code>NEEDS_INPUT</code>"]],
         points: ["<a href=\"#f3\">打开第 3 步泳道图</a>"] },
   o4: { kicker: "第 4 步", paths: [J + "tools/ControlTools.java", J + "persistence/FillReportWriter.java"],
@@ -931,35 +961,35 @@ go("m1", "d1", [
   { from: "f1_sub",  to: "f1_subrun", label: "存对话", fromSide: "bottom", toSide: "top", fromShift: 40, toShift: 40 }
 ], {
   f1_ui: { kicker: "用户 / 前端",
-    paths: [FE + "pages/SessionPage.tsx", FE + "api.ts", FE + "chat/useLiveUpdates.ts"],
+    paths: [FE + "pages/SessionPage.tsx", FE + "chat/Composer.tsx", FE + "chat/interjectMode.ts", FE + "chat/contextUse.tsx", FE + "api.ts", FE + "chat/useLiveUpdates.ts"],
     one: "用户在某个 Project 下的 Session 里打字。发出去后页面不等结果，靠 <code>/api/events?session=</code> 的推送刷新。",
     io: [["接口", "<code>POST /api/sessions/{id}/messages</code>（<code>api.ts</code> 里的 <code>sendMessage</code>）"], ["推送", "订阅 <code>GET /api/events?session=&lt;id&gt;</code>"]],
-    points: ["运行中再发一条不会被拒，算插话，Agent 下一次调模型前看到。", "新建 Session 是 <code>POST /api/projects/{id}/sessions</code>（201）。"],
+    points: ["运行中发消息可切换「插话」（<code>steer</code>，<code>queue: false</code>，Agent 下一步就看到）或「排队」（<code>queue: true</code>，本轮结束后作为新消息接着跑，可经 <code>DELETE /api/sessions/{id}/queued/{index}</code> 取消），默认偏好存 <code>localStorage</code>。", "输入框旁展示实时上下文占用与按类别拆分（<code>contextUse.tsx</code>），并可在上下文面板调整自动压缩阈值。", "新建 Session 是 <code>POST /api/projects/{id}/sessions</code>（201）。"],
     verify: ["页面没反应：先看浏览器网络面板里这次 POST 的状态码和 <code>error</code> 文字。"] },
   f1_api: { kicker: "API",
     paths: [J + "api/SessionController.java"],
-    one: "<code>SessionController.send</code> 把文字和附件编号交给 <code>SessionRunner.send</code>，马上返回 202 和当前视图。",
-    io: [["输入", "<code>{ text, attachments }</code>"], ["输出", "202 + <code>SessionView</code>"]],
-    points: ["空消息、超过 4000 字（<code>SessionRunner.MAX_TEXT</code>）返回 400。", "同组的还有 <code>/regenerate</code>（202）、<code>/stop</code>、附件上传（multipart）。"],
+    one: "<code>SessionController.send</code> 把文字、附件、是否排队（<code>queue</code>）及是否本机操作（<code>desktop</code>）交给 <code>SessionRunner.send</code>，马上返回 202 和当前视图。",
+    io: [["输入", "<code>{ text, attachments, queue, desktop }</code>"], ["输出", "202 + <code>SessionView</code>（含 <code>inserted</code>、<code>queued</code>、<code>context</code>、<code>desktop*</code>）"]],
+    points: ["空消息、超过 4000 字（<code>SessionRunner.MAX_TEXT</code>）返回 400；运行中不允许切换调研/本机操作（409）。", "同组的还有 <code>DELETE /queued/{index}</code>（取消排队）、<code>/regenerate</code>（202）、<code>/stop</code>、附件上传（multipart）。"],
     verify: ["400 / 404 / 409 都由 <span class=\"path\">" + J + "api/ApiErrors.java</span> 统一成 <code>{\"error\": ...}</code>。"] },
   f1_wf: { kicker: "workflow",
     paths: [J + "workflow/SessionRunner.java", J + "workflow/RunTable.java"],
-    one: "有在跑的运行就当插话（<code>Run.say</code>）；否则把这句写进对话，<code>submit</code> 记一条运行、发 <code>status: running</code>，在运行线程池里跑 <code>work</code>。",
-    io: [["状态", "<code>session.md</code> 的 status：<code>idle → running → idle</code>"], ["落盘", "<code>sessions/&lt;s&gt;/transcript.jsonl</code> 一条一条追加"], ["事件", "<code>status</code>、<code>changed</code>；结束时 <code>activity</code>（空）+ <code>status: idle</code>"]],
-    points: ["Session 运行不占申请的并发名额，也不走 <code>RunTable.dispatch</code>，只用 <code>add</code> + <code>start</code>。", "跑完关掉调研开的标签页（<code>browser.leave(sessionId, CLOSE_ALL)</code>）。", "跑的时候申请线程送来的回报先记在 <code>notes</code>，跑完再接到对话后面；跑完还有没看到的插话就接着跑一次。"],
+    one: "有在跑的运行按 <code>queue</code> 分别进插话（<code>Run.say</code>）或排队（<code>Run.enqueue</code>）；否则写进对话，<code>submit</code> 记一条运行、发 <code>status: running</code>，在运行线程池里跑 <code>work</code>。",
+    io: [["状态", "<code>session.md</code> 的 status：<code>idle → running → idle</code>，并实时记入最新上下文占用（<code>writeContext</code>）"], ["落盘", "<code>sessions/&lt;s&gt;/transcript.jsonl</code> 一条一条追加"], ["事件", "<code>status</code>、<code>changed</code>；结束时 <code>activity</code>（空）+ <code>status: idle</code>"]],
+    points: ["Session 运行不占申请的并发名额，也不走 <code>RunTable.dispatch</code>，只用 <code>add</code> + <code>start</code>。", "跑完关掉调研开的标签页（<code>browser.leave(sessionId, CLOSE_ALL)</code>）。", "跑的时候申请线程送来的回报先记在 <code>notes</code>，跑完再接到对话后面；跑完还有未读插话或排队消息就由 <code>resumeWithInserted</code> 接着跑一次。"],
     verify: ["出错写进 <code>session.md</code> 的 error，并在对话里留一条说明；后端日志关键字「Session … 的运行出错」。"] },
   f1_loop: { kicker: "Agent 循环",
     paths: [J + "agents/AgentLauncher.java", J + "agents/BaseAgent.java", R + "modes/session.md"],
     one: "<code>AgentLauncher.session</code> 按 <code>session</code> Mode 装配工具和插件，交给 <code>AgentLoopEngine</code>：调模型、执行工具、再调模型，直到模型只回文字。",
-    io: [["Mode", "tools：<code>research</code>、<code>delegate</code>、<code>skill-scripts</code>；subagents：<code>web-research</code>、<code>resume-match</code>"], ["事件", "循环观察者发 <code>activity</code>、<code>step</code>、<code>message</code>、<code>delta</code>"]],
-    points: ["工具调用上限按每条消息算：<code>SessionRunner</code> 传 <code>perMessage</code>（默认 40，设置页可改）；Mode 里的 <code>tool-call-limit</code> 不被读取（见问题页 <a href=\"issues.html#diff\">D16</a>）。", "调研阶段不打开填表工具，浏览器只读（<code>BrowserReadTools</code>）。"],
+    io: [["Mode", "tools：<code>research</code>、<code>delegate</code>、<code>skill-scripts</code>；subagents：<code>web-research</code>、<code>resume-match</code>"], ["事件", "循环观察者发 <code>activity</code>、<code>step</code>、<code>message</code>、<code>delta</code>；每次调模型后 <code>ContextMeterPlugin</code> 回报上下文占用并发 <code>changed</code>"]],
+    points: ["工具调用上限按每条消息算：<code>SessionRunner</code> 传 <code>perMessage</code>（默认 40，设置页可改）；Mode 里的 <code>tool-call-limit</code> 不被读取（见问题页 <a href=\"issues.html#diff\">D16</a>）。", "调研阶段不打开填表工具，浏览器只读（<code>BrowserReadTools</code>）；开启本机操作时复用同一 <code>session</code> Mode 并动态叠加 <code>desktop</code>。"],
     verify: ["Mode 文件可以被 <code>storage/modes/session.md</code> 覆盖；行为和预期不一样时先看是不是有覆盖文件。"] },
   f1_tool: { kicker: "工具",
-    paths: [J + "tools/ResearchTools.java", J + "tools/WebSearch.java", J + "tools/WebFetch.java"],
-    one: "<code>web_search</code> 搜索、<code>web_fetch</code> 后端直接读页，读不到再用只读浏览器；<code>add_lead</code> 把岗位写进候选池，<code>update_lead</code> 改备注和候选状态。",
-    io: [["工具", "<code>web_search</code> <code>web_fetch</code> <code>list_jobs</code> <code>add_lead</code> <code>update_lead</code> <code>start_application</code> 等"], ["输出", "<code>add_lead</code> → <code>JobLedger.addLead</code>"]],
+    paths: [J + "tools/ResearchTools.java", J + "tools/WebSearch.java", J + "tools/SearchProviders.java", J + "tools/WebFetch.java"],
+    one: "<code>web_search</code> 多提供方搜索；<code>web_fetch</code> 走三层读取（后端直读 → 第三方读取服务 → 只读 Chrome）；<code>add_lead</code> 把岗位写进候选池，<code>update_lead</code> 改备注和候选状态。",
+    io: [["搜索顺序（auto）", "DeepSeek（填了 key）→ Parallel / Exa（免 key，每会话粘住成功的一家）→ Firecrawl（免 key）→ 填了 key 的 Tavily / 智谱 / Brave → DuckDuckGo → 本机 SearXNG；支持 429/额度冷却、401/403 不回退报错、单选提供方、<code>off</code> 关闭与 20 分钟内存缓存"], ["三层读取（web_fetch）", "1) <code>WebFetch.fetch</code> 后端直读（同主机间隔 2 秒）→ 2) 少于 500 字或失败时调 <code>WebSearch.read</code>（DeepSeek Fetch → Parallel web_fetch → Firecrawl scrape）→ 3) 都不行才在只读 Chrome 打开"]],
     points: ["<code>add_lead</code> 的 JD 快照取自这个 Session 读过的页面（<code>SessionPages</code>，存在 <code>sessions/&lt;s&gt;/pages/</code>）。", "同一个岗位按 <code>dedupeKey</code> 去重，重复时抛 <code>DuplicateLeadException</code>，工具把已有的 Job id 告诉模型。"],
-    verify: ["网址被拒先看 <span class=\"path\">" + J + "harness/policies/WebUrlPolicy.java</span>。"] },
+    verify: ["搜索提供方与 key 在 设置 → Web Search（<code>GET/PUT /api/settings/web-search</code>）；网址被拒先看 <span class=\"path\">" + J + "harness/policies/WebUrlPolicy.java</span>。"] },
   f1_sub: { kicker: "子运行",
     paths: [J + "agents/SubagentExecutor.java", J + "tools/DelegateTools.java", R + "modes/web-research.md"],
     one: "session Mode 用 <code>delegate</code> 把一块调研交给 web-research：上下文和标签页都单独一份（<code>sub:&lt;id&gt;</code>），只交回一段结果。",
@@ -1036,10 +1066,10 @@ go("m2", "d2", [
     points: ["<code>running</code> / <code>queued</code> 只以内存的运行表为准；文件里是 running 但内存没有（应用重启过）时对外显示 <code>interrupted</code>。"],
     verify: ["重启后工作台显示「中断」属于正常，回复一句就能接着做。"] },
   f2_loop: { kicker: "Agent 循环",
-    paths: [J + "agents/AgentLauncher.java", R + "modes/apply.md"],
-    one: "<code>workApply</code> → <code>executeApply</code> → <code>AgentLauncher.apply</code>：按 <code>apply</code> Mode 装配工具和插件，第一条消息就是开场白。",
-    io: [["Mode", "tools：<code>browser-fill</code> <code>apply-control</code> <code>workbench-fill</code> <code>delegate</code> <code>skill-scripts</code>；subagents：<code>resume-match</code>、<code>reflect</code>"], ["插件", "<code>application-state</code> <code>job-page</code> <code>page-elision</code> <code>loop-reminder</code> <code>compaction</code>"]],
-    points: ["每次运行重新取主模型，并给浏览器留一次重连机会。", "工具调用上限按每次运行算：<code>JobThreadService</code> 传 <code>perRun</code>（默认 150）。"],
+    paths: [J + "agents/AgentLauncher.java", J + "tools/BrowserSession.java", R + "modes/apply.md"],
+    one: "<code>workApply</code> → <code>executeApply</code> → <code>AgentLauncher.apply</code>：在 <code>BrowserSession.duringApplication</code> 读锁内按唯一 <code>apply</code> Mode 装配工具和插件，第一条消息就是开场白。",
+    io: [["Mode", "tools：<code>browser-fill</code> <code>apply-control</code> <code>workbench-fill</code> <code>delegate</code> <code>skill-scripts</code>；subagents：<code>resume-match</code>、<code>reflect</code>"], ["插件", "<code>application-state</code> <code>job-page</code> <code>page-elision</code> <code>loop-reminder</code> <code>compaction</code>（自动接 Ending / ContextMeter / Usage）"]],
+    points: ["单次投递全程锁定同一浏览器驱动（Playwright MCP 或 Computer Use），期间设置页不允许切换驱动（409）。", "每次运行重新取主模型，并给浏览器留一次重连机会；工具调用上限按每次运行算（<code>perRun</code>，默认 150）。"],
     verify: ["没配主模型时这里就会失败，线程进 <code>failed</code>，错误写在申请状态里。"] },
   f2_res: { kicker: "工具",
     paths: [J + "tools/ControlTools.java", J + "tools/ResumeMatch.java", R + "modes/resume-match.md"],
@@ -1050,59 +1080,70 @@ go("m2", "d2", [
 }, "f2_ui");
 
 /* ---------- 3 填表 ---------- */
-var F3_WF_LOOP = "M620," + midY(2) + " L110," + midY(2) + " L110," + topY(3);
+var F3_WF_LOOP = "M580," + midY(2) + " L110," + midY(2) + " L110," + topY(3);
+var F3_FILL_CU = "M310,576 C310,598 330,598 370,598 L770,598 C810,598 830,598 830,576";
+var F3_STATE_DRAFT = "M920,440 C958,440 960,458 960,490 L960,625 C960,645 972,651 1000,651";
 go("m3", "d3", [
-  N("f3_loop",  3, 20,   "AgentLoopEngine", "apply Mode 一轮一轮", ["插件链"]),
-  N("f3_page",  3, 240,  "JobPagePlugin", "开局：对准岗位页 + 快照", ["browser_snapshot"]),
-  N("f3_fill",  4, 440,  "BrowserFillTools", "fill_form · set_date", ["SubmitGuard", "{KEY}"], "risk"),
-  N("f3_mcp",   4, 660,  "OwnerBrowser", "MCP → 用户的 Chrome", ["readBack"]),
-  N("f3_state", 3, 660,  "申请状态插件", "ApplicationStatePlugin", ["update_state"]),
-  N("f3_draft", 5, 880,  "报告草稿", "fill-report.md / .json", ["run-log.jsonl"]),
+  N("f3_loop",  3, 20,   "AgentLoopEngine", "apply Mode · 内存图像通路", ["插件链"]),
+  N("f3_page",  3, 220,  "JobPagePlugin", "按驱动注指引 · 开局交付页面", ["快照 / 首屏图"]),
+  N("f3_fill",  4, 220,  "BrowserFillTools", "双驱动装配 · 守卫网关", ["SubmitGuard", "{KEY}"], "risk"),
+  N("f3_pw",    4, 470,  "Playwright MCP", "默认驱动 · 结构快照与表单", ["PlaywrightSession"]),
+  N("f3_cu",    4, 740,  "Computer Use 视觉", "ChromeSession · CDP + Vision", ["overview", "batch"]),
+  N("f3_state", 3, 740,  "申请状态插件", "ApplicationStatePlugin", ["FillEvent"]),
+  N("f3_draft", 5, 1000, "报告草稿", "fill-report.md / .json", ["run-log.jsonl"]),
   N("f3_ask",   3, 1000, "ask_user", "Ending.AskUser", ["NEEDS_INPUT"]),
-  N("f3_ui",    0, 1000, "工作台回复", "JobPage · ReplyForm", ["回答 · 选文件"]),
-  N("f3_api",   1, 820,  "回复接口", "ApplicationController", ["202"]),
-  N("f3_wf",    2, 620,  "JobThreadService", "reply → applyReply", ["插话"])
+  N("f3_ui",    0, 1000, "工作台回复", "JobPage · ReplyForm", ["回答 · 排队"]),
+  N("f3_api",   1, 800,  "回复接口", "ApplicationController", ["202"]),
+  N("f3_wf",    2, 580,  "JobThreadService", "reply → applyReply", ["插话 / 排队"])
 ], [
   { from: "f3_loop",  to: "f3_page" },
-  { from: "f3_page",  to: "f3_fill",  label: "模型调工具", fromSide: "bottom", toSide: "left" },
-  { from: "f3_fill",  to: "f3_mcp" },
-  { from: "f3_fill",  to: "f3_state", label: "FillEvent", fromSide: "top", toSide: "left" },
-  { from: "f3_state", to: "f3_draft", label: "writeDraft", fromSide: "right", toSide: "top", fromShift: 18 },
-  { from: "f3_state", to: "f3_ask",   label: "缺信息", fromShift: -18, toShift: -18 },
+  { from: "f3_page",  to: "f3_fill",  label: "模型调工具" },
+  { from: "f3_fill",  to: "f3_pw",    label: "默认 MCP" },
+  { from: "f3_fill",  to: "f3_cu",    label: "开启 Computer Use", dashed: true, d: F3_FILL_CU, lx: 560, ly: 598 },
+  { from: "f3_pw",    to: "f3_state", label: "快照 / FillEvent", fromSide: "top", toSide: "left" },
+  { from: "f3_cu",    to: "f3_state", label: "新图 / FillEvent" },
+  { from: "f3_state", to: "f3_draft", label: "writeDraft", d: F3_STATE_DRAFT, lx: 960, ly: 545 },
+  { from: "f3_state", to: "f3_ask",   label: "缺信息", fromShift: -16, toShift: -16 },
   { from: "f3_ask",   to: "f3_ui",    label: "等用户", dashed: true, fromSide: "top", toSide: "bottom" },
   { from: "f3_ui",    to: "f3_api",   label: "REST", fromSide: "left", toSide: "top" },
   { from: "f3_api",   to: "f3_wf",    label: "reply", fromSide: "left", toSide: "top" },
-  { from: "f3_wf",    to: "f3_loop",  label: "再跑一次", dashed: true, d: F3_WF_LOOP, lx: 365, ly: midY(2) }
+  { from: "f3_wf",    to: "f3_loop",  label: "再跑一次", dashed: true, d: F3_WF_LOOP, lx: 345, ly: midY(2) }
 ], {
   f3_loop: { kicker: "Agent 循环",
-    paths: [J + "harness/runtime/AgentLoopEngine.java", J + "harness/plugins/PluginChain.java", J + "workflow/JobThreadService.java"],
-    one: "调模型 → 执行工具 → 插件处理结果 → 再调模型。每轮结束 <code>JobThreadService.executeApply</code> 的回调存一次 <code>runs/&lt;job&gt;.json</code> 并发 <code>changed</code>。",
-    io: [["事件", "<code>activity</code>（thinking / tool）、<code>step</code>、<code>message</code>、<code>delta</code>、每轮 <code>changed</code>"]],
-    points: ["运行中用户插的话由循环在下一次调模型前取走（<code>RunTable.Run.take</code>）。", "到工具调用上限时给模型一次宽限，让它说清做到哪了。"],
+    paths: [J + "harness/runtime/AgentLoopEngine.java", J + "harness/context/Conversation.java", J + "harness/plugins/PluginChain.java", J + "workflow/JobThreadService.java"],
+    one: "调模型 → 执行工具 → 插件处理结果 → 再调模型。开启 Computer Use 时，首屏或本轮工具返回的脱敏 JPEG 只在内存 <code>images</code> 随下一次模型请求发送并立即清空，不落盘不进历史。每轮结束存盘 <code>runs/&lt;job&gt;.json</code> 并发 <code>changed</code>。",
+    io: [["事件", "<code>activity</code>（thinking / tool）、<code>step</code>、<code>message</code>、<code>delta</code>、每轮与每次上下文更新发 <code>changed</code>"]],
+    points: ["运行中发的消息按 <code>queue</code> 分为插话（下一次调模型前取走）或排队（本次运行结束后作为新消息接着跑）。", "到工具调用上限时给模型一次宽限，让它说清做到哪了。"],
     verify: ["工作台的步骤列表就是 <code>step</code> 事件；卡在某一步时看那一步的工具结果原文。"] },
   f3_page: { kicker: "插件",
     paths: [J + "harness/plugins/JobPagePlugin.java"],
-    one: "循环开始时先确认标签页是这个岗位的（不是就打开岗位链接），取一次快照放进对话，模型从这页开始。",
-    io: [["触发", "<code>LoopEvent.Started</code>"], ["输出", "最新页面快照"]],
-    points: ["还在排简历时（<code>deferred</code>）先不开 Chrome。", "浏览器断开：直接停下等用户（<code>Ending.Disconnected</code>）；没回应：告诉模型由它再开。"],
+    one: "每次拼装系统提示词时按当前浏览器驱动动态追加简短指引（Playwright MCP 或 Computer Use）；循环开始时先确认标签页是这个岗位的（不是就打开岗位链接），交付初始快照——开启 Computer Use 时同步抓一张首屏脱敏画面（经 <code>showPage</code> 暂存为内存 <code>OpeningFrame</code>）。",
+    io: [["触发", "<code>context</code>（动态注入指引）+ <code>LoopEvent.Started</code>（开局看页）"], ["输出", "最新页面快照；Computer Use 附带首屏脱敏 JPEG"]],
+    points: ["还在排简历时（<code>deferred</code>）先不开 Chrome，等模型第一次用浏览器工具时再开。", "浏览器断开：直接停下等用户（<code>Ending.Disconnected</code>）；没回应：告诉模型由它再开。"],
     verify: ["开局就停：看 <code>browser</code> 事件和页面顶部的连接状态，点「重新连接」（<code>POST /api/browser/reconnect</code>）。"] },
   f3_fill: { kicker: "工具 · 硬守卫",
-    paths: [J + "tools/BrowserFillTools.java", J + "harness/policies/SubmitGuard.java", J + "harness/policies/BrowserToolPolicy.java"],
-    one: "申请 Mode 的浏览器写操作都从这里过：<code>browser_fill_form</code>、<code>browser_select_option</code>、<code>browser_set_date</code>、<code>browser_file_upload</code>、<code>browser_click</code> 等。",
-    io: [["守卫", "点击前 <code>SubmitGuard.click</code> 拦硬提交词按钮；文本框回车、<code>submit: true</code> 由 <code>BrowserToolPolicy</code> 拒绝"], ["占位符", "<code>{KEY}</code> 只在 <code>send</code> 发给浏览器那一刻换成真实值（<code>withRealValues</code>）"], ["输出", "<code>ToolOutcome</code> 带 <code>FillEvent</code>（Filled / NotFilled / Skipped / HandedOff / Refused）"]],
-    points: ["键入前先 <code>cannotFill</code> 预检，跳过只读框和自定义下拉。", "被拦下的点击记成 <code>FillEvent.Refused</code>，报告里有一行。"],
+    paths: [J + "tools/BrowserFillTools.java", J + "tools/BrowserTools.java", J + "harness/policies/SubmitGuard.java", J + "harness/policies/BrowserToolPolicy.java"],
+    one: "申请 Mode 的浏览器写操作网关，按当前驱动互斥装配工具并执行底线守卫。",
+    io: [["默认 Playwright MCP", "提供 <code>browser_fill_form</code>、<code>browser_select_option</code>、<code>browser_set_date</code>、<code>browser_click</code>、<code>browser_type</code>、<code>browser_file_upload</code>、<code>browser_press_key</code>、<code>browser_snapshot</code> 等"], ["开启 Computer Use", "移除 <code>browser_click</code> / <code>press_key</code> / <code>fill_form</code> / <code>select_option</code> / <code>set_date</code>，统一走纯视觉 <code>computer_use</code>，仅保留 <code>browser_file_upload</code> 与限定 C 级 <code>{KEY}</code> 的 <code>browser_type</code>（以及快照/查找/导航/等待/标签页）"], ["底线", "<code>SubmitGuard</code> / <code>visual.js</code> 拦提交类按钮；<code>BrowserToolPolicy</code> 拦回车、空格与越界；<code>{KEY}</code> 仅在结构化工具发出时由 <code>withRealValues</code> 换真值"]],
+    points: ["输出 <code>ToolOutcome</code> 带 <code>FillEvent</code>（Filled / NotFilled / Skipped / HandedOff / Refused），Computer Use 另带内存脱敏 JPEG。", "被拦下的点击记成 <code>FillEvent.Refused</code>，报告里有一行。"],
     verify: ["「被拒绝」开头的工具结果就是守卫拦的，原因在后半句。"] },
-  f3_mcp: { kicker: "浏览器",
-    paths: [J + "tools/OwnerBrowser.java", J + "tools/BrowserSession.java", J + "tools/PlaywrightMcpClient.java"],
-    one: "按使用者（这里是 Job id）隔离标签页，<code>OwnerBrowser.act</code> 经 Playwright MCP 操作用户的 Chrome，返回快照时把真实值遮回占位符。",
-    io: [["读回", "选下拉、设日期跑页面脚本，结果里的 <code>verified</code> 记进 <code>OwnerBrowser</code> 的 <code>readBack</code> 字段"], ["取走", "<code>BrowserFillTools</code> 调 <code>BrowserSession.takeReadBack</code>，放进 <code>FillEvent.Filled</code>"]],
-    points: ["只操作自己开的、点出来的或用户转交的标签页；从不关用户自己的页。", "超时后跑一次只读诊断脚本，把页面现状告诉模型。"],
+  f3_pw: { kicker: "默认驱动 · Playwright MCP",
+    paths: [J + "tools/PlaywrightSession.java", J + "tools/OwnerBrowser.java", J + "tools/BrowserSession.java", J + "tools/PlaywrightMcpClient.java"],
+    one: "未开启 Computer Use 时的默认路径：按使用者隔离标签页，经 Playwright MCP 在用户的 Chrome 里执行结构化表单工具，返回快照时用 <code>SnapshotRedactor.withoutValues</code> 把真实值遮回占位符。",
+    io: [["读回", "选下拉、设日期跑页面脚本，结果里的 <code>verified</code> 记进 <code>OwnerBrowser</code> 的 <code>readBack</code> 字段，经 <code>takeReadBack</code> 进 <code>FillEvent.Filled</code>"]],
+    points: ["键入前先 <code>cannotFill</code> 预检，跳过只读框和自定义下拉。", "只操作自己开的、点出来的或用户转交的标签页；从不关用户自己的页。"],
     verify: ["连接问题看 <span class=\"path\">" + J + "tools/BrowserState.java</span> 的状态和 <code>browser</code> 事件。"] },
+  f3_cu: { kicker: "纯视觉驱动 · Computer Use",
+    paths: [J + "tools/ChromeSession.java", J + "tools/ChromeComputer.java", J + "tools/ChromeVision.java", J + "tools/CdpConnection.java", R + "browser/visual.js"],
+    one: "设置 → 通用开启 Computer Use 后的纯视觉闭环：WebSocket CDP 直连用户的 Chrome，完全看脱敏画面操作。",
+    io: [["全貌与直跳", "长表单先用 <code>action=overview</code> 取带左侧 CSS <code>scrollY</code> 标尺的全页脱敏缩略图，再用 <code>action=scroll_to</code>（传 <code>scrollY</code> 或 <code>ratio</code>）一步直跳目标区块"], ["批动作与稳帧", "同屏连续操作打包进 <code>action=batch</code>（1–20 步 <code>actions[]</code>），每步执行前经 <code>visual.js</code> 过底线检查、首错即停；写动作后统一 220ms 稳定等待（<code>STABILIZE_MS</code>）再抓新图"], ["视觉遮蔽", "<code>visual.js</code> 定位密码框与 C 级控件矩形 + <code>ChromeVision.secretMasks</code> 在 JVM 内存比对 <code>personal.env</code> 命中的节点矩形，原图涂灰后再缩放为 JPEG（明文不离 JVM，不整图作废）"]],
+    points: ["文件上传仍走 <code>browser_file_upload</code>（文件编号），已登记 C 级 <code>{KEY}</code> 仍走 <code>browser_type</code>，绝不经 <code>computer_use</code> 传占位符。", "全部做完依然调 <code>finish</code> 停在 <code>prep.awaiting_review</code> 交用户亲手提交。"],
+    verify: ["驱动开关在 <code>GET / PUT /api/settings/computer-use</code>（存 <code>storage/settings/computer-use.yaml</code>）。"] },
   f3_state: { kicker: "插件",
     paths: [J + "harness/plugins/ApplicationStatePlugin.java", J + "tools/ControlTools.java", J + "tools/Workbench.java"],
     one: "<code>toolAfter</code> 收工具结果里的 <code>FillEvent</code>，自动把字段、上传、守卫记录写进申请状态；模型也可以用 <code>update_state</code> 主动写当前步骤、计划和字段清单。",
     io: [["输出", "<code>Workbench.writeDraft</code> → 报告草稿"], ["收尾", "循环结束时把 <code>Ending</code> 翻成线程状态：<code>AskUser</code> → waiting_user，<code>Finish</code> → ready"]],
-    points: ["选下拉 / 设日期的「已核对」只看 <code>readBack</code>，不从说明文字反推。", "C 级字段转交用户时记成「用户亲填」，报告里不出现值。"],
+    points: ["Playwright 路径看 <code>readBack</code>，Computer Use 路径经 <code>BrowserFillTools.visualReadBack</code> 对照实际控件值核对。", "C 级字段转交用户时记成「用户亲填」，报告里不出现值。"],
     verify: ["工作台侧栏「进度」读的就是这里写的申请状态。"] },
   f3_draft: { kicker: "存储",
     paths: [J + "persistence/FillReportWriter.java", J + "persistence/RunLog.java"],
@@ -1117,20 +1158,20 @@ go("m3", "d3", [
     points: ["登录、验证码、C 级字段这类要用户在 Chrome 里亲手做的，也走 <code>ask_user</code>。"],
     verify: ["用户按停止停下的不回报 Session。"] },
   f3_ui: { kicker: "用户 / 前端",
-    paths: [FE + "pages/JobPage.tsx", FE + "pages/job/ReplyForm.tsx"],
-    one: "工作台显示问题清单和上传位置；用户回答、选文件、或者只说「好了，继续」。",
-    io: [["接口", "<code>POST /api/jobs/{jobId}/application/reply</code>，body：<code>session</code> <code>text</code> <code>answers</code> <code>files</code> <code>attachments</code>"]],
-    points: ["用户自己开的标签页可以转交给这个申请：<code>POST /api/jobs/{jobId}/application/tab</code>。"],
+    paths: [FE + "pages/JobPage.tsx", FE + "pages/job/ReplyForm.tsx", FE + "chat/interjectMode.ts"],
+    one: "工作台显示问题清单和上传位置；用户回答、选文件、或者只说「好了，继续」。运行中发回复同样支持切换插话或排队。",
+    io: [["接口", "<code>POST /api/jobs/{jobId}/application/reply</code>，body：<code>session</code> <code>text</code> <code>answers</code> <code>files</code> <code>attachments</code> <code>queue</code>"]],
+    points: ["用户自己开的标签页可以转交给这个申请：<code>POST /api/jobs/{jobId}/application/tab</code>。", "排队消息可经 <code>DELETE /api/jobs/{jobId}/application/queued/{index}</code> 取消。"],
     verify: ["400 时 <code>error</code> 会写是哪个问题、哪个文件不对。"] },
   f3_api: { kicker: "API",
     paths: [J + "api/ApplicationController.java"],
     one: "<code>ApplicationController.reply</code> 先确认有申请线程（没有 404），再交给 <code>JobThreadService.reply</code>，返回 202。",
     io: [["输出", "202 + <code>ApplicationStatus</code>"]],
-    points: ["投递段还是后续段只看 <code>job.md</code> 的 phase，同一个接口两段都能用。"],
+    points: ["投递段还是后续段只看 <code>job.md</code> 的 phase，同一个接口两段都能用。", "支持 <code>queue</code>（排队）与 <code>DELETE /application/queued/{index}</code>（取消排队）。"],
     verify: ["C 级问题的回答在这里被拒（400），只能用户在浏览器里亲自填。"] },
   f3_wf: { kicker: "workflow",
     paths: [J + "workflow/JobThreadService.java", J + "persistence/JobAnswers.java"],
-    one: "线程在跑就当插话；不在跑且还在投递段就 <code>applyReply</code>：校验回答和文件、把答案存成「本次答案」、改申请状态、再 <code>submitApply</code> 排队跑一次。",
+    one: "线程在跑按 <code>queue</code> 进插话或排队；不在跑且还在投递段就 <code>applyReply</code>：校验回答和文件、把答案存成「本次答案」、改申请状态、再 <code>submitApply</code> 排队跑一次。",
     io: [["状态", "<code>prep_state</code> 回到 <code>PREPARING</code>"], ["落盘", "<code>runs/&lt;job&gt;.json</code>；答案经 <code>JobAnswers</code> 存进这个 Job"]],
     points: ["校验都在写盘前做完：任何一项不对就整条拒绝，不写半截。", "提交前用户要求修改也走这里，<code>AWAITING_REVIEW</code> 回到 <code>PREPARING</code>。"],
     verify: ["回复后没动：看是不是又在排队（并发满了）。"] }
@@ -1189,10 +1230,10 @@ go("m4", "d4", [
     points: ["没有草稿时也会写一份空的定稿，保证审阅时有报告可看。"],
     verify: ["<code>GET /api/jobs/{jobId}/application/report</code> 返回 404 说明还没有报告。"] },
   f4_tab: { kicker: "浏览器",
-    paths: [J + "tools/BrowserSession.java"],
+    paths: [J + "tools/BrowserSession.java", J + "tools/PlaywrightSession.java", J + "tools/ChromeSession.java"],
     one: "停在提交前时 <code>browser.leave(job, KEEP_CURRENT)</code>：只留下正在用的那页（填好的表），自己开的其他页关掉，用户直接在这页上审阅、提交。",
     io: [["对比", "等用户、出错时是 <code>KEEP_ALL</code>：页都留着"]],
-    points: ["MCP 会话和焦点模拟都关掉，下一次运行再开。"],
+    points: ["Playwright MCP 关掉本次会话与焦点模拟；Computer Use 释放 CDP 页面绑定与观察句柄，下一次运行再重新绑定。"],
     verify: ["填好的页不见了：看是不是用户或别的运行关了它；申请线程从不关用户的页。"] },
   f4_rlog: { kicker: "存储",
     paths: [J + "tools/ReflectTools.java", J + "memory/MemoryWriter.java", J + "persistence/RunLog.java"],
@@ -1279,8 +1320,8 @@ go("m5", "d5", [
   f5_api2: { kicker: "API",
     paths: [J + "api/FollowupController.java"],
     one: "<code>FollowupController.send</code> 和投递段的回复是同一个 <code>JobThreadService.reply</code>，交给哪一段只看 <code>job.md</code> 的 phase。",
-    io: [["输出", "202 + <code>FollowupView</code>"]],
-    points: ["投递段的问题、上传位置在后续段不再用，带了会 409；附件照常发。"] },
+    io: [["输出", "202 + <code>FollowupView</code>（含 <code>inserted</code>、<code>queued</code>）"]],
+    points: ["投递段的问题、上传位置在后续段不再用，带了会 409；附件、插话与排队（<code>queue</code>、<code>DELETE /followup/queued/{index}</code>）照常可用。"] },
   f5_wf: { kicker: "workflow",
     paths: [J + "workflow/JobThreadService.java", J + "domain/JobStatus.java"],
     one: "<code>reply</code>：不在投递段（<code>JobStatus#applySegment</code> 为假）且 <code>followupOpen</code> 时，把这句追加进后续段对话，<code>submitFollowup</code> 马上开跑。",
@@ -1385,6 +1426,79 @@ go("m6", "d6", [
     io: [["输出", "每个 Job 的处理结果"]],
     verify: ["没有建议时由台账报错，结果里能看到是哪一份。"] }
 }, "f6_ui");
+
+/* ---------- 本机操作（Session 内） ---------- */
+var FD_WF_STORE = "M400,320 C360,320 350,340 350,370 L350,620 C350,645 365,651 400,651";
+go("m_desk", "d_desk", [
+  N("fd_ui",       0, 20,  "Session 本机开关", "SessionPage · Composer", ["desktop: true"]),
+  N("fd_api",      1, 210, "发消息接口", "SessionController.send", ["desktopAvailable"]),
+  N("fd_wf",       2, 400, "SessionRunner", "lane=desktop · pausedQueues", ["stop / 继续"]),
+  N("fd_lock",     3, 400, "AgentLauncher", "desktopLock 独占前台权", ["tryLock"]),
+  N("fd_loop",     3, 680, "统一 session Mode", "BaseAgent.desktop", ["+DesktopPlugin"]),
+  N("fd_tool",     4, 680, "DesktopTools", "DesktopConnection · Unix 套接字", ["密钥兜底"]),
+  N("fd_bridge",   4, 960, "DesktopBridge.swift", "Window / Capture / Input", ["SCKit", "hasHumanInput"]),
+  N("fd_takeover", 0, 960, "停止并接管 / 续跑", "用户随时夺回前台", ["修改后续跑"]),
+  N("fd_store",    5, 400, "Session 持久化", "transcript.jsonl · session.md", ["不存截图"])
+], [
+  { from: "fd_ui",       to: "fd_api",      label: "REST desktop:true", fromSide: "bottom", toSide: "left" },
+  { from: "fd_api",      to: "fd_wf",       label: "send", fromSide: "bottom", toSide: "left" },
+  { from: "fd_wf",       to: "fd_lock",     label: "launcher.desktop" },
+  { from: "fd_lock",     to: "fd_loop",     label: "获锁进入循环" },
+  { from: "fd_loop",     to: "fd_tool",     label: "调 desktop 工具" },
+  { from: "fd_tool",     to: "fd_bridge",   label: "Unix socket" },
+  { from: "fd_bridge",   to: "fd_takeover", label: "takeover / stop", dashed: true, fromSide: "top", toSide: "bottom" },
+  { from: "fd_takeover", to: "fd_ui",       label: "修改后发新指令继续", dashed: true, fromSide: "left", toSide: "right" },
+  { from: "fd_wf",       to: "fd_store",    label: "记对话与状态", dashed: true, d: FD_WF_STORE, lx: 300, ly: 500 }
+], {
+  fd_ui: { kicker: "用户 / 前端",
+    paths: [FE + "pages/SessionPage.tsx", FE + "chat/Composer.tsx", FE + "api.ts"],
+    one: "用户在 macOS App 的 Session 中开启「本机操作」发消息（<code>desktop: true</code>），运行中可点「停止并接管」或随时在目标应用上直接操作接管。",
+    io: [["前提", "<code>SessionView.desktopAvailable</code> 为 true（由 macOS 外壳启动后端并注入套接字路径）"], ["接口", "<code>POST /api/sessions/{id}/messages</code>（带 <code>desktop: true</code>）与 <code>POST /api/sessions/{id}/stop</code>"]],
+    points: ["运行中不能切换调研与本机操作；有未处理的本机排队消息时需先继续或取消排队。", "可继续结合同一 Session 的简历、搜索、候选池、附件和记忆能力。"],
+    verify: ["前端显示未启用时，确认是从 JobApply macOS App 启动而不是独立命令行起后端。"] },
+  fd_api: { kicker: "API",
+    paths: [J + "api/SessionController.java", J + "tools/DesktopTools.java"],
+    one: "<code>SessionController.send</code> 检查 <code>DesktopTools.available()</code>（无桌面套接字直接 409），校验通过后交给 <code>SessionRunner.send(..., desktop=true)</code> 返回 202。",
+    io: [["输出", "202 + <code>SessionView</code>（含 <code>desktop</code>、<code>desktopAvailable</code>、<code>desktopPaused</code>）"]],
+    points: ["本机操作对话不允许 <code>/regenerate</code>（桌面动作不可盲目重放，直接 409 引导用户发新消息先重新观察）。"] },
+  fd_wf: { kicker: "workflow",
+    paths: [J + "workflow/SessionRunner.java", J + "workflow/RunTable.java"],
+    one: "以 <code>lane = desktop</code> 启动运行；用户停止、接管、出错或命中安全暂停时，将排队消息扣留在 <code>pausedQueues</code>（<code>desktopPaused = true</code>），不让排队消息自动抢回桌面。",
+    io: [["停止与续跑", "<code>stop</code> 立即设停位并把未读插话收进对话；用户修改完明确发新指令才解除暂停并重新开始运行"]],
+    points: ["桌面暂停期间 <code>resumeWithInserted</code> 只响应停止后用户新发的指示，原有排队消息待恢复运行正常完成后再依次发出。"],
+    verify: ["<code>SessionView.desktopPaused</code> 为 true 时界面提示可补充要求或点继续。"] },
+  fd_lock: { kicker: "实例独占锁",
+    paths: [J + "agents/AgentLauncher.java"],
+    one: "<code>AgentLauncher.desktop</code> 用实例级 <code>ReentrantLock desktopLock</code> 独占前台输入权，整次本机运行（含等待模型期间）不被同一实例内另一条对话抢走前台窗口。",
+    io: [["冲突处理", "<code>tryLock()</code> 拿不到时直接返回 <code>Ending.Waiting</code>（提示另一条对话正在操作本机），不死等"]],
+    points: ["与 Chrome 按页并发操作完全隔离，Chrome 投递线程不占用 <code>desktopLock</code>。"] },
+  fd_loop: { kicker: "Agent 循环",
+    paths: [J + "agents/BaseAgent.java", J + "harness/plugins/DesktopPlugin.java", R + "modes/session.md"],
+    one: "<code>BaseAgent.desktop</code> 复用统一 <code>session</code> Mode，动态叠加 <code>desktop</code> 工具集与 <code>DesktopPlugin</code>（插在 <code>compaction</code> 之前），完整保留简历、候选池、搜索、记忆与上下文压缩能力。",
+    io: [["指引注入", "<code>DesktopPlugin.context</code> 挂载附件目录并向系统提示词追加 macOS 原生应用操作指引"], ["内存图像", "工具返回的脱敏 JPEG 随下一轮模型请求内存发送并随即清空，不落盘不进历史"]],
+    points: ["不再维护单独的 <code>desktop.md</code>，避免能力割裂。"] },
+  fd_tool: { kicker: "工具 · 套接字通道",
+    paths: [J + "tools/DesktopTools.java", J + "tools/DesktopConnection.java"],
+    one: "<code>DesktopTools</code> 校验 <code>action</code>（<code>open</code>/<code>observe</code>/<code>move</code>/<code>click</code>/<code>double_click</code>/<code>drag</code>/<code>scroll</code>/<code>type</code>/<code>key</code>）与最新 <code>frame</code>，拒绝 <code>submit</code>、<code>{KEY}</code> 与命中本地密钥的输入，经 <code>DesktopConnection</code> 发往 Unix 域套接字。",
+    io: [["安全词表", "每次请求自动附带 <code>run</code> 编号与后端 <code>BrowserToolPolicy.visualWords()</code>"], ["密钥拦截", "返回文本/AX/检查字段命中 <code>.env</code> 或 <code>personal.env</code> 真值时，直接隐藏观察并以 <code>Ending.Waiting</code> 暂停"]],
+    points: ["<code>DesktopConnection</code> 默认 30 秒超时，50ms 轮询停止开关；停止时另开短连接发 <code>action=cancel</code> 并等待松开键鼠回执。"],
+    verify: ["未收到回执或超时：检查 macOS App 外壳与 <code>JOBAPPLY_DESKTOP_SOCKET</code>。"] },
+  fd_bridge: { kicker: "macOS Swift 桥",
+    paths: [S + "DesktopBridge.swift", S + "DesktopWindow.swift", S + "DesktopCapture.swift", S + "DesktopInput.swift"],
+    one: "macOS 外壳内的原生执行层：<code>DesktopBridge</code> 串行调度桌面队列，<code>DesktopWindow</code> 绑定窗口并拦截禁区，<code>DesktopCapture</code> 截窗，<code>DesktopInput</code> 发键鼠并监测真实接管。",
+    io: [["窗口与黑名单", "<code>DesktopWindow</code> 拒绝所有浏览器、钥匙串与密码管理器；支持 <code>open</code> 激活应用、<code>ref</code> 或图像像素坐标定位"], ["截图与脱敏", "<code>DesktopCapture</code> 经 ScreenCaptureKit 截单窗（<code>includeChildWindows = true</code> 含下拉菜单/弹窗/打开保存面板），长边上限 1600px，仅精准遮蔽 <code>AXSecureTextField</code>"], ["真实接管检测", "<code>DesktopInput.hasHumanInput</code> 读取 <code>.hidSystemState</code> 硬件输入计数并扣除自身注入的左键点击数（<code>injectedLeftClicks</code>），准确识别用户真实操作；切回 JobApply 发插话不误判为接管"]],
+    points: ["动作执行中每步复查取消标记、前台应用、硬件输入与 <code>SubmitWords</code> 提交词表。"],
+    verify: ["截图超时或空白先检查 macOS「屏幕录制」与「辅助功能」系统权限。"] },
+  fd_takeover: { kicker: "用户接管与续跑",
+    paths: [J + "tools/DesktopTools.java", J + "workflow/SessionRunner.java", S + "DesktopWindow.swift"],
+    one: "用户在目标应用点击/按键、切到其他应用，或在界面点「停止并接管」时，外壳返回 <code>takeover: true</code> 或取消回执，后端以 <code>Ending.Waiting</code> 暂停并交还控制。",
+    points: ["用户可在目标原生应用里手动修改内容，再回到 Session 发新消息继续。", "恢复后 Agent 会先 <code>observe</code> 重新查看当前窗口，保留用户已做的修改，不复用旧 <code>frame</code> 或旧坐标。"] },
+  fd_store: { kicker: "存储",
+    paths: [J + "persistence/SessionRepository.java", J + "persistence/StorageLayout.java"],
+    one: "本机操作对话与普通 Session 共用 <code>transcript.jsonl</code>、<code>session.md</code> 与 <code>compactions.jsonl</code>，用户消息带 <code>kind = desktop</code> 标记以便重启后识别模式；所有桌面截图只在内存中发送，绝不落盘。",
+    io: [["落盘", "<code>projects/&lt;p&gt;/sessions/&lt;s&gt;/transcript.jsonl</code>、<code>session.md</code>、<code>compactions.jsonl</code>"]],
+    points: ["摘要压缩时提示词要求保留目标应用、已核实改动与接管要求，不复用旧坐标。"] }
+}, "fd_ui", "工具 / 本机桥");
 /* ==== PAGE DATA END ==== */
 </script>
 </body>
