@@ -17,7 +17,7 @@ final class DesktopWindow {
             app == other.app
                 && CFEqual(window, other.window)
                 && CFEqual(surface, other.surface)
-                && DesktopWindow.approxEqual(bounds, other.bounds)
+                && DesktopWindow.approxEqual(bounds, other.bounds, tolerance: 8)
                 && id == other.id
         }
     }
@@ -32,13 +32,14 @@ final class DesktopWindow {
 
         func point(_ args: Payload, end: Bool = false) throws -> CGPoint {
             if !end, let ref = args["ref"] as? String {
-                guard let (item, rect) = refs[ref] else { throw DesktopError("这个控件不在当前观察里，请重新观察。") }
-                let center = CGPoint(x: rect.midX, y: rect.midY)
-                if DesktopWindow.hits(item, at: center) { return center }
-                if let current = DesktopWindow.bounds(item), DesktopWindow.approxEqual(current, rect, tolerance: 4) {
+                guard let (item, rect) = refs[ref] else { throw DesktopError("控件不在当前画面里，请先 observe。") }
+                if let current = DesktopWindow.bounds(item), !current.isEmpty,
+                   current.intersects(target.bounds) {
                     return CGPoint(x: current.midX, y: current.midY)
                 }
-                throw DesktopError("这个控件已改变位置或被遮挡，请重新观察。")
+                let center = CGPoint(x: rect.midX, y: rect.midY)
+                if DesktopWindow.hits(item, at: center) { return center }
+                throw DesktopError("控件已消失或移出窗口，请先 observe。")
             }
             guard width > 0, height > 0,
                   let x = DesktopWindow.number(args, end ? "toX" : "x"),
@@ -102,7 +103,7 @@ final class DesktopWindow {
         let wantsImage = view != "ax"
         guard AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
                                               as CFDictionary) else {
-            return takeover("缺少辅助功能权限。请在「系统设置 → 隐私与安全性 → 辅助功能」允许 JobApply 后继续。")
+            return takeover("缺少辅助功能权限。请在「系统设置 → 隐私与安全性 → 辅助功能」允许 JobApply 后继续。若系统设置里已显示开启，请先点击「-」删除旧的 JobApply 条目，再点击「+」重新添加并重启。")
         }
         if #available(macOS 14.0, *), wantsImage && !CGPreflightScreenCaptureAccess() && !promptedScreen {
             promptedScreen = true
@@ -118,6 +119,7 @@ final class DesktopWindow {
         let app: NSRunningApplication
         let selected = (request["window"] as? NSNumber).map { CGWindowID($0.uint32Value) }
 
+        var injectedLeftClicks: UInt32 = 0
         if action == "open" {
             let url = try application(request["app"] as? String)
             guard !cancelled() else { throw DesktopError("已停止，未打开应用。") }
@@ -190,11 +192,11 @@ final class DesktopWindow {
             let pointer = ["click", "double_click", "move", "drag", "scroll"].contains(action ?? "")
             let point = pointer ? try old.point(request) : nil
             let end = action == "drag" ? try old.point(request, end: true) : nil
-            guard DesktopInput.humanInput() == human else { return takeover("用户已接管，未继续操作。") }
             let receipt = DesktopInput.perform(request, pid: app.processIdentifier, window: current.window,
                                                point: point, end: end, cancelled: cancelled)
             status = receipt.status
             note = receipt.text
+            injectedLeftClicks = receipt.injectedLeftClicks
             if receipt.takeover || status != "done" || cancelled() {
                 return ["status": status, "text": note, "takeover": receipt.takeover]
             }
@@ -204,15 +206,19 @@ final class DesktopWindow {
         if let bid = app.bundleIdentifier, let blocked = blockedAppMessage(bundleId: bid, schemes: []) {
             throw DesktopError(blocked)
         }
-        owner = (run, app, human)
         // 输入后即使观察失败，也要把刚才实际发出的动作回执送回，不能把它写成「未执行」。
         guard !cancelled() else { return ["status": status, "text": joinText(note, "已停止，未重新观察。")] }
-        if !app.isActive || human != DesktopInput.humanInput() {
+        let afterInput = DesktopInput.humanInput()
+        if !app.isActive || DesktopInput.hasHumanInput(since: human, current: afterInput,
+                                                       injectedLeftClicks: injectedLeftClicks) {
             if DesktopInput.isJobApply(NSWorkspace.shared.frontmostApplication) {
                 return ["status": status, "text": joinText(note, "当前焦点在 JobApply，未打断任务，如需继续请重新观察。")]
             }
             return takeover(joinText(note, "用户已接管或目标应用失焦，继续前请重新观察。"), status: status)
         }
+        // 扣除自身注入的左键点击后确认无人工接管，用稳定后的系统计数刷新后续观察与下一轮基线。
+        human = afterInput
+        owner = (run, app, human)
 
         do {
             let target = try locate(app)

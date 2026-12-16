@@ -113,6 +113,8 @@ export interface Assignment {
   showThinking?: boolean;
   // 思考强度（C027）：只对 OpenAI 格式的 DeepSeek 模型生效；不写或 null = 默认（模型自己的）
   thinking?: Thinking | null;
+  // 上下文窗口覆盖（token）：0 表示清空回退模型默认，正整数覆盖 models.yaml 的 context_window
+  contextWindow?: number | null;
 }
 
 export type Thinking = "off" | "low" | "medium" | "high" | "max";

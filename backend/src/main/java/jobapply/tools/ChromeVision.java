@@ -1,6 +1,7 @@
 package jobapply.tools;
 
 import java.awt.Color;
+import java.awt.Font;
 import java.awt.RenderingHints;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
@@ -30,12 +31,39 @@ final class ChromeVision {
     private static final String OBSERVE = ChromeInput.script("visual.js") + "("
             + JsonMapper.builder().build().writeValueAsString(BrowserToolPolicy.visualWords()) + ")";
     private static final String SECRET_MASK_GROUP = "jobapply-secret-masks";
+    private static final long STABILIZE_MS = 220;
+    private static final long STEP_PAUSE_MS = 60;
+    private static final int OVERVIEW_MAX_DOC_HEIGHT = 12_000;
+    private static final int OVERVIEW_MAX_WIDTH = 640;
+    private static final int OVERVIEW_MAX_HEIGHT = 2_400;
+    private static final int RULER_WIDTH = 56;
     private static final String NODE_RECTS = """
             function() {
               const out = [];
               const push = r => {
                 if (r && r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight) {
                   out.push([r.left, r.top, r.right, r.bottom]);
+                }
+              };
+              if (this.nodeType === 3) {
+                const range = document.createRange();
+                range.selectNodeContents(this);
+                for (const r of range.getClientRects()) push(r);
+              } else if (this.nodeType === 1 && this !== document.documentElement && this !== document.body) {
+                const style = getComputedStyle(this);
+                if (style.display !== 'none' && style.visibility !== 'hidden') {
+                  push(this.getBoundingClientRect());
+                }
+              }
+              return out;
+            }""";
+    private static final String FULL_NODE_RECTS = """
+            function() {
+              const out = [];
+              const sx = scrollX, sy = scrollY;
+              const push = r => {
+                if (r && r.width > 0 && r.height > 0) {
+                  out.push([r.left + sx, r.top + sy, r.right + sx, r.bottom + sy]);
                 }
               };
               if (this.nodeType === 3) {
@@ -79,8 +107,23 @@ final class ChromeVision {
 
     BrowserSession.Frame perform(Map<String, Object> args, BooleanSupplier stop, Map<String, String> secrets) {
         String action = (String) args.get("action");
+        if ("overview".equals(action)) {
+            invalidate();
+            if (stop.getAsBoolean() || session.dialogOpen() || session.fileChooser() != null) return null;
+            return captureOverview(secrets, stop);
+        }
+        if ("scroll_to".equals(action)) {
+            invalidate();
+            if (stop.getAsBoolean()) throw interrupted();
+            if (session.dialogOpen() || session.fileChooser() != null) throw stale();
+            scrollTo(args);
+            pause(STABILIZE_MS, stop);
+            if (stop.getAsBoolean() || session.dialogOpen() || session.fileChooser() != null) return null;
+            return capture(args.get("crop"), false, null, secrets, stop, null);
+        }
         boolean observe = "observe".equals(action);
         View refView = previous;
+        String actionNote = null;
         try {
             if (!observe) {
                 if (stop.getAsBoolean()) throw interrupted();
@@ -88,7 +131,9 @@ final class ChromeVision {
                         || !previous.frame().equals(args.get("frame")) || session.dialogOpen() || session.fileChooser() != null) {
                     throw stale();
                 }
-                if ("type".equals(action) || "key".equals(action)) {
+                if ("batch".equals(action)) {
+                    actionNote = batch(args, stop);
+                } else if ("type".equals(action) || "key".equals(action)) {
                     keyboard(action, args, stop);
                 } else {
                     mouse(action, args, stop);
@@ -98,12 +143,83 @@ final class ChromeVision {
             invalidate();
         }
         if (stop.getAsBoolean() || session.dialogOpen() || session.fileChooser() != null) return null;
-        BrowserSession.Frame frame = capture(args.get("crop"), observe, refView, secrets, stop);
+        if (!observe && !"move".equals(action)) {
+            pause(STABILIZE_MS, stop);
+            if (stop.getAsBoolean() || session.dialogOpen() || session.fileChooser() != null) return null;
+        }
+        BrowserSession.Frame frame = capture(args.get("crop"), observe, refView, secrets, stop, actionNote);
         // 滚动、导航和展开控件时，第一张截图可能正好跨越重绘。只再取一次图，不重放输入。
         if (frame == null && !observe && !stop.getAsBoolean() && !session.dialogOpen() && session.fileChooser() == null) {
-            frame = capture(args.get("crop"), false, refView, secrets, stop);
+            frame = capture(args.get("crop"), false, refView, secrets, stop, actionNote);
         }
         return frame;
+    }
+
+    private String batch(Map<String, Object> args, BooleanSupplier stop) {
+        List<?> steps = (List<?>) args.get("actions");
+        int total = steps.size();
+        int done = 0;
+        for (int i = 0; i < total; i++) {
+            if (stop.getAsBoolean()) {
+                if (done == 0) throw interrupted();
+                return "已执行 " + done + "/" + total + " 步（已停止）。";
+            }
+            if (session.dialogOpen() || session.fileChooser() != null) {
+                if (done == 0) throw stale();
+                return "已执行 " + done + "/" + total + " 步（页面弹出对话框或文件选择框）。";
+            }
+            @SuppressWarnings("unchecked")
+            Map<String, Object> step = (Map<String, Object>) steps.get(i);
+            String sub = (String) step.get("action");
+            try {
+                if ("wait".equals(sub)) {
+                    pause(((Number) step.get("ms")).longValue(), stop);
+                } else if ("type".equals(sub) || "key".equals(sub)) {
+                    keyboard(sub, step, stop);
+                } else {
+                    mouse(sub, step, stop);
+                }
+                done++;
+                if (i + 1 < total && Set.of("click", "double_click", "key", "scroll").contains(sub)) {
+                    pause(STEP_PAUSE_MS, stop);
+                }
+            } catch (ToolNotAllowedException | BrowserException.ToolFailed e) {
+                if (done == 0) {
+                    throw e;
+                }
+                return "已执行 " + done + "/" + total + " 步，第 " + (i + 1) + " 步停止：" + e.getMessage() + "。";
+            }
+        }
+        return "已顺序执行 " + done + "/" + total + " 步。";
+    }
+
+    private void scrollTo(Map<String, Object> args) {
+        String expr;
+        if (args.containsKey("scrollY")) {
+            int y = ((Number) args.get("scrollY")).intValue();
+            expr = "window.scrollTo({top: " + y + ", behavior: 'instant'}); Math.round(scrollY)";
+        } else {
+            double ratio = ((Number) args.get("ratio")).doubleValue();
+            expr = "(() => { const max = Math.max(0, Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) - innerHeight); "
+                    + "window.scrollTo({top: Math.round(max * " + ratio + "), behavior: 'instant'}); return Math.round(scrollY); })()";
+        }
+        JsonNode reply = session.call("Runtime.evaluate", Map.of("expression", expr, "returnByValue", true));
+        if (reply.has("exceptionDetails")) {
+            throw new BrowserException.ToolFailed("滚动页面失败，请重试");
+        }
+    }
+
+    private static void pause(long millis, BooleanSupplier stop) {
+        long left = millis;
+        while (left > 0 && !stop.getAsBoolean()) {
+            try {
+                Thread.sleep(Math.min(left, 50));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw interrupted();
+            }
+            left -= 50;
+        }
     }
 
     void invalidate() {
@@ -132,7 +248,7 @@ final class ChromeVision {
     }
 
     private BrowserSession.Frame capture(Object crop, boolean observe, View refView, Map<String, String> secrets,
-                                         BooleanSupplier stop) {
+                                         BooleanSupplier stop, String actionNote) {
         String handle = null;
         try {
             JsonNode state = session.call("Runtime.evaluate", Map.of("expression", OBSERVE, "returnByValue", false));
@@ -141,6 +257,8 @@ final class ChromeVision {
             JsonNode view = invoke(handle, "function(){return this.prepare()}", true).path("value");
             int vw = view.path("width").asInt(0), vh = view.path("height").asInt(0);
             if (vw <= 0 || vh <= 0 || !view.path("masks").isArray() || stop.getAsBoolean()) return null;
+            int scrollY = view.path("scrollY").asInt(0);
+            int scrollHeight = view.path("scrollHeight").asInt(0);
             int x = 0, y = 0, width = vw, height = vh;
             boolean hasCrop = crop instanceof Map<?, ?>;
             if (crop instanceof Map<?, ?> box) {
@@ -183,7 +301,7 @@ final class ChromeVision {
             }
             List<double[]> masks = new ArrayList<>();
             appendBoxes(view.path("masks"), masks);
-            masks.addAll(secretMasks(secrets));
+            masks.addAll(secretMasks(secrets, false));
             if (stop.getAsBoolean()) return null;
             // 只抓当前可见视口，避免 CDP 裁剪时改变页面布局。
             String data = session.call("Page.captureScreenshot", Map.of("format", "png", "fromSurface", true,
@@ -204,7 +322,9 @@ final class ChromeVision {
             byte[] jpeg = render(raw, next, sx, sy, masks);
             if (jpeg == null || stop.getAsBoolean()) return null;
             previous = next;
-            return new BrowserSession.Frame(next.frame(), w, h, jpeg);
+            String scrollNote = scrollHeight > vh ? "当前纵向位置 y=" + scrollY + "/" + scrollHeight + "。" : "";
+            String note = (actionNote == null ? "" : actionNote + (scrollNote.isEmpty() ? "" : " ")) + scrollNote;
+            return new BrowserSession.Frame(next.frame(), w, h, jpeg, note.isBlank() ? null : note);
         } catch (IOException | IllegalArgumentException | BrowserException.ToolFailed | BrowserException.Stalled e) {
             // 页面正在跳转、未绘制的后台页或图像无法解码等情况下静默降级为仅返回结构化观察，异常中可能包含图像数据。
             return null;
@@ -213,8 +333,86 @@ final class ChromeVision {
         }
     }
 
-    /** 在 Java 内存中比对已知敏感值，仅把命中的 backendDOMNodeId 传给页面换取视口矩形，明文永不离开 JVM。 */
-    private List<double[]> secretMasks(Map<String, String> secrets) {
+    /** 全页脱敏缩略概览（左侧带 CSS scrollY 标尺），不产生可点击 frame，引导模型用 scroll_to 跳转。 */
+    private BrowserSession.Frame captureOverview(Map<String, String> secrets, BooleanSupplier stop) {
+        String handle = null;
+        try {
+            JsonNode state = session.call("Runtime.evaluate", Map.of("expression", OBSERVE, "returnByValue", false));
+            handle = state.path("result").path("objectId").asString(null);
+            if (handle == null || state.has("exceptionDetails")) return null;
+            JsonNode full = invoke(handle, "function(){return this.prepareFull()}", true).path("value");
+            int docW = full.path("width").asInt(0), docH = full.path("height").asInt(0);
+            int viewW = full.path("viewWidth").asInt(docW), viewH = full.path("viewHeight").asInt(docH);
+            int scrollY = full.path("scrollY").asInt(0);
+            if (docW <= 0 || docH <= 0 || !full.path("masks").isArray() || stop.getAsBoolean()) return null;
+            int capW = Math.max(1, Math.min(docW, Math.max(viewW, 1920)));
+            int capH = Math.max(1, Math.min(docH, OVERVIEW_MAX_DOC_HEIGHT));
+            List<double[]> masks = new ArrayList<>();
+            appendBoxes(full.path("masks"), masks);
+            masks.addAll(secretMasks(secrets, true));
+            if (stop.getAsBoolean()) return null;
+            String data = session.call("Page.captureScreenshot", Map.of(
+                    "format", "png", "fromSurface", true, "captureBeyondViewport", true,
+                    "clip", Map.of("x", 0, "y", 0, "width", capW, "height", capH, "scale", 1)))
+                    .path("data").asString("");
+            if (data.isBlank() || stop.getAsBoolean()) return null;
+            BufferedImage raw = ImageIO.read(new MemoryCacheImageInputStream(
+                    new ByteArrayInputStream(Base64.getDecoder().decode(data))));
+            if (raw == null || raw.getWidth() <= 0 || raw.getHeight() <= 0) return null;
+            double sx = (double) raw.getWidth() / capW, sy = (double) raw.getHeight() / capH;
+            double scale = Math.min(1.0, Math.min((double) OVERVIEW_MAX_WIDTH / capW, (double) OVERVIEW_MAX_HEIGHT / capH));
+            int imgW = Math.max(1, (int) Math.round(capW * scale));
+            int imgH = Math.max(1, (int) Math.round(capH * scale));
+            byte[] jpeg = renderOverview(raw, imgW, imgH, sx, sy, capH, viewH, scrollY, masks);
+            if (jpeg == null || stop.getAsBoolean()) return null;
+            String note = "文档总高 " + docH + "px（视口高 " + viewH + "px，当前 y=" + scrollY
+                    + (docH > capH ? "，已截取前 " + capH + "px" : "")
+                    + "）。左侧标尺为 CSS scrollY，请用 action=scroll_to 跳到目标位置后再看高清图操作。";
+            return new BrowserSession.Frame(null, imgW + RULER_WIDTH, imgH, jpeg, note);
+        } catch (IOException | IllegalArgumentException | BrowserException.ToolFailed | BrowserException.Stalled e) {
+            return null;
+        } finally {
+            if (handle != null) release(handle);
+        }
+    }
+
+    private static byte[] renderOverview(BufferedImage raw, int imgW, int imgH, double sx, double sy,
+                                         int capH, int viewH, int scrollY, List<double[]> masks) throws IOException {
+        paintMasks(raw, sx, sy, masks);
+        BufferedImage out = new BufferedImage(imgW + RULER_WIDTH, imgH, BufferedImage.TYPE_INT_RGB);
+        var g = out.createGraphics();
+        try {
+            g.setColor(new Color(0xf1f3f5));
+            g.fillRect(0, 0, RULER_WIDTH, imgH);
+            // 高亮当前视口在整页中的纵向位置
+            int vTop = Math.clamp((long) Math.round((double) scrollY * imgH / capH), 0, imgH);
+            int vHeight = Math.max(4, (int) Math.round((double) viewH * imgH / capH));
+            g.setColor(new Color(0xd0e2ff));
+            g.fillRect(0, vTop, RULER_WIDTH - 1, Math.min(vHeight, imgH - vTop));
+            g.setColor(new Color(0x9aa0a6));
+            g.drawLine(RULER_WIDTH - 1, 0, RULER_WIDTH - 1, imgH);
+            g.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 10));
+            int step = Math.max(200, ((Math.max(viewH, 400) + 99) / 100) * 100);
+            for (int cssY = 0; cssY < capH; cssY += step) {
+                int py = (int) Math.round((double) cssY * imgH / capH);
+                g.setColor(new Color(0x5f6368));
+                g.drawLine(RULER_WIDTH - 8, py, RULER_WIDTH - 1, py);
+                g.drawString(String.valueOf(cssY), 4, Math.min(imgH - 2, py + 11));
+            }
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(raw, RULER_WIDTH, 0, RULER_WIDTH + imgW, imgH, 0, 0, raw.getWidth(), raw.getHeight(), null);
+        } finally {
+            g.dispose();
+        }
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (var stream = new MemoryCacheImageOutputStream(output)) {
+            if (!ImageIO.write(out, "jpeg", stream)) return null;
+        }
+        return output.toByteArray();
+    }
+
+    /** 在 Java 内存中比对已知敏感值，仅把命中的 backendDOMNodeId 传给页面换取矩形，明文永不离开 JVM。 */
+    private List<double[]> secretMasks(Map<String, String> secrets, boolean fullPage) {
         if (secrets == null || secrets.isEmpty()) {
             return List.of();
         }
@@ -254,7 +452,8 @@ final class ChromeVision {
                             .path("object").path("objectId").asString(null);
                     if (objectId == null) continue;
                     JsonNode reply = session.call("Runtime.callFunctionOn", Map.of(
-                            "objectId", objectId, "functionDeclaration", NODE_RECTS, "returnByValue", true));
+                            "objectId", objectId, "functionDeclaration", fullPage ? FULL_NODE_RECTS : NODE_RECTS,
+                            "returnByValue", true));
                     if (reply.has("exceptionDetails")) continue;
                     appendBoxes(reply.path("result").path("value"), rects);
                 } catch (BrowserException.ToolFailed ignored) {
@@ -293,8 +492,7 @@ final class ChromeVision {
         }
     }
 
-    /** 在原始像素上先遮蔽，再裁剪缩放。显式指定内存流，避免 ImageIO 默认的磁盘缓存。 */
-    private static byte[] render(BufferedImage raw, View view, double sx, double sy, List<double[]> masks) throws IOException {
+    private static void paintMasks(BufferedImage raw, double sx, double sy, List<double[]> masks) {
         var painter = raw.createGraphics();
         try {
             painter.setColor(new Color(0xb9bec5));
@@ -310,6 +508,11 @@ final class ChromeVision {
         } finally {
             painter.dispose();
         }
+    }
+
+    /** 在原始像素上先遮蔽，再裁剪缩放。显式指定内存流，避免 ImageIO 默认的磁盘缓存。 */
+    private static byte[] render(BufferedImage raw, View view, double sx, double sy, List<double[]> masks) throws IOException {
+        paintMasks(raw, sx, sy, masks);
         BufferedImage image = new BufferedImage(view.imageWidth(), view.imageHeight(), BufferedImage.TYPE_INT_RGB);
         var g = image.createGraphics();
         try {

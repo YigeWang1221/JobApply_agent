@@ -206,10 +206,10 @@ ContextDoc: [agents](backend/src/main/java/jobapply/agents/CONTEXT.md) | [harnes
 
 ### 3. 后段性能评估
 
-- [ ] **功能跑通后定位耗时与按需优化** <!-- id: P005-T05 -->
-  Context: 功能跑通后实测模型轮次、工具等待、主动运行耗时与人工纠正次数，据此决定是否引入批动作（如 click+type 合一）或等待策略优化，不提前预设提速倍数。
-  Code: docs/dev-plans/P-005-LocalComputerUse.md, docs/dev-plans/P-005-handoff.md
-  Verify: 交接记录包含实际场景、模型轮次、耗时与人工纠正情况，明确可比性与优化建议。
+- [ ] **纯视觉 Computer Use 提速（收口、批动作、Overview）** <!-- id: P005-T05 -->
+  Context: 按首轮 394 轮实机基线走纯视觉路线：1）收口工具（Computer Use 模式下移除 browser_fill_form/select_option/set_date，填表统一走 computer_use，仅保留 browser_file_upload 与限 C 级 {KEY} 的 browser_type）；2）computer_use 支持 actions[] 批动作（逐项底线检查、首错即停）与批尾约 220ms 稳定等待；3）新增纯视觉 overview 全页脱敏缩略图（带 scrollY 标尺）与 scroll_to 纵向直跳，确认历史截图仅保留最新一轮。
+  Code: docs/dev-plans/P-005-LocalComputerUse.md, docs/dev-plans/P-005-handoff.md, backend/src/main/resources/browser/visual.js, backend/src/main/java/jobapply/tools/ChromeVision.java, backend/src/main/java/jobapply/tools/BrowserTools.java, backend/src/main/java/jobapply/tools/BrowserFillTools.java, backend/src/main/java/jobapply/harness/policies/BrowserToolPolicy.java, backend/src/main/java/jobapply/harness/plugins/JobPagePlugin.java
+  Verify: 后端构建与相关单测通过；真实长表单投递中可单轮批动作填多框、overview+scroll_to 跳转且不再双轨冲突，轮次显著低于 394 轮基线。
 
 ## system-structure-html 系统架构可视化（长期维护）
 Design: [system-structure-html](docs/dev-plans/system-structure-html.md) | [architecture](docs/system-design/architecture.md) | [agent_runtime](docs/system-design/agent_runtime.md)

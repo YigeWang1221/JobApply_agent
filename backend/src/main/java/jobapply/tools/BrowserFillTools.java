@@ -142,11 +142,16 @@ public final class BrowserFillTools implements Tool {
 
     private static ObservedPage observed(BrowserSession.Observation seen) {
         BrowserSession.Frame frame = seen.frame();
-        return frame == null
-                ? new ObservedPage(seen.page(), "暂未取得画面，先看快照或重新 observe。", null)
-                : new ObservedPage(seen.page(), "画面 frame=" + frame.id() + "，" + frame.width()
-                        + "×" + frame.height() + " 像素，左上角为原点（点击坐标与 crop 均使用此图像像素坐标）。"
-                        + "先看图，再用 computer_use 和此 frame 做一个鼠标或键盘动作。", frame.jpeg());
+        if (frame == null) {
+            return new ObservedPage(seen.page(), "暂未取得画面，先看快照或重新 observe。", null);
+        }
+        String extra = frame.note() == null || frame.note().isBlank() ? "" : " " + frame.note();
+        if (frame.id() == null || frame.id().isBlank()) {
+            return new ObservedPage(seen.page(), "整页视觉概览（" + frame.width() + "×" + frame.height() + " 像素）。" + extra,
+                    frame.jpeg());
+        }
+        return new ObservedPage(seen.page(), "画面 frame=" + frame.id() + "，" + frame.width()
+                + "×" + frame.height() + " 像素，左上角为原点（点击与 crop 均用此像素坐标）。" + extra, frame.jpeg());
     }
 
     /**

@@ -58,7 +58,32 @@
       const rect = el.getBoundingClientRect();
       if (visible(rect)) masks.push(bounds(rect));
     }
-    return {width: innerWidth, height: innerHeight, masks};
+    const docHeight = Math.max(document.documentElement?.scrollHeight || 0, document.body.scrollHeight || 0, innerHeight);
+    return {width: innerWidth, height: innerHeight, scrollY: Math.round(scrollY), scrollHeight: Math.round(docHeight), masks};
+  };
+
+  // 全页概览用：返回文档总宽高与文档坐标下的脱敏矩形。
+  const prepareFull = () => {
+    if (!document.body) return null;
+    const docWidth = Math.max(document.documentElement?.scrollWidth || 0, document.body.scrollWidth || 0, innerWidth);
+    const docHeight = Math.max(document.documentElement?.scrollHeight || 0, document.body.scrollHeight || 0, innerHeight);
+    const sx = scrollX, sy = scrollY;
+    const masks = [];
+    for (const el of document.querySelectorAll(fieldSelector)) {
+      if (!el.matches('input[type=password]') && !privateField(el)) continue;
+      const style = getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        masks.push([rect.left + sx, rect.top + sy, rect.right + sx, rect.bottom + sy]);
+      }
+    }
+    return {
+      width: Math.round(docWidth), height: Math.round(docHeight),
+      viewWidth: innerWidth, viewHeight: innerHeight,
+      scrollX: Math.round(sx), scrollY: Math.round(sy),
+      masks
+    };
   };
 
   const controlName = el => {
@@ -115,5 +140,5 @@
     return 'ok';
   };
 
-  return {prepare, check};
+  return {prepare, prepareFull, check};
 })

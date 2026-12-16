@@ -219,13 +219,22 @@ public final class BrowserToolPolicy {
                 "cZh", FieldClassGuard.C_ZH, "cEn", FieldClassGuard.C_EN);
     }
 
+    private static final int MAX_BATCH_ACTIONS = 20;
+
     private static void checkVisual(Map<String, Object> args, Context context) {
         if (!(args.get("action") instanceof String action)
-                || !Set.of("observe", "move", "click", "double_click", "drag", "scroll", "type", "key").contains(action)) {
-            throw new ToolNotAllowedException(VISUAL + " 要给观察、鼠标或键盘动作 action");
+                || !Set.of("observe", "overview", "scroll_to", "batch",
+                "move", "click", "double_click", "drag", "scroll", "type", "key").contains(action)) {
+            throw new ToolNotAllowedException(VISUAL + " 要给有效的视觉动作 action");
         }
-        Set<String> allowed = new HashSet<>(Set.of("action", "crop"));
+        Set<String> allowed = new HashSet<>(Set.of("action"));
+        if (!"overview".equals(action)) {
+            allowed.add("crop");
+        }
         if (args.containsKey("crop")) {
+            if ("overview".equals(action)) {
+                throw new ToolNotAllowedException(VISUAL + " 的 overview 不支持 crop");
+            }
             if (!(args.get("crop") instanceof Map<?, ?> crop)
                     || !crop.keySet().equals(Set.of("x", "y", "width", "height"))
                     || integer(crop, "x") < 0 || integer(crop, "y") < 0
@@ -233,29 +242,104 @@ public final class BrowserToolPolicy {
                 throw new ToolNotAllowedException(VISUAL + " 的 crop 要写图像内的 x、y 和正数 width、height");
             }
         }
+        if ("overview".equals(action)) {
+            onlyKeys(VISUAL, args, allowed);
+            return;
+        }
+        if ("scroll_to".equals(action)) {
+            allowed.addAll(Set.of("scrollY", "ratio", "frame"));
+            boolean hasY = args.containsKey("scrollY");
+            boolean hasRatio = args.containsKey("ratio");
+            if (!hasY && !hasRatio) {
+                throw new ToolNotAllowedException(VISUAL + " 的 scroll_to 需要 scrollY 或 ratio");
+            }
+            if (hasY && integer(args, "scrollY") < 0) {
+                throw new ToolNotAllowedException(VISUAL + " 的 scrollY 不能为负数");
+            }
+            if (hasRatio) {
+                if (!(args.get("ratio") instanceof Number n) || !Double.isFinite(n.doubleValue())
+                        || n.doubleValue() < 0.0 || n.doubleValue() > 1.0) {
+                    throw new ToolNotAllowedException(VISUAL + " 的 ratio 必须在 0 到 1 之间");
+                }
+            }
+            onlyKeys(VISUAL, args, allowed);
+            return;
+        }
+        if ("batch".equals(action)) {
+            allowed.addAll(Set.of("frame", "actions"));
+            if (!(args.get("frame") instanceof String frame) || frame.isBlank()) {
+                throw new ToolNotAllowedException(VISUAL + " 要给最新画面的 frame");
+            }
+            if (!(args.get("actions") instanceof List<?> list) || list.isEmpty() || list.size() > MAX_BATCH_ACTIONS) {
+                throw new ToolNotAllowedException(VISUAL + " 的 actions 需要 1 到 " + MAX_BATCH_ACTIONS + " 个子动作");
+            }
+            for (Object item : list) {
+                if (!(item instanceof Map<?, ?> raw)) {
+                    throw new ToolNotAllowedException(VISUAL + " 的每个子动作必须是对象");
+                }
+                @SuppressWarnings("unchecked")
+                Map<String, Object> step = (Map<String, Object>) raw;
+                checkVisualStep(step);
+            }
+            onlyKeys(VISUAL, args, allowed);
+            return;
+        }
         if (!"observe".equals(action)) {
             allowed.add("frame");
             if (!(args.get("frame") instanceof String frame) || frame.isBlank()) {
                 throw new ToolNotAllowedException(VISUAL + " 要给最新画面的 frame");
             }
-            switch (action) {
-                case "type" -> {
-                    allowed.add("text");
-                    if (!(args.get("text") instanceof String text) || text.isBlank()
-                            || text.chars().anyMatch(c -> Character.isISOControl(c) && c != '\n' && c != '\t')
-                            || PLACEHOLDER.matcher(text).find()) {
-                        throw new ToolNotAllowedException(VISUAL + " 的 text 只接受普通文字（可含换行和制表符），不能键入占位符或控制字符");
-                    }
+            checkVisualActionParams(action, args, allowed);
+        }
+        if (Set.of("click", "double_click", "drag", "observe", "type", "key").contains(action)) {
+            allowed.addAll(Set.of("element", "target", "value"));
+            if (args.containsKey("target")) {
+                ref(VISUAL, args, context);
+            }
+            if (args.containsKey("value") && (!(args.get("value") instanceof String value) || value.isBlank()
+                    || PLACEHOLDER.matcher(value).find())) {
+                throw new ToolNotAllowedException(VISUAL + " 的 value 要给非空普通文字，不能含占位符");
+            }
+        }
+        onlyKeys(VISUAL, args, allowed);
+    }
+
+    private static void checkVisualStep(Map<String, Object> step) {
+        if (!(step.get("action") instanceof String action)
+                || !Set.of("move", "click", "double_click", "drag", "scroll", "type", "key", "wait").contains(action)) {
+            throw new ToolNotAllowedException(VISUAL + " 批动作只支持 move、click、double_click、drag、scroll、type、key、wait");
+        }
+        Set<String> allowed = new HashSet<>(Set.of("action"));
+        if ("wait".equals(action)) {
+            allowed.add("ms");
+            int ms = integer(step, "ms");
+            if (ms < 50 || ms > 3000) {
+                throw new ToolNotAllowedException(VISUAL + " 的 wait ms 需在 50 到 3000 之间");
+            }
+        } else {
+            checkVisualActionParams(action, step, allowed);
+        }
+        onlyKeys(VISUAL + " 子动作", step, allowed);
+    }
+
+    private static void checkVisualActionParams(String action, Map<String, Object> args, Set<String> allowed) {
+        switch (action) {
+            case "type" -> {
+                allowed.add("text");
+                if (!(args.get("text") instanceof String text) || text.isBlank()
+                        || text.chars().anyMatch(c -> Character.isISOControl(c) && c != '\n' && c != '\t')
+                        || PLACEHOLDER.matcher(text).find()) {
+                    throw new ToolNotAllowedException(VISUAL + " 的 text 只接受普通文字（可含换行和制表符），不能键入占位符或控制字符");
                 }
-                case "key" -> {
-                    allowed.add("key");
-                    checkKeyValue(VISUAL, args.get("key"));
-                }
-                default -> {
-                    allowed.addAll(Set.of("x", "y"));
-                    if (integer(args, "x") < 0 || integer(args, "y") < 0) {
-                        throw new ToolNotAllowedException(VISUAL + " 要给画面内的 x、y");
-                    }
+            }
+            case "key" -> {
+                allowed.add("key");
+                checkKeyValue(VISUAL, args.get("key"));
+            }
+            default -> {
+                allowed.addAll(Set.of("x", "y"));
+                if (integer(args, "x") < 0 || integer(args, "y") < 0) {
+                    throw new ToolNotAllowedException(VISUAL + " 要给画面内的 x、y");
                 }
             }
         }
@@ -276,17 +360,6 @@ public final class BrowserToolPolicy {
                 throw new ToolNotAllowedException(VISUAL + " 要给滚动距离 deltaX 或 deltaY");
             }
         }
-        if (Set.of("click", "double_click", "drag", "observe", "type", "key").contains(action)) {
-            allowed.addAll(Set.of("element", "target", "value"));
-            if (args.containsKey("target")) {
-                ref(VISUAL, args, context);
-            }
-            if (args.containsKey("value") && (!(args.get("value") instanceof String value) || value.isBlank()
-                    || PLACEHOLDER.matcher(value).find())) {
-                throw new ToolNotAllowedException(VISUAL + " 的 value 要给非空普通文字，不能含占位符");
-            }
-        }
-        onlyKeys(VISUAL, args, allowed);
     }
 
     private static int integer(Map<?, ?> args, String key) {

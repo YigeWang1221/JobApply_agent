@@ -12,7 +12,6 @@ import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
 import jobapply.domain.AgentRun;
 import jobapply.harness.policies.BrowserToolPolicy;
-import jobapply.harness.policies.FieldClassGuard;
 import jobapply.harness.policies.SnapshotRedactor;
 import jobapply.harness.runtime.RunControl;
 import jobapply.persistence.EnvFile;
@@ -29,9 +28,6 @@ public final class DesktopTools implements Tool {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Set<String> INPUTS = Set.of("move", "click", "double_click", "drag", "scroll", "type", "key");
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{[A-Z_][A-Z0-9_]{0,127}}");
-    private static final Pattern CREDENTIAL = Pattern.compile(
-            "(?i)(?:password|secret|api[_ -]?key|(?:access[_ -]?)?token|密码|密钥)\\s*[:=：]|\\bbearer\\s+\\S+"
-                    + "|\\b(?:sk-|gh[pousr]_|xox[baprs]-)[a-z0-9_-]{12,}|://[^/\\s]+:[^/\\s]+@");
 
     private static final ToolDefinition DESKTOP = Tool.definition("desktop",
             "操作指定的 macOS 原生窗口。open 激活应用，observe 重新观察。用最新 frame 和图像像素坐标或 ref 操作，"
@@ -149,8 +145,8 @@ public final class DesktopTools implements Tool {
         }
         if ("type".equals(action)) {
             String text = input.args().get("text") instanceof String value ? value : "";
-            if (text.isEmpty() || PLACEHOLDER.matcher(text).find() || sensitive(text)) {
-                return ToolOutcome.rejected(call, "未执行，桌面只接受非空的普通文字，敏感信息交给用户填写。");
+            if (text.isEmpty() || PLACEHOLDER.matcher(text).find() || containsLocalSecret(text)) {
+                return ToolOutcome.rejected(call, "未执行，桌面只接受非空的普通文字，密钥与占位符请由用户处理。");
             }
         }
         var request = new LinkedHashMap<>(input.args());
@@ -161,10 +157,9 @@ public final class DesktopTools implements Tool {
             return receipt(call, connection.exchange(request, stop));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return pause(call, "结果未知，桌面操作已中断。请检查窗口后继续。");
+            return pause(call, "桌面操作已中断，请检查窗口后继续。");
         } catch (IOException | IllegalArgumentException e) {
-            // 不把连接内容或解析异常带进记录。动作可能已经发出，不能自动重试。
-            return pause(call, "结果未知，未收到有效的本机操作回执。请检查窗口和 macOS App 后继续。");
+            return ToolOutcome.failed(call, "未收到本机操作回执，请重新观察或检查 macOS App。");
         }
     }
 
@@ -181,19 +176,22 @@ public final class DesktopTools implements Tool {
         String image = ToolInput.text(reply.get("image"));
         String inspection = reply.get("inspection") instanceof String s ? s : null;
         if (text == null
-                || sensitive(text + "\n" + (ax == null ? "" : ax) + "\n" + (inspection == null ? "" : inspection))) {
-            return pause(call, prefix + "，窗口可能含有敏感内容，已隐藏本次观察。请接管并确认窗口后继续。");
+                || containsLocalSecret(text + "\n" + (ax == null ? "" : ax) + "\n" + (inspection == null ? "" : inspection))) {
+            return pause(call, prefix + "，窗口命中本机密钥或敏感值，已隐藏本次观察。请接管并确认窗口后继续。");
         }
         String summary = prefix + "，" + text;
         boolean handoff = Boolean.TRUE.equals(reply.get("takeover"));
         if (handoff && status.equals("done")) {
             return ToolOutcome.done(call, summary).ending(new Ending.Waiting(summary));
         }
-        if (handoff || !status.equals("done") && !status.equals("skipped")) {
+        if (handoff || stop.getAsBoolean()) {
             return pause(call, summary);
         }
         if (status.equals("skipped")) {
             return ToolOutcome.rejected(call, summary);
+        }
+        if (!status.equals("done")) {
+            return ToolOutcome.failed(call, summary);
         }
         frame = ToolInput.text(reply.get("frame"));
         ToolOutcome outcome = ToolOutcome.done(call, ax == null ? summary : summary + "\n" + ax);
@@ -204,12 +202,9 @@ public final class DesktopTools implements Tool {
         return ToolOutcome.failed(call, message).ending(new Ending.Waiting(message));
     }
 
-    /** 仅在本机内存核对可见文本。命中显式凭证、C 级真值或本机密钥真值时连同图片一起丢弃，避免只遮文字却泄露像素。 */
-    private boolean sensitive(String text) {
-        if (CREDENTIAL.matcher(text).find() || FieldClassGuard.withoutClassC(text).removed() > 0) {
-            return true;
-        }
-        if (layout == null) {
+    /** 只守 dev-limit.md 底线：窗口或输入真的命中本机 .env / personal.env 真值时拦截，不误杀普通写作内容。 */
+    private boolean containsLocalSecret(String text) {
+        if (layout == null || text == null || text.isEmpty()) {
             return false;
         }
         try {

@@ -101,8 +101,14 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$RES/AppIcon.icns"
 
-stage "6/7 ad-hoc 签名"
-codesign --force --deep -s - "$APP"
+SIGN_IDENTITY="${JOBAPPLY_CODESIGN_IDENTITY:--}"
+if [[ "$SIGN_IDENTITY" == "-" ]]; then
+  stage "6/7 ad-hoc 签名（无本地证书时默认；重装后若辅助功能显示开启但无效，请在系统设置中移除旧 JobApply 条目再重加）"
+  codesign --force --deep -s - "$APP"
+else
+  stage "6/7 代码签名（证书: ${SIGN_IDENTITY}）"
+  codesign --force --deep -s "$SIGN_IDENTITY" "$APP"
+fi
 du -sh "$APP"
 echo "完成: $APP"
 

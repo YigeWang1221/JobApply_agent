@@ -26,8 +26,11 @@ public final class BrowserSession implements AutoCloseable {
     public record TabInfo(int index, String title, String url, boolean inUse, boolean yours, boolean others) {
     }
 
-    /** 本次工具调用的内存画面，不进快照、日志或报告。 */
-    record Frame(String id, int width, int height, byte[] jpeg) {
+    /** 本次工具调用的内存画面，不进快照、日志或报告。{@code id} 为 null 时表示只读概览图（不可直接点击）。 */
+    record Frame(String id, int width, int height, byte[] jpeg, String note) {
+        Frame(String id, int width, int height, byte[] jpeg) {
+            this(id, width, height, jpeg, null);
+        }
     }
 
     record Observation(PageSnapshot page, Frame frame) {

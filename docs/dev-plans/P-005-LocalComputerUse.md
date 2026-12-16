@@ -65,9 +65,12 @@
 
 在同一份 macOS 安装包中验证两种 Chrome 驱动（Computer Use 主力 / Playwright MCP 保留备选）切换与连接互斥；在用户监控下分别完成「macOS 原生应用」与「日常 Chrome 真实招聘申请（停在 `prep.awaiting_review`）」两项实机验收。
 
-### T05　功能跑通后定位耗时与按需优化
+### T05　纯视觉 Computer Use 提速与收口
 
-实机稳定后记录模型轮次、工具等待、主动运行耗时与人工纠正次数，再按实测决定是否加入连续动作批处理（如 `click + type` 合一）、局部观察或等待策略优化，不提前预设提速倍数。
+按首轮 394 轮实机基线与用户确认的**纯视觉路线**落地提速，消除 DOM 工具与视觉点击的双轨冲突：
+- **工具收口**：开启 Computer Use 时不再向模型暴露 `browser_fill_form` / `browser_select_option` / `browser_set_date`，填表统一走 `computer_use`；仅保留 `browser_file_upload`（系统文件框编号上传）与限定用于 C 级 `{KEY}` 占位符的 `browser_type`，外加导航/等待/只读/标签页工具。
+- **单轮 `actions[]` 批动作 + 批尾稳定等待**：`computer_use` 新增 `action="batch"`（按序执行 `click`/`double_click`/`drag`/`scroll`/`move`/`type`/`key`/`wait`，每步仍走提交与敏感检查，遇拦截或错误就地停止并汇报已执行步数）；写动作及批尾增加约 220ms 渲染稳定等待再抓图，消除浮层未渲染导致的重复 `observe`。
+- **纯视觉 `overview` 全页概览 + `scroll_to` 纵向直跳**：新增 `action="overview"`（CDP `captureBeyondViewport` 全页脱敏缩略图 + 左侧 `scrollY` 像素标尺）与 `action="scroll_to"`（按 `scrollY` 或 `ratio` 一步跳转并抓高清视口图），替代逐屏盲滚；同时确认内存观察图仅随紧接一轮模型请求发送、不堆历史帧。
 
 ## Acceptance
 

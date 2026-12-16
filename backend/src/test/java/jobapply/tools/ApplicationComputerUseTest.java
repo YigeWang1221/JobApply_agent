@@ -72,11 +72,13 @@ class ApplicationComputerUseTest {
         Prompt first = requests.getFirst();
         String system = systemText(first);
         assertThat(system.contains("computer_use")).isEqualTo(enabled);
-        assertThat(system).contains(enabled ? "# 当前浏览器驱动：Computer Use（Chrome 直连）"
+        assertThat(system).contains(enabled ? "# 当前浏览器驱动：Computer Use（纯视觉 Chrome 直连）"
                 : "# 当前浏览器驱动：Playwright MCP");
         var names = toolNames(first);
         if (enabled) {
-            assertThat(names).contains("computer_use").doesNotContain("browser_click", "browser_press_key");
+            assertThat(names).contains("computer_use", "browser_file_upload", "browser_type")
+                    .doesNotContain("browser_click", "browser_press_key",
+                            "browser_fill_form", "browser_select_option", "browser_set_date");
             assertThat(playwright.records()).isEmpty();
         } else {
             assertThat(names).contains("browser_click", "browser_press_key").doesNotContain("computer_use");
@@ -146,10 +148,11 @@ class ApplicationComputerUseTest {
                 .doesNotContain("computer_use");
 
         Prompt computerUsePrompt = requests.get(1);
-        assertThat(systemText(computerUsePrompt)).contains("# 当前浏览器驱动：Computer Use（Chrome 直连）")
+        assertThat(systemText(computerUsePrompt)).contains("# 当前浏览器驱动：Computer Use（纯视觉 Chrome 直连）")
                 .contains("computer_use");
-        assertThat(toolNames(computerUsePrompt)).contains("computer_use")
-                .doesNotContain("browser_click", "browser_press_key");
+        assertThat(toolNames(computerUsePrompt)).contains("computer_use", "browser_file_upload", "browser_type")
+                .doesNotContain("browser_click", "browser_press_key",
+                        "browser_fill_form", "browser_select_option", "browser_set_date");
         String lastText = computerUsePrompt.getInstructions().getLast().getText();
         assertThat(lastText.indexOf("frame=")).isGreaterThanOrEqualTo(0);
         assertThat(lastText.indexOf("# 申请状态")).isGreaterThan(lastText.indexOf("frame="));

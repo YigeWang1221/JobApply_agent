@@ -15,7 +15,7 @@ JobApply 跨平台桌面打包模块，负责将 `frontend/dist`、裁剪后的�
 | `macos/JobApply/DesktopBridge.swift` | Unix 域套接字桌面桥（`accept` 与并发读分离），支持正式外壳 `LOCAL_PEERPID` 校验与开发态同用户 `LOCAL_PEERCRED` 校验 |
 | `macos/JobApply/DesktopWindow.swift` | 打开或定位目标应用窗口（`kCGWindowLayer == 0`），检查权限、AX 观察与 `AXSecureTextField` 定位、统一图像坐标换算 |
 | `macos/JobApply/DesktopCapture.swift` | 用 ScreenCaptureKit 抓取清晰目标窗口（macOS 14.2+ 含子窗口/弹窗），仅遮蔽 `AXSecureTextField`，可取消轮询等待 |
-| `macos/JobApply/DesktopInput.swift` | 在目标窗口执行鼠标、文本与按键操作（含常用编辑快捷键与非提交换行/空格），检查硬提交目标和真实接管信号 |
+| `macos/JobApply/DesktopInput.swift` | 在目标窗口执行鼠标、文本与按键操作（含常用编辑快捷键与非提交换行/空格），检查硬提交目标并通过 `hasHumanInput` 扣除自身点击后识别真实用户接管 |
 | `macos/desktop-bridge-dev.swift` | 开发态独立桌面桥接入口（放在 `JobApply/` 外不影响 `build.sh`），复用 `Desktop*.swift` 供本地直连调试 |
 | `macos/dev-bridge.sh` | 开发态秒级编译并启动桌面桥接脚本（产物在 `/tmp/jobapply-desktop-bridge-dev`，不重置 TCC 权限） |
 | `macos/make-icon.swift` | 从仓库根目录 `icon.png` 裁出透明/白边外图案，生成 1024×1024 PNG 供 `iconutil` 制 `AppIcon.icns` |
@@ -39,7 +39,7 @@ JobApply 跨平台桌面打包模块，负责将 `frontend/dist`、裁剪后的�
 - **防旧界面缓存**：`main.swift` 的 `loadUI()` 与 `reload()` 使用 `.reloadIgnoringLocalCacheData`，避免升级后 `WKWebView` 继续展示磁盘缓存的旧 `index.html`。
 - **fat jar 瘦身约束（`slim-jar.sh` / `slim-jar.ps1`）**：仅保留目标平台本机库（macOS `osx-aarch64`、Linux `linux-x64`/`linux-x86_64`、Windows `win-x64`/`win-x86_64`）并删除 `*.pdb`、`*.dSYM/`；修改后的嵌套 jar 必须以**不压缩（STORED / `zip -0` / `jar --update --no-compress`）**方式写回 fat jar，否则 Spring Boot `JarLauncher` 无法启动。
 - **JDK 与 JVM 内存参数**：三平台均依赖 JDK 25（macOS 默认 `/opt/homebrew/opt/openjdk@25/...`，可用 `JOBAPPLY_JAVA_HOME` 覆盖）并统一注入 `-Xmx384m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=64m`。
-- **macOS 签名与平台验证边界**：`macos/build.sh` 对 `node` 执行 `strip` 后必须单独 `codesign --force -s -` 重签再整体 `--deep` 签名，且 `hdiutil` 使用 `ULMO` 压缩需指定 `-fs HFS+`；Linux 与 Windows 脚本必须在各自原生系统运行，尚未在真实 Linux/Windows 机器实机验证。
+- **macOS 签名与平台验证边界**：`macos/build.sh` 对 `node` 执行 `strip` 后必须单独 `codesign --force -s -` 重签再整体 `--deep` 签名（默认 ad-hoc `-`，可通过 `JOBAPPLY_CODESIGN_IDENTITY` 覆盖；无本地证书重装后若辅助功能显示开启但失效，在系统设置删除旧条目重加即可），且 `hdiutil` 使用 `ULMO` 压缩需指定 `-fs HFS+`；Linux 与 Windows 脚本必须在各自原生系统运行，尚未在真实 Linux/Windows 机器实机验证。
 
 ## 验证命令
 ```bash

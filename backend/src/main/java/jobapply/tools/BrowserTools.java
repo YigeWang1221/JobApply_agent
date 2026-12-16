@@ -48,18 +48,31 @@ public final class BrowserTools {
 
     private static final List<ToolDefinition> DEFINITIONS = List.of(
             definition(BrowserToolPolicy.VISUAL,
-                    "Primary way to operate this job's Chrome tab. Inspect the latest image, then send ONE action "
-                            + "using its frame. Observe again if missing or stale. Mouse coordinates (x, y, toX, toY) "
-                            + "and crop use the same image pixel coordinates from the top left. "
-                            + "Type inserts plain text (multiline supported) at the focused caret: first check focus "
-                            + "and existing content. element, fact, field, target, and value are all optional "
-                            + "(provide them only when tracking a field report or verifying readback). Key acts on focus "
-                            + "and supports navigation keys plus Cmd/Ctrl+A/C/X/V/Z and Cmd/Ctrl+Shift+Z. "
-                            + "Check the returned image and field readback before continuing. Never submit. "
-                            + "No placeholders or sensitive input here; use structured form tools for registered {KEY}.",
+                    "Pure-visual control on this job's Chrome tab. Prefer action='batch' with actions[] to perform "
+                            + "multiple visible steps in one turn (e.g. click+type across several boxes on the same screen, "
+                            + "ending with one fresh screenshot). Use action='overview' to see the whole long form with a "
+                            + "scrollY ruler, then action='scroll_to' (scrollY or ratio) to jump directly to a section. "
+                            + "Single actions (observe, move, click, double_click, drag, scroll, type, key) are also "
+                            + "supported. Coordinates (x, y, toX, toY) and crop use the current viewport image pixel "
+                            + "coordinates from top-left (requires latest frame). Never submit; never put {KEY} here.",
                     """
                     {"type":"object","properties":{
-                      "action":{"type":"string","enum":["observe","move","click","double_click","drag","scroll","type","key"]},
+                      "action":{"type":"string","enum":["observe","overview","scroll_to","batch","move","click","double_click","drag","scroll","type","key"]},
+                      "actions":{"type":"array","minItems":1,"maxItems":20,"description":"For action=batch: ordered sub-actions executed sequentially before one final screenshot.",
+                        "items":{"type":"object","properties":{
+                          "action":{"type":"string","enum":["move","click","double_click","drag","scroll","type","key","wait"]},
+                          "x":{"type":"integer"},"y":{"type":"integer"},
+                          "toX":{"type":"integer"},"toY":{"type":"integer"},
+                          "deltaX":{"type":"integer"},"deltaY":{"type":"integer"},
+                          "text":{"type":"string"},
+                          "key":{"type":"string","enum":["Tab","Shift+Tab","ArrowUp","ArrowDown","ArrowLeft","ArrowRight",
+                            "Escape","Backspace","Delete","Home","End","PageUp","PageDown",
+                            "Cmd+A","Cmd+C","Cmd+X","Cmd+V","Cmd+Z","Cmd+Shift+Z",
+                            "Ctrl+A","Ctrl+C","Ctrl+X","Ctrl+V","Ctrl+Z","Ctrl+Shift+Z"]},
+                          "ms":{"type":"integer","minimum":50,"maximum":3000,"description":"For wait sub-action"}
+                        },"required":["action"]}},
+                      "scrollY":{"type":"integer","minimum":0,"description":"For action=scroll_to: target vertical CSS pixel offset from overview ruler."},
+                      "ratio":{"type":"number","minimum":0,"maximum":1,"description":"For action=scroll_to: target vertical scroll ratio (0=top, 1=bottom)."},
                       "text":{"type":"string","description":"Plain text to insert for type (multiline supported)."},
                       "key":{"type":"string","enum":["Tab","Shift+Tab","ArrowUp","ArrowDown","ArrowLeft","ArrowRight",
                         "Escape","Backspace","Delete","Home","End","PageUp","PageDown",
@@ -187,10 +200,11 @@ public final class BrowserTools {
             fileNumbers = fileNumbers == null ? List.of() : List.copyOf(fileNumbers);
         }
 
-        /** 会改变页面的调用（快照和查找以外的）。 */
+        /** 会改变页面的调用（快照、查找、纯视觉观察/概览以外的）。 */
         public boolean write() {
             return !READ_ONLY.contains(tool) && !BrowserToolPolicy.WAIT_FOR.equals(tool)
-                    && !(BrowserToolPolicy.VISUAL.equals(tool) && "observe".equals(args.get("action")));
+                    && !(BrowserToolPolicy.VISUAL.equals(tool)
+                    && ("observe".equals(args.get("action")) || "overview".equals(args.get("action"))));
         }
     }
 
@@ -212,27 +226,24 @@ public final class BrowserTools {
         return DEFINITIONS;
     }
 
-    /** 当前投递可用的工具。开启时鼠标和普通按键只走最新画面，保留表单辅助。 */
+    /** 当前投递可用的工具。开启 Computer Use 时走纯视觉主线，去掉会冲突的 DOM 填表工具，仅留文件上传与 C 级 {KEY} 通道。 */
     public static List<ToolDefinition> definitions(boolean computerUse) {
         if (!computerUse) {
             return DEFINITIONS.stream().filter(d -> !BrowserToolPolicy.VISUAL.equals(d.name())).toList();
         }
+        Set<String> disabledInVisual = Set.of(
+                BrowserToolPolicy.CLICK, BrowserToolPolicy.PRESS_KEY,
+                BrowserToolPolicy.FILL_FORM, BrowserToolPolicy.SELECT_OPTION, BrowserToolPolicy.SET_DATE);
         return DEFINITIONS.stream()
-                .filter(d -> !BrowserToolPolicy.CLICK.equals(d.name()) && !BrowserToolPolicy.PRESS_KEY.equals(d.name()))
+                .filter(d -> !disabledInVisual.contains(d.name()))
                 .map(BrowserTools::computerUseDefinition).toList();
     }
 
     private static ToolDefinition computerUseDefinition(ToolDefinition tool) {
         String description = switch (tool.name()) {
-            case BrowserToolPolicy.TYPE -> "Structured helper to replace a whole field, including multiline content "
-                    + "or a registered {KEY}. For ordinary focused typing use computer_use.";
-            case BrowserToolPolicy.FILL_FORM -> "Structured helper for several independent fields with known values "
-                    + "or registered {KEY} placeholders. Use computer_use for ordinary input.";
-            case BrowserToolPolicy.SELECT_OPTION -> "Choose by exact option label in a native HTML select. "
-                    + "For custom dropdowns and cascaders use computer_use.";
-            case BrowserToolPolicy.SET_DATE -> "Set a native HTML month, date or datetime-local input. "
-                    + "Use computer_use for custom calendars and wheels.";
-            case BrowserToolPolicy.WAIT_FOR -> "Wait up to 10 seconds for page text or loading. Check the returned image.";
+            case BrowserToolPolicy.TYPE -> "ONLY for filling a registered Class-C {KEY} placeholder (such as ID number "
+                    + "or salary from personal.env). For all ordinary text input use computer_use (click + type or batch).";
+            case BrowserToolPolicy.WAIT_FOR -> "Wait up to 10 seconds for page text or loading.";
             default -> null;
         };
         return description == null ? tool : definition(tool.name(), description, tool.inputSchema());

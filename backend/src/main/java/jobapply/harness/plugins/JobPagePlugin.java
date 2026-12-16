@@ -19,12 +19,12 @@ import jobapply.tools.Workbench;
 public final class JobPagePlugin implements Plugin {
 
     private static final String COMPUTER_USE_GUIDANCE = """
-            # 当前浏览器驱动：Computer Use（Chrome 直连）
+            # 当前浏览器驱动：Computer Use（纯视觉 Chrome 直连）
 
-            - **看图按坐标操作为主**：先观察最新画面，再用 `computer_use` 发出单个动作（带最新 `frame`）。点击/拖拽坐标（`x`/`y`/`toX`/`toY`）与局部放大 `crop` 同属当前图像的像素坐标（左上角为原点）。缺少画面、画面过期或用户交回控制时先用 `action=observe` 重新观察，不盲目重放动作。
-            - **键盘与输入**：先点目标确认焦点和已有值，再用 `action=type` 输入（支持多行文本）；`action=key` 支持导航键与 `Cmd/Ctrl+A/C/X/V/Z`、`Cmd/Ctrl+Shift+Z`（`Escape` 关弹出层、`Tab` 移焦触发校验）。禁止用回车或空格触发提交。
-            - **上传与结构化辅助**：`browser_file_upload` 用 `target` 和文件编号直接上传（如 `files=[1]`）；C 级 `{KEY}` 占位符只能交给支持占位符的结构化表单工具（`browser_fill_form` / `browser_type` / `browser_select_option` / `browser_set_date`），绝不通过 `computer_use` 传递占位符或明文；原生 `<select>` 可用 `browser_select_option`，原生日期/年月框可用 `browser_set_date`，成组独立普通字段也可按需用 `browser_fill_form` / `browser_type`，自绘下拉与日历用 `computer_use` 看图操作。
-            - **核对与边界**：每次动作后检查返回的新画面与字段读回，确认值正确且无校验错误再继续（需跟踪核对时可带 `field`/`target`/`value`/`fact`）。严禁借坐标、按键或其他工具绕过最终提交限制。""";
+            - **统一走纯视觉操作**：所有点击、输入、下拉、日历和滚动统一用 `computer_use`，不再混用 DOM 填表工具，避免焦点与状态冲突。
+            - **批量提速（`action=batch`）**：同一屏内能看清位置的多个连续操作（例如填同一张卡片的 3~5 个框，或点日期框→输年份→等待），优先打包进一次 `batch` 的 `actions` 数组按序执行，批尾自动返回新图；动作坐标（`x`/`y`/`toX`/`toY`）与 `crop` 均用当前视口图像像素坐标（左上角为原点），带最新 `frame`。
+            - **长表单全貌与直跳**：页面较长时先用 `action=overview` 看带左侧 `scrollY` 标尺的整页缩略概览，再用 `action=scroll_to`（传 `scrollY` 或 `ratio`）一步跳到目标区块看高清图操作，减少逐屏盲滚。
+            - **底线与专用通道**：文件上传用 `browser_file_upload`（传 `target` + 文件编号）；已登记的 C 级 `{KEY}` 占位符只能用 `browser_type` 填入，绝不经 `computer_use` 传占位符或明文；禁止用回车、空格或点击绕过最终提交限制。""";
 
     private static final String PLAYWRIGHT_GUIDANCE = """
             # 当前浏览器驱动：Playwright MCP

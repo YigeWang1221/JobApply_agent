@@ -65,33 +65,24 @@
   - Swift 开发态桥：`./appbuild/macos/dev-bridge.sh --build-only` → 退出码 0。
 - **待用户确认项**：默认驱动开关暂维持现状（未擅自改为默认开启 Computer Use），待真机验收通过后由用户决定是否切换默认主力驱动。
 
-## 当前实施范围（初版留档）
+## 2026-12-15 首轮实机验收反馈与 P0/P1 修复记录
 
-原生窗口用 macOS 外壳执行，投递默认使用 Playwright MCP，在「设置 → 通用 → 投递时使用 Computer Use」开启后直接绑定 Chrome 目标页。工具结果中的脱敏画面只在内存进入下一次模型请求。开启时投递循环不注册或调用 Playwright MCP，关闭时不提供 `computer_use` 或浏览器截图。开关保存在当前数据目录的 `settings/computer-use.yaml`。投递运行中或浏览器正在执行调用时，切换返回 409。切换后保留 Chrome 页面，如需沿用当前页，在工作台「把标签页交给 Agent」中重新选择。
-
-## 同一份 App 的实机验收
-
-使用支持图片与工具调用的主模型。macOS 14 及以上支持原生窗口截图，macOS 13 仅提供 AX，无法完成看图验收。由用户在「系统设置 → 隐私与安全性」中为 JobApply 开启「辅助功能」和「屏幕录制」，若系统提示则重开 App。
-
-1. 在 Session 选「本机操作」，请它在文本编辑中新建未保存文稿，写三条面试准备事项并调整顺序。移动窗口后继续，核对至少一次基于新图的坐标操作、双击选词、拖选、滚动和按键。输入中点「停止并接管」，自己改一句后点「继续操作」，确认保留修改、没有重复输入或按键残留。
-2. 先在关闭时验证原有 Playwright 路径，再开启 Computer Use 并确认保存、重新连接以及模型可用工具里有 `computer_use`，没有 `browser_click`、`browser_press_key` 或 Playwright MCP 会话。原生 select 和日期框仍有直连辅助，自绘面板让模型看图逐步操作。在投递工作台选择简历并使用日常 Chrome。让另一个标签页保持在前台，在真实招聘控件上核对一次 `computer_use` 观察、按坐标操作和重新读回。登录或验证码由用户完成。检查字段、来源、待核对项以及最终的 `prep.awaiting_review`，页面留给用户亲自提交。
-3. 两项分别记下实际效果、接管次数和未通过项。只用脱敏文字，保留调用类型和核对结论，不附画面或私人内容。只走了结构化控件操作时，仍需补验看图与坐标动作。
-
-## 验证
-
-- Java 25 的 `mvn -B clean verify` 首轮有一项默认目录断言失败，本机已选的数据目录覆盖了测试期望的默认值。把同一份 `backend/src` 和 `pom.xml` 放入临时工作目录，指定临时 `JOBAPPLY_APP_CONFIG` 后重跑，528 项单元测试及 1 项场景测试通过，无失败、无跳过。调整假标签页序号后，单独复跑 `ApplicationComputerUseTest` 5 项通过。
-- 用模拟模型检查两种投递首轮请求、工具和图片，用回环 WebSocket 检查目标页路由、裁剪图坐标换算、按下和释放、新帧及旧帧拒绝。默认分支使用原有的假 MCP 服务。没有连接真实 Chrome 或真实模型。
-- `npm run build`、`./appbuild/build.sh macos`、App 签名和 DMG 校验通过。使用安装包自带的 Java 和后端，在临时数据目录核对开关默认关闭、保存、重启后仍开启和切回，过程中无浏览器连接。已更新本机应用程序目录中的 JobApply，未启动桌面窗口。
-- 未运行真实模型、原生应用接管、Chrome 真实投递、Windows 和 Linux 打包。两项实机验收及性能记录保留待验。
-
-## 可交给另一台 Mac 上 ChatGPT 的验收提示
-
-> 请用你的 Computer Use 操作 JobApply 的界面，检查 JobApply 自己能否看图操作。禁止用 Playwright、浏览器扩展、MCP、脚本或直接操作申请表代替 JobApply。没有真实申请资料时先做原生应用测试，投递项标为未测。权限、登录、验证码和最终提交都交给我。
->
-> 在 JobApply 的 Session 选「本机操作」，请它在文本编辑中新建未保存文稿，写三条虚构的面试准备事项，再把第二条移到第一条。中途让我停止并修改一句，恢复后看它是否保留修改。不要覆盖或保存文件。
->
-> 先在「设置 → 通用」确认投递开关关闭时原工具可用，再开启 Computer Use，重启确认保存。只用我指定的岗位、简历和当前 Chrome 中已登录的申请页。在工作台把该标签页交给 Agent，让另一个标签页保持前台。请 JobApply 先观察，按图操作一个可撤销的自绘控件，再读回结果，始终停在最终提交前。遇到提交或不确定的操作就停下。
->
-> 汇报实际看到的动作名、前后画面编号、字段是否核对、接管结果及卡点，不复制输入正文、账号、原图或简历。区分你操作 JobApply 的步骤和 JobApply 自己的工具回执。只有结构化工具或只有截图，均不能判定看图操作通过。无法确认的进程或工具信息写「未核实」。
-
-**T05 待实机跑通后记录**。每个场景分别记录模型与档位、冷启动或已连接、模型轮次和等待、工具耗时、主动运行总时长、人工等待与纠正次数。按对话过程和用量记录核对轮次，工具结果已有 `startedAt` 和 `ms`。单独记下人工接管区间，避免计入主动运行。缺少独立计时的数据标为未测，不把总时长减去工具耗时直接算作模型耗时。尚无可比实机样本，不报告提速或预设优化方向。
+- **首轮实机验收结果（脱敏汇总，macOS 27.0 / 主模型 `deepseek-v4.1-flash`）**：
+  - **V1~V5 全部通过**：驱动开关与运行期 409 互斥正常；后台标签页无痕操作、不抢焦点不移鼠标；真实看图（`1270×682`）操作自绘控件准确；长表单填报停在提交前；日志 `base64_hits = 0` 且提交/敏感区守卫生效。
+  - **V6 失败、V7 阻塞（P0）**：`DesktopInput.swift` 向 `.cghidEventTap` 注入 `.leftMouseDown` 会使 `.hidSystemState` 左键计数 +1，导致 `click` / `double_click` / `drag` 100% 误判为「用户已接管」。
+  - **上下文窗口回退（P1）**：`ModelPresets.contextWindow()` 未匹配 `deepseek-v4` / `gpt-6`，回退到 `128,000` 导致中途过早压缩。
+  - **无签名 TCC 假开启（P1）**：本地无签名 / 无 Apple Developer 证书时 ad-hoc 重打包改变 CDHash，系统设置界面仍显示已开启但 `AXIsProcessTrustedWithOptions` 返回 `false`。
+  - **性能基线（留待 `P005-T05` 处理）**：场景 B 实测 394 轮 / 398 次工具调用（含 `observe` 92 次、视觉 `scroll` 65 次、单框 `browser_type` 78 次）/ 27.22M tokens / ~20–25 分钟，磁盘与进程内存占用健康。
+- **本次已完成修复（P0 + P1）**：
+  - **P0 假接管修复**（`appbuild/macos/JobApply/DesktopInput.swift`、`DesktopWindow.swift`）：新增 `DesktopInput.hasHumanInput(since:current:injectedLeftClicks:)`，按自身点击次数扣除 `.cghidEventTap` 注入的 `.leftMouseDown` 增量（允许 0..N 异步到账窗口、回绕安全），其余按键/右键/中键严格比对；`Receipt` 回传 `injectedLeftClicks`，`DesktopWindow.perform()` 在动作稳定后校验无人工接管并用最新系统计数刷新 `human` 与 `owner`。
+  - **P1 上下文窗口补齐**（`ModelPresets.java`、`ModelSettingsService.java`、`ModelSettingsController.java`、`frontend/src/api.ts`、`ModelSettings.tsx`）：`deepseek-v4` 固定默认 `512_000`，`gpt-6` 默认 `400_000`；设置页「模型 → 用途分配」新增可选「上下文窗口（可选）」输入框（留空发 `0` 显式清空回退模型默认，填写时校验 `4096..10000000`，未传字段仍沿用 `keepWindow` 兼容旧调用方）。
+  - **P1 无签名 TCC 体验**（`DesktopWindow.swift`、`appbuild/macos/build.sh`）：辅助功能权限提示补充「若系统设置里已显示开启，请先点 `-` 删除旧条目再 `+` 重加并重启」；`build.sh` 保持默认 `-` ad-hoc 签名开箱即用，同时支持通过 `JOBAPPLY_CODESIGN_IDENTITY` 可选指定本地证书。
+  - **残留清理**：删除本文档初版 ChatGPT 验收经与旧测试记录；松绑 `JobPagePlugin`、`BrowserTools`、`DesktopPlugin` 过度保守话术；收掉 `DesktopTools` 对普通文本的 `CREDENTIAL`/`withoutClassC` 整窗误杀与通信失败强制 `Ending.Waiting`（只守 `.env`/`personal.env` 真值与 `{KEY}` 底线）；清理 `DesktopInput.swift` / `DesktopWindow.swift` 打字逐字焦点判等误杀、冗余接管校验、`ref` 4pt 严苛位移拒绝及啰嗦报错文案；删掉 `DesktopSessionTest` 与 `DesktopToolsTest` 中的冗余自嗨测试。
+  - **T05 纯视觉提速与收口**：
+    - `BrowserTools.java` / `JobPagePlugin.java`：开启 Computer Use 时移除 `browser_fill_form` / `browser_select_option` / `browser_set_date`，消除 DOM 工具与视觉点击冲突；仅留 `browser_file_upload` 与限定用于 C 级 `{KEY}` 的 `browser_type`。
+    - `BrowserToolPolicy.java` / `ChromeVision.java` / `visual.js` / `BrowserSession.java` / `BrowserFillTools.java`：`computer_use` 新增 `action=batch`（1–20 步 `actions[]` 批动作，含 `wait`，每步底线检查、首错即停并报已完成步数）、写动作后 220ms 稳定等待、全页脱敏缩略图 `action=overview`（带左侧 CSS `scrollY` 标尺与当前视口高亮，含 `personal.env` 全页遮蔽）与 `action=scroll_to` 纵向直跳；核实 `AgentLoopEngine.images.clear()` 确保每轮只带最新一轮观察图。
+- **自动化验证**：
+  - Swift 开发态桥与完整外壳编译：`./appbuild/macos/dev-bridge.sh --build-only` 与 `swiftc -O -target arm64-apple-macos13.0 ... appbuild/macos/JobApply/*.swift` → 退出码 0；`DesktopInput.hasHumanInput` 15 项断言通过。
+  - 前端：`cd frontend && npm run build` → 退出码 0。
+  - 后端：`cd backend && JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home JOBAPPLY_APP_CONFIG=/tmp/jobapply-test-no-app.yaml mvn -B clean verify` → 542 个单元测试 + 1 个 `*IT` 场景测试全过（0 失败，0 错误，退出码 0）。
+  - macOS 全量打包（`./appbuild/build.sh macos`）与 V6/V7 实机复测：未运行。

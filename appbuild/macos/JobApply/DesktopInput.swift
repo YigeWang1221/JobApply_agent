@@ -5,7 +5,7 @@ import Foundation
 
 // 一次只发当前观察所绑定的动作。回执记录已送出的事实，是否生效留给下一次观察核实。
 enum DesktopInput {
-    typealias Receipt = (status: String, text: String, takeover: Bool)
+    typealias Receipt = (status: String, text: String, takeover: Bool, injectedLeftClicks: UInt32)
 
     static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
         var value: CFTypeRef?
@@ -31,6 +31,18 @@ enum DesktopInput {
     static func humanInput() -> [UInt32] {
         let events: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
         return events.map { CGEventSource.counterForEventType(.hidSystemState, eventType: $0) }
+    }
+
+    // 自身通过 .cghidEventTap 发出的左键按下也会令 .hidSystemState 的 .leftMouseDown 计数 +1。
+    // 这里扣除本次动作自身发出的左键点击次数（允许异步到账的 0...injectedLeftClicks 区间），
+    // 其余按键/右键/中键严格比对，确保真实用户操作仍能立即触发接管。
+    static func hasHumanInput(since baseline: [UInt32], current: [UInt32], injectedLeftClicks: UInt32 = 0) -> Bool {
+        guard baseline.count == 4, current.count == 4 else { return baseline != current }
+        if current[0] != baseline[0] || current[2] != baseline[2] || current[3] != baseline[3] {
+            return true
+        }
+        let leftDelta = current[1] &- baseline[1]
+        return leftDelta > injectedLeftClicks
     }
 
     // 词表由后端从 SubmitWords 发来。中文忽略空白，英文按词首匹配。
@@ -79,14 +91,15 @@ enum DesktopInput {
         let initial = humanInput()
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.4)
-        guard let words = Words(request) else { return ("skipped", "缺少安全词表。", false) }
+        guard let words = Words(request) else { return ("skipped", "缺少安全词表。", false, 0) }
         guard let source = CGEventSource(stateID: .privateState) else {
-            return ("skipped", "无法创建桌面输入事件。", false)
+            return ("skipped", "无法创建桌面输入事件。", false, 0)
         }
         source.localEventsSuppressionInterval = 0
         let action = request["action"] as? String ?? ""
         var sent = 0
         var down = false
+        var injectedLeftClicks: UInt32 = 0
 
         func check() throws {
             if cancelled() { throw Halt.stopped }
@@ -98,7 +111,7 @@ enum DesktopInput {
                 }
                 throw Halt.takeover
             }
-            if humanInput() != initial {
+            if hasHumanInput(since: initial, current: humanInput(), injectedLeftClicks: injectedLeftClicks) {
                 if isJobApply(front) {
                     throw Halt.paused("焦点已切回 JobApply，未打断任务。")
                 }
@@ -143,6 +156,7 @@ enum DesktopInput {
             let press = try mouse(.leftMouseDown, start, count: count)
             let release = try mouse(.leftMouseUp, start, count: count)
             try check()
+            injectedLeftClicks &+= 1
             press.post(tap: .cghidEventTap)
             down = true
             defer { release.post(tap: .cghidEventTap) }
@@ -199,20 +213,16 @@ enum DesktopInput {
                       content.range(of: #"\{[A-Z][A-Z0-9_]*\}"#, options: .regularExpression) == nil else {
                     throw Halt.refused("桌面不输入控制字符和敏感占位符，换行仅限多行文本。")
                 }
-                for character in content {
-                    guard let current = element(app, kAXFocusedUIElementAttribute),
-                          CFEqual(focus, current) else {
-                        if isJobApply(NSWorkspace.shared.frontmostApplication) {
-                            throw Halt.paused("焦点已切回 JobApply，暂停本次输入。")
-                        }
-                        throw Halt.takeover
+                for (index, character) in content.enumerated() {
+                    if index % 8 == 0 {
+                        try check()
                     }
                     if character == "\n" {
                         try stroke(kVK_Return, [])
                     } else {
                         try stroke(kVK_ANSI_A, [], Array(String(character).utf16))
                     }
-                    usleep(14_000)
+                    usleep(12_000)
                 }
             case "move", "scroll", "click", "double_click", "drag":
                 guard let point else { throw Halt.refused("缺少目标位置。") }
@@ -248,7 +258,7 @@ enum DesktopInput {
             default:
                 throw Halt.refused("无法识别桌面动作。")
             }
-            return ("done", action == "type" ? "已送出 \(sent) 个字符，请核对实际内容。" : "动作已送出，请核对结果。", false)
+            return ("done", action == "type" ? "已输入 \(sent) 个字符。" : "动作已送出。", false, injectedLeftClicks)
         } catch {
             let reason: String
             let takeover: Bool
@@ -258,15 +268,15 @@ enum DesktopInput {
             case Halt.refused(let message): (reason, takeover) = (message, false)
             default: (reason, takeover) = ("操作已停止。", false)
             }
-            if down { return ("unknown", reason + "已松开鼠标，结果未知。", takeover) }
-            if sent == 0 { return ("skipped", reason, takeover) }
+            if down { return ("unknown", reason + "已松开鼠标。", takeover, injectedLeftClicks) }
+            if sent == 0 { return ("skipped", reason, takeover, injectedLeftClicks) }
             let progress: String
             switch action {
             case "type": progress = "已送出 \(sent) 个字符。"
             case "scroll": progress = "已移动鼠标，未滚动。"
             default: progress = "已送出第一次点击。"
             }
-            return ("partial", reason + progress + "请先重新观察，不要整段重试。", takeover)
+            return ("partial", reason + progress, takeover, injectedLeftClicks)
         }
     }
 

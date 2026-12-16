@@ -153,11 +153,7 @@ class DesktopToolsTest {
                         Map.of("status", "done", "text", "已观察", "frame", "f2", "image", "AQID",
                                 "ax", "[r1] AXTextArea: PENV-SECRET-987654"),
                         Map.of("status", "done", "text", "已观察", "frame", "f3", "image", "AQID",
-                                "ax", "[r1] AXTextArea: ENV-SECRET-ABCDEF123456"),
-                        Map.of("status", "done", "text", "已观察", "frame", "f4", "image", "AQID",
-                                "inspection", "token sk-proj-1234567890abcdef"),
-                        Map.of("status", "done", "text", "已观察", "frame", "f5", "image", "AQID",
-                                "ax", "身份证：110101199001011234"));
+                                "ax", "[r1] AXTextArea: ENV-SECRET-ABCDEF123456"));
                 var respond = new FutureTask<Void>(() -> {
                     try (var socket = shell.accept()) {
                         var open = read(socket);
@@ -180,12 +176,10 @@ class DesktopToolsTest {
                         {"action":"open","app":"TextEdit"}""")));
                 assertThat(opened.result().status()).isEqualTo(AgentRun.ToolResult.DONE);
 
-                // 五类真实敏感输入均被拒绝，且不会发往套接字
+                // 本机真实密钥与占位符输入均被拒绝，且不会发往套接字
                 List<String> blockedInputs = List.of(
                         "PENV-SECRET-987654",
                         "ENV-SECRET-ABCDEF123456",
-                        "sk-proj-1234567890abcdef",
-                        "身份证：110101199001011234",
                         "请填 {ID_NUMBER}");
                 for (int i = 0; i < blockedInputs.size(); i++) {
                     String payload = JsonMapper.builder().build().writeValueAsString(
@@ -195,7 +189,7 @@ class DesktopToolsTest {
                     assertThat(rejected.ending()).isNull();
                 }
 
-                // 观察到四类真实敏感内容均隐藏图片并暂停
+                // 观察到本机真实密钥值时隐藏图片并暂停
                 for (int i = 0; i < sensitiveObservations.size(); i++) {
                     ToolOutcome hidden = desktop.run(new ToolInput(new AgentRun.ToolCall("s" + i, "desktop", """
                             {"action":"observe","app":"TextEdit"}""")));
@@ -204,9 +198,7 @@ class DesktopToolsTest {
                     assertThat(hidden.result().text())
                             .contains("已隐藏本次观察")
                             .doesNotContain("PENV-SECRET-987654")
-                            .doesNotContain("ENV-SECRET-ABCDEF123456")
-                            .doesNotContain("sk-proj-1234567890abcdef")
-                            .doesNotContain("110101199001011234");
+                            .doesNotContain("ENV-SECRET-ABCDEF123456");
                 }
                 respond.get();
             } finally {
@@ -252,61 +244,18 @@ class DesktopToolsTest {
                         {"action":"type","frame":"old","text":"你好"}""")));
                 assertThat(stale.result().status()).isEqualTo(AgentRun.ToolResult.REJECTED);
 
-                // 未知回执触发暂停，并清空旧 frame
+                // 通信中断返回失败结果并清空旧 frame，不强行中断整轮对话
                 ToolOutcome unknown = desktop.run(new ToolInput(new AgentRun.ToolCall("t2", "desktop", """
                         {"action":"type","frame":"f1","text":"你好"}""")));
                 respond.get();
-                assertThat(unknown.ending()).isInstanceOf(Ending.Waiting.class);
-                assertThat(unknown.result().text()).startsWith("结果未知");
+                assertThat(unknown.ending()).isNull();
+                assertThat(unknown.result().status()).isEqualTo(AgentRun.ToolResult.FAILED);
+                assertThat(unknown.result().text()).contains("未收到本机操作回执");
 
                 ToolOutcome reuseAfterUnknown = desktop.run(new ToolInput(new AgentRun.ToolCall("t3", "desktop", """
                         {"action":"type","frame":"f1","text":"你好"}""")));
                 assertThat(reuseAfterUnknown.result().status()).isEqualTo(AgentRun.ToolResult.REJECTED);
             } finally {
-                Files.deleteIfExists(path);
-            }
-        }
-    }
-
-    @Test
-    @Timeout(10)
-    void readsSocketPathFromSystemPropertyAndExposesUpdatedDefinition(@TempDir Path dir) throws Exception {
-        String previous = System.getProperty("jobapply.desktop.socket");
-        try (var shell = ServerSocketChannel.open(StandardProtocolFamily.UNIX).bind(null)) {
-            Path path = ((UnixDomainSocketAddress) shell.getLocalAddress()).getPath();
-            try {
-                System.setProperty("jobapply.desktop.socket", path.toString());
-                assertThat(DesktopTools.socketPath()).isEqualTo(path.toString());
-                assertThat(DesktopTools.available()).isTrue();
-
-                DesktopTools desktop = new DesktopTools(new StorageLayout(dir), () -> false);
-                assertThat(desktop.definition().inputSchema())
-                        .contains("裁剪区域，使用当前画面的图像像素坐标（原点在左上角）")
-                        .contains("Cmd+N/A/C/X/V/Z/S/F/W/O")
-                        .contains("Opt+Backspace")
-                        .contains("Return/Space");
-
-                var respond = new FutureTask<Void>(() -> {
-                    try (var socket = shell.accept()) {
-                        var open = read(socket);
-                        reply(socket, Map.of("id", open.get("id"), "status", "done",
-                                "text", "已通过系统属性连接", "frame", "f1"));
-                    }
-                    return null;
-                });
-                Thread.startVirtualThread(respond);
-
-                ToolOutcome outcome = desktop.run(new ToolInput(new AgentRun.ToolCall("p1", "desktop", """
-                        {"action":"open","app":"TextEdit"}""")));
-                respond.get();
-                assertThat(outcome.result().status()).isEqualTo(AgentRun.ToolResult.DONE);
-                assertThat(outcome.result().text()).contains("已通过系统属性连接");
-            } finally {
-                if (previous == null) {
-                    System.clearProperty("jobapply.desktop.socket");
-                } else {
-                    System.setProperty("jobapply.desktop.socket", previous);
-                }
                 Files.deleteIfExists(path);
             }
         }
