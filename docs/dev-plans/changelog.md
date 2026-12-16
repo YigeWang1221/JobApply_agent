@@ -1579,3 +1579,14 @@
 - Session 提供独立的 macOS 本机操作与停止接管。投递默认沿用 Playwright MCP。在「设置 → 通用」手动开启 Computer Use 后，Java 直连当前 Chrome，按目标页截图、发送键鼠动作并重新观察。投递循环不装配 Playwright MCP，连接失败不回退。原生控件可用结构化辅助，自绘面板按画面操作。
 - 本机桌面配置影响了首轮默认目录断言。隔离数据目录和配置后，Java 25 `mvn -B clean verify` 通过（单元 528、场景 1）。`npm run build`、`./appbuild/build.sh macos`、签名、DMG 校验和成品后端开关持久化检查通过。已更新本机 App。
 - 真实模型和两项实机验收、后段性能、Windows 和 Linux 打包未运行。验证条件与可复制提示见 [P-005 交接](P-005-handoff.md)。
+
+## 2026-12-16 · 清理历史测试遗毒并确立守底线测试结构
+
+- 日期：2026-12-16
+- 指令：清理 `P-006` 验收标准与代码库中的历史测试遗毒（假仿真器、手动脚本、样板单测），并同步更新文档，避免影响后续 AI 的工作风格。
+- 结果：
+  - 将 `backend/src/test/` 从 108 个 Java 文件（15,310 行）+ 30 个测试夹具精简为 **20 个文件（17 个守底线测试 + 3 个纯内存助手 `FakeChrome` / `TestStorage` / `TestClock`）**：删除 88 个冗余单测/假仿真器（`FakeBrowser`、`FakeFormScript`、`FakeFormScriptTest`、`FakePlaywrightMcpServer`、`FakeModelServer`、`FakeGitHubServer`、`*ManualCheck`、`ApplicationManualSmoke`、8 个 CRUD `@SpringBootTest`、26 个持久化/内存样板测试、`MemoryLedgerScenarioIT`）与 `backend/src/test/resources/` 全部 30 个假夹具。
+  - 将保留的 4 个底线测试（`PersonalPlaceholderTest`、`ApplicationComputerUseTest`、`DeleteSessionProjectTest`、`DesktopSessionTest`）改接纯内存 `FakeChrome`；清除 `src/main` 中 3 处已无调用方的测试专用重载（`BrowserSession(PlaywrightLaunch*)`、`AssetRegistry.register` 三参重载、`JobThreadService.awaitIdle(String, Duration)`）。
+  - 同步更新 `AGENTS.md`、`docs/system-design/architecture.md`、`docs/system-design/html/issues.html`、`dev-tree.md`（`P-006` 全部改为可观察行为验收）与 `docs/dev-plans/P-006-*.md`。
+- 验证：`cd backend && JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home JOBAPPLY_APP_CONFIG=/tmp/jobapply-test-no-app.yaml mvn -B clean verify` 退出码 0（156 项底线测试全过，0 失败 0 错误，总耗时 ~16s）。
+- 偏差：无。

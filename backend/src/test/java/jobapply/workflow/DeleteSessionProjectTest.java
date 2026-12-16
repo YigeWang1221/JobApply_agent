@@ -17,7 +17,7 @@ import jobapply.domain.LeadStatus;
 import jobapply.domain.Transition;
 import jobapply.persistence.TestStorage;
 import jobapply.tools.BrowserSession;
-import jobapply.tools.FakeBrowser;
+import jobapply.tools.FakeChrome;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -59,10 +59,9 @@ class DeleteSessionProjectTest {
         storage.write(storage.layout.agentRun(betaJob), "{}");
         storage.write(storage.layout.workersYaml(), "workers: 2\n");
 
-        FakeBrowser fake = FakeBrowser.create(dir.resolve("browser"));
-        fake.page("https://jobs.beta-demo.com/2", "Beta示例 招聘", "- heading \"Beta示例\" [level=1] [ref=e1]");
+        FakeChrome chrome = new FakeChrome("- heading \"Beta示例\" [level=1] [ref=e1]");
         GatedModel model = new GatedModel();
-        try (BrowserSession browser = new BrowserSession(fake.launch());
+        try (BrowserSession browser = new BrowserSession(chrome.launch());
              JobThreadService applications = new JobThreadService(storage.layout, storage.clock, browser,
                      () -> model, null);
              SessionRunner runner = new SessionRunner(storage.layout, storage.clock, browser, () -> model, null, null,

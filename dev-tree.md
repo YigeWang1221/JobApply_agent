@@ -221,3 +221,47 @@ ContextDoc: [harness](backend/src/main/java/jobapply/harness/CONTEXT.md) | [work
   Context: 在 docs/system-design/html/ 建 6 个独立单文件 HTML 页（总览、后端分层、Agent 运行时、端到端流程、状态与数据、问题与分歧），左图右详情面板，代码路径以当前代码为准；长期随代码更新。
   Code: docs/dev-plans/system-structure-html.md, docs/system-design/html/
   Verify: 浏览器打开各页导航/tabs/节点交互/暗色模式正常无报错；抽查代码路径真实存在；用户目测验收。
+
+## P-006 Computer Use 视觉感知与轨迹 RAG + 视频/多模态理解插件
+Design: [agent_runtime](docs/system-design/agent_runtime.md) | [memory](docs/system-design/memory.md) | [workflow](docs/system-design/workflow.md) | [ui](docs/system-design/ui.md) | [Skydive 调研](docs/reference/research-skydive.md) | [P-006-ComputerUseVisualRagAndVideo](docs/dev-plans/P-006-ComputerUseVisualRagAndVideo.md)
+Handoff: [P-006-handoff](docs/dev-plans/P-006-handoff.md)
+ContextDoc: [harness](backend/src/main/java/jobapply/harness/CONTEXT.md) | [tools](backend/src/main/java/jobapply/tools/CONTEXT.md) | [memory](backend/src/main/java/jobapply/memory/CONTEXT.md) | [config](backend/src/main/java/jobapply/config/CONTEXT.md) | [frontend](frontend/src/CONTEXT.md)
+
+### 第一部分：Computer Use 本地视觉感知、稳定回执与操作轨迹 RAG
+
+- [ ] **解耦 batch 回执与四段耗时埋点** <!-- id: P006-T01 -->
+  Context: 第一部分：把 batch 动作回执（已执行步数、停止步骤、原因及状态码）从 Frame 截图解耦，弹窗或文件选择框挡图时不再丢失进度；在 run-log.jsonl 按同源时钟补四段耗时（画面→命令就绪、就绪→开始、执行、输入结束→可用新图，不含画面与隐私内容）。
+  Code: docs/dev-plans/P-006-ComputerUseVisualRagAndVideo.md, backend/src/main/java/jobapply/tools/ChromeVision.java, backend/src/main/java/jobapply/tools/BrowserSession.java, backend/src/main/java/jobapply/tools/BrowserFillTools.java, backend/src/main/java/jobapply/persistence/RunLog.java
+  Verify: 弹窗/文件框挡图时工具结果仍准确回报已执行 N/M 步与停止原因，run-log.jsonl 产出四段同源时钟耗时且不含截图或隐私；mvn -B clean verify 退出码 0。
+
+- [ ] **内存短窗稳态采帧与目标级防重排（stale_context）** <!-- id: P006-T02 -->
+  Context: 第一部分：用内存短窗连续采帧与帧差稳定检测替代固定 220ms 盲等；坐标动作前核对帧代次、用户输入状态及目标邻域 patch diff，网页重排或用户介入时跳过旧坐标动作并返回 skipped / stale_context + 已执行步数 + 最新画面。
+  Code: docs/dev-plans/P-006-ComputerUseVisualRagAndVideo.md, backend/src/main/java/jobapply/tools/ChromeVision.java, backend/src/main/java/jobapply/tools/BrowserFillTools.java, backend/src/main/java/jobapply/tools/CONTEXT.md
+  Verify: 真实页面稳定后可早于 220ms 交帧、展开动效时不再截半成品图，目标区重排或用户介入时跳过旧坐标动作并返回 skipped/stale_context + 新图；mvn -B clean verify 退出码 0。
+
+- [ ] **局部视觉有效性信号与视觉打转检测** <!-- id: P006-T03 -->
+  Context: 第一部分：写动作前后算目标邻域及视口变化量，无明显变化时在工具回执中给模型客观提示；为内存帧计算轻量感知指纹（dHash）并接入 LoopDetector / LoopReminderPlugin，识别坐标微调下的视觉死循环（回到 t-2/t-3 状态）。
+  Code: docs/dev-plans/P-006-ComputerUseVisualRagAndVideo.md, backend/src/main/java/jobapply/harness/plugins/LoopDetector.java, backend/src/main/java/jobapply/harness/plugins/LoopReminderPlugin.java, backend/src/main/java/jobapply/tools/ChromeVision.java, backend/src/main/java/jobapply/harness/CONTEXT.md
+  Verify: 点偏或控件无响应时工具回执带出画面无变化提示，连续微调坐标视觉打转时触发 LoopReminderPlugin 提醒（帧指纹仅留内存不落盘）；mvn -B clean verify 退出码 0。
+
+- [ ] **高摩擦轨迹蒸馏与主动操作 RAG 闭环** <!-- id: P006-T04 -->
+  Context: 第一部分：从 runs/*.json 与 run-log.jsonl 自动筛出高摩擦后成功脱困片段，由现有 LLM 提炼为脱敏操作经验卡并复用 multilingual-e5-small 入库（严禁截图/C 级明文）；在插件层实现进页预检与卡壳（无效点击/stale_context/视觉打转）救援检索双时机主动注入。
+  Code: docs/dev-plans/P-006-ComputerUseVisualRagAndVideo.md, backend/src/main/java/jobapply/memory/ExperienceIndex.java, backend/src/main/java/jobapply/memory/ExperienceSources.java, backend/src/main/java/jobapply/memory/ExperienceModel.java, backend/src/main/java/jobapply/harness/plugins/JobPagePlugin.java, backend/src/main/java/jobapply/memory/CONTEXT.md
+  Verify: 真实投递日志能筛出高摩擦脱困片段并生成脱敏经验卡入库（不含截图与 C 级明文），再次进同类页或触发卡壳时主动检索注入上下文；mvn -B clean verify 退出码 0，并完成真实招聘页对比验收。
+
+### ──────── 第二部分：面向非视频 / 纯文本模型的视频与多模态理解插件 ────────
+
+- [ ] **本地关键帧提取与时间轴拼图底座** <!-- id: P006-T05 -->
+  Context: 第二部分：实现本地视频/帧序列按场景变化与帧差去重抽关键帧、生成带时间戳的 Contact Sheet 拼图与按时间段放大取帧（临时产物仅在内存或即用即清目录，不落盘 Base64），并预留可选本地音轨转写（ASR）通道与优雅降级。
+  Code: docs/dev-plans/P-006-ComputerUseVisualRagAndVideo.md, backend/src/main/java/jobapply/tools/CONTEXT.md, backend/src/main/java/jobapply/harness/CONTEXT.md
+  Verify: 对本机真实短片可按场景变化抽帧并产出带时间戳拼图与按段放大帧，ASR 不可用时平滑退回纯画面模式，临时文件用完即清；mvn -B clean verify 退出码 0。
+
+- [ ] **按模型能力自动分流的多模态理解插件** <!-- id: P006-T06 -->
+  Context: 第二部分：实现按主模型能力自动分流的多模态理解 Harness 插件——支持静图的模型（如 deepseek-v4.1-flash）直接接收关键帧拼图与时间轴，纯文本模型走 ModelRegistry 新增的可选 vision 辅助模型转译为带时间戳的结构化视觉摘要，不改 AgentLoopEngine 主循环骨架。
+  Code: docs/dev-plans/P-006-ComputerUseVisualRagAndVideo.md, backend/src/main/java/jobapply/config/ModelRegistry.java, backend/src/main/java/jobapply/config/ModelSettingsService.java, backend/src/main/java/jobapply/harness/CONTEXT.md, frontend/src/pages/ModelSettings.tsx
+  Verify: 设置页可配置可选 vision 用途，静图主模型（如 deepseek-v4.1-flash）直收关键帧拼图，纯文本主模型经 vision 辅助模型转译拿到带时间戳摘要；mvn -B clean verify 与 frontend npm run build 退出码 0。
+
+- [ ] **双场景接入（Session 视频分析 + Computer Use 动态采样）** <!-- id: P006-T07 -->
+  Context: 第二部分：接入两大场景——① Session 视频文件分析工具（面试录屏、宣讲会、作品 Demo、页面复现录屏）；② Computer Use 按需短时动态采样观察（2–3 秒内浓缩 before→peak→settled 关键帧捕捉瞬态弹窗/动画，不拖慢常规动作）。
+  Code: docs/dev-plans/P-006-ComputerUseVisualRagAndVideo.md, backend/src/main/java/jobapply/tools/ChromeVision.java, backend/src/main/java/jobapply/tools/BrowserTools.java, backend/src/main/java/jobapply/tools/CONTEXT.md, frontend/src/CONTEXT.md
+  Verify: mvn -B clean verify 与 frontend npm run build 退出码 0；用户实机分别用 deepseek-v4.1-flash 与纯文本+vision 辅助模型跑通 Session 视频理解与 Computer Use 动态观察，临时文件自动清理。

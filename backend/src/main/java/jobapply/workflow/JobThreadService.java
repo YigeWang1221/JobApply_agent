@@ -841,14 +841,9 @@ public final class JobThreadService implements AutoCloseable {
 
     // ---- 等待、关闭、并发数 ----
 
-    /** 等所有 Job 线程（在跑的和排队的）都结束（手动试跑、测试用）。超时返回 false。 */
+    /** 等所有 Job 线程（在跑的和排队的）都结束。超时返回 false。 */
     public synchronized boolean awaitIdle(Duration timeout) {
         return awaitUntil(runs::isEmpty, timeout);
-    }
-
-    /** 等这个 Job 的线程结束（不在跑也不在排队）。超时返回 false。 */
-    public synchronized boolean awaitIdle(String jobId, Duration timeout) {
-        return awaitUntil(() -> !runs.has(jobId), timeout);
     }
 
     /** 调用方持有锁；运行结束、排队时停下都会 {@code notifyAll}。 */

@@ -62,3 +62,5 @@ JobApply_Agent/
 **派生文件异步生成**：`JobLedger` 写完 `job.md` 和事件后只登记变化，`session.md` 的 tags / jobs 与 `tracker/*`、`jobs-index.md`、`exports/applications.csv`、复盘汇总由 `DerivedFiles` 在 `StorageLock.WRITES` 锁外去抖（约 300 ms）异步生成，最后写文件时才进锁。
 
 **一次性存储迁移**：应用启动时（选好数据位置以后）`StorageMigration` 把旧格式改成新格式（C019 前的 `plan` → `state.steps`、note 前缀 → `kind`、没有状态的工具结果补状态、没有 `lastPage` 的已投递提示补 `showsSubmitted`、只有 Markdown 的填写报告生成 `fill-report.json`），幂等，改前把原文件备份进 `storage/.migrations/<时间>/`；读的代码里不再留兜底分支。
+
+**测试目录边界（2026-12-16 精简）**：`backend/src/test/` 仅保留守 `dev-limit.md` 与数据防损底线的精准测试（`SubmitGuard` / `BrowserToolPolicy` / `FieldClassGuard` / `SnapshotRedactor` / `PersonalPlaceholder` / `CdpConnection` / `ApplicationComputerUse` / `DesktopTools` / `DesktopSession` / `SkillScriptRunner` / `SkillLibrary` / `DeleteSessionProject` / `EnvFile` / `ChatGptTokenStore` / `ChatGptIdToken` / `StateValue` / 启动零副作用），不维护假浏览器/假服务端仿真器、假表单夹具、手动测试脚本或 CRUD 样板单测。

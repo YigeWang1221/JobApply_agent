@@ -69,15 +69,6 @@ public final class BrowserSession implements AutoCloseable {
     private volatile BrowserEngine engine;
     private Consumer<BrowserState> listener = ignored -> {};
 
-    /** 单驱动入口供既有测试与手动检查使用。 */
-    public BrowserSession(PlaywrightLaunch launch) {
-        this(launch, Map::of);
-    }
-
-    public BrowserSession(PlaywrightLaunch launch, Supplier<Map<String, String>> secrets) {
-        this(null, () -> launch, secrets, false);
-    }
-
     public BrowserSession(BrowserLaunch chrome) {
         this(chrome, Map::of);
     }

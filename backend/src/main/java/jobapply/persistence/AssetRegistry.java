@@ -135,11 +135,6 @@ public final class AssetRegistry {
         return path;
     }
 
-    /** 登记成通用资料（测试和旧调用方用）。 */
-    public Registered register(String originalName, String type, byte[] content) {
-        return register(originalName, type, content, GENERAL, "");
-    }
-
     /**
      * 保存原件并登记，说明先留空（轻量分析之后再用 {@link #describe(String, String)} 写入）。
      *
