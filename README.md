@@ -20,7 +20,7 @@ JobApply 用 **Project** 组织求职方向与资料，用 **Session** 保存调
 
 ### 岗位工作台完成简历匹配与填写
 
-申请 Agent 在工作台中比较已有简历与当前 JD，给出匹配排名和修改建议。用户确认简历后，默认按页面结构快照填写。开启 Computer Use 后，模型从申请页的第一张画面开始决定下一步，用 `computer_use` 按图点击、滚动或输入，再观察变化。两种模式都支持标准表单控件、日期、级联选项和编号上传。工作台用实际读回的值核对填写结果，并把仍需确认的项目列入报告。多份申请各自保留对话。
+申请 Agent 在工作台中比较已有简历与当前 JD，给出匹配排名和修改建议。用户确认简历后，默认按 Playwright MCP 结构快照填写；开启 Computer Use 后走纯视觉路线——用 `computer_use` 的 `overview` 看全页概览、`scroll_to` 直跳区块、`batch` 一次执行一屏内的连续点击与输入，批尾自动稳定抓图核对（文件上传走 `browser_file_upload`，C 级 `{KEY}` 走 `browser_type`）。工作台按读回结果维护填写报告，多份申请各自独立运行。
 
 JobApply 将简历选择放在工作台，是因为匹配结论属于具体岗位：同一个 Session 可以找到多个岗位，但每个岗位需要的经历重点和简历版本不同。工作台在材料准备阶段延迟打开招聘页面，直到需要浏览器操作时再建立标签页；选定的简历立即进入本次文件清单，下一次工具调用即可上传。
 
@@ -47,7 +47,7 @@ flowchart LR
     tools --> handoff["ask_user / finish：保存并交回用户"]
 ```
 
-`AgentLoopEngine` 每轮调用模型，依次执行工具调用，再把结果送入下一轮。`AgentLauncher` 统一装配调研、本机操作、申请、后续及子任务。外置 Mode（`session`、`desktop`、`apply`、`followup` 以及 `web-research`、`reflect`、`portal-check`、`resume-match`、`interview-prep`）用 frontmatter 声明工具集、插件和是否需要岗位，用模板提供开场白、压缩摘要提示词与查状态任务文本。`SubagentExecutor` 隔离深度受限的单向子任务。浏览器错误作为工具结果返回，供模型调整操作。
+`AgentLoopEngine` 每轮调用模型，依次执行工具调用，再把结果送入下一轮。`AgentLauncher` 统一装配调研、本机操作、申请、后续及子任务。外置 Mode（`session`、`apply`、`followup` 以及 `web-research`、`reflect`、`portal-check`、`resume-match`、`interview-prep`，其中本机操作以 `DesktopPlugin` 挂载进 `session`）用 frontmatter 声明工具集、插件和是否需要岗位，用模板提供开场白、压缩摘要提示词与查状态任务文本。`SubagentExecutor` 隔离深度受限的单向子任务。浏览器错误作为工具结果返回，供模型调整操作。
 
 `PluginChain` 在上下文、响应和结束等钩子上挂接通用能力：`UsagePlugin` 记录每次调用的 Token 与缓存命中，`CompactionPlugin` 在上下文达到设定阈值（默认占窗口的 80%）或模型报超长时生成摘要锚点（原始对话完整保留），`EndingPlugin` 统一处理到达工具上限、用户停止与正常结束时的收尾说明。模型输出以流式方式推送，正文与思考在界面上逐字出现，整段收完后再落盘并执行工具。
 
@@ -127,7 +127,23 @@ flowchart TB
 | 开关 | Chrome 连接方式 | 投递工作台 |
 | --- | --- | --- |
 | 关闭（默认） | Playwright MCP | 使用结构快照、控件引用与表单工具，模型不接收浏览器截图 |
-| 手动开启 | Java 通过 WebSocket 直连 Chrome CDP | 模型从首屏开始看图，用 `computer_use` 操作并核对结果。此模式不启动或调用 Playwright |
+| 手动开启 | Java 通过 WebSocket 直连 Chrome CDP | 纯视觉主线：模型通过 `computer_use`（`overview` 全页概览、`scroll_to` 纵向直跳、`batch` 批动作与单步键鼠）操作并核对，仅保留 `browser_file_upload` 与限定 C 级 `{KEY}` 的 `browser_type`，不启动或调用 Playwright |
+
+#### 实测效率对比：Playwright MCP vs Chrome Computer Use
+
+基于本机脱敏投递日志（`runs/*.json`，`base64_hits = 0`）统计。在为 Chrome Computer Use 引入 **`overview` 全页概览 + `scroll_to` 直跳 + `batch` 批动作 + `512k` 上下文窗口**后，模型轮次与 Token 消耗相比初版单步视觉及传统 Playwright MCP 均明显下降：
+
+| 方案与口径 | 模型轮数 | 工具调用 | Token 消耗 | 上下文 / 压缩 | 端到端耗时 |
+| --- | ---: | ---: | ---: | --- | --- |
+| Playwright MCP（历史完整填表 `n=23` 中位数） | 56 轮 | 63 次 | 2.56M | 默认窗口 | — |
+| Playwright MCP（同 Moka 站单次） | 33 轮 | 40 次 | 1.24M | 默认窗口 | — |
+| Computer Use 初版（Moka 从零填 10+ 卡片，单步 + 128k） | 394 轮 | 398 次 | 27.22M | 128k / 压缩 1 次 | ~25 分钟 |
+| **Computer Use 优化版（Moka 差异核对 + 修补 + 保存回读，512k）** | **21 轮** | **25 次** | **0.77M** | **46k / 512k（0 次）** | **~5 分钟** |
+
+- **效率变化**：相对 Playwright 历史中位数，轮数 **↓ 62.5%**、工具调用 **↓ 60.3%**、Token **↓ 69.8%**（对比同 Moka 站 Playwright 亦下降 ~37%）；相对 Computer Use 初版，`overview` + `scroll_to` + `batch` 消除大量盲滚与空转 `observe`，耗时从 **~25 分钟降至 ~5 分钟**，Token 从 **27.22M 降至 0.77M**。
+- **轻量与隐私**：截图仅在内存中随当轮请求流转，不落盘 Base64；优化版单次运行日志仅 **114 KB**（初版 394 轮亦仅 914 KB），后端 JVM（`-Xmx384m`）常驻内存稳定在 ~600 MB。
+
+> 口径说明：Playwright 基线取自本机 42 次历史运行中的 23 次完整填表（覆盖 Moka、得物、飞书、小红书、B 站、网易、牛客等）；Computer Use 初版为空白简历从零填写 10+ 张卡片，优化版为同页差异核对、定点修正与重载回读，后续将补充空白新站完全同口径对比。
 
 **切换前先停止正在运行的投递，或等它结束。** 浏览器仍在执行调用时也无法切换。成功切换后，JobApply 保存设置、断开旧连接并清除标签页绑定，Chrome 中的页面保持打开。要接着填已有表单，在工作台点「把标签页交给 Agent」，重新选择那一页。连接失败时会显示原因，不会自动切换驱动。
 
@@ -204,8 +220,9 @@ JobApply 用 Markdown 与 YAML 保存资料和岗位记录，用 JSON / JSONL �
 
 **P-005 本机 Computer Use**（[计划](docs/dev-plans/P-005-LocalComputerUse.md) · [验证记录](docs/dev-plans/P-005-handoff.md)）
 
-- 在 Session 选择「本机操作」控制 macOS 原生窗口。若要在岗位工作台看图操作 Chrome，单独在设置中开启 Computer Use。
-- 在同一安装包验证两种 Chrome 驱动互斥。两项视觉任务都要核实模型收到图像、使用对应画面执行坐标动作并检查新结果。Chrome 还需验证后台标签页、字段读回和提交前停下。
+- Chrome 侧走纯视觉主线：通过 Java 25 WebSocket 直连日常 Chrome CDP，提供 `overview` 全页概览、`scroll_to` 纵向直跳、`batch` 批动作与动作后稳定抓图，移除冲突的 DOM 填表工具，保留编号上传与 C 级 `{KEY}` 通道；已通过真实投递实测（优化后 21 轮 / 0.77M tokens / ~5 分钟，日志 114 KB 且 `base64_hits = 0`）。
+- macOS 侧以 `DesktopPlugin` 挂载进统一 `session` Mode，保留简历/搜索/记忆能力；已修复自身点击误判接管，待真机复测原生应用。
+- 同安装包内与 Playwright MCP 互斥切换（运行期 409 保护）。
 
 两条底线保持不变：最终提交始终由用户完成，C 级敏感字段在模型上下文中只以 `{KEY}` 占位符出现。任务状态见 [dev-tree.md](dev-tree.md)。
 

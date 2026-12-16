@@ -182,7 +182,7 @@ ContextDoc: [agents](backend/src/main/java/jobapply/agents/CONTEXT.md) | [harnes
 
 ### 1. 止血与两端核心跑通
 
-- [ ] **清理无关噪音并打通 Chrome Computer Use** <!-- id: P005-T01 -->
+- [x] **清理无关噪音并打通 Chrome Computer Use** <!-- id: P005-T01 -->
   Context: 第一刀+第二刀·Chrome（以现有 P005 底层为 Base）：还原无关噪音（10 个 SKILL.md、未测 Win/Linux 脚本、browser_visual 残留、AnthropicChatModel OFF、过宽 IMAGE_ECHO）；改造 visual.js/ChromeVision/ChromeSession/BrowserToolPolicy，输出清晰截图、仅精准遮密码与真 C 级框、点击前 1 次硬提交检查、统一 crop/点击坐标、放开 Cmd+A/C/X/V/Z 与普通按钮/图标按钮；修正多模态协议与弹窗时序，保 {KEY} 占位符与编号上传。
   Code: docs/dev-plans/P-005-LocalComputerUse.md, backend/src/main/resources/browser/visual.js, backend/src/main/java/jobapply/tools/ChromeVision.java, backend/src/main/java/jobapply/tools/ChromeSession.java, backend/src/main/java/jobapply/harness/policies/BrowserToolPolicy.java, backend/src/main/java/jobapply/config/ChatGptResponsesChatModel.java
   Verify: 用户监控下，在日常 Chrome 真实招聘页（另一标签页在前台时）由真实多模态模型看到清晰画面、按坐标操作自绘控件与输入、读回核对并停在提交前，无串页与误拦截。
@@ -194,7 +194,7 @@ ContextDoc: [agents](backend/src/main/java/jobapply/agents/CONTEXT.md) | [harnes
 
 ### 2. 架构收口与双场景验收
 
-- [ ] **架构瘦身、插件化收口与精准底线测试** <!-- id: P005-T03 -->
+- [x] **架构瘦身、插件化收口与精准底线测试** <!-- id: P005-T03 -->
   Context: 第三刀（真机跑通后收口）：合并重复的 apply.md 与 apply-computer-use.md（Plugin 按驱动动态注入简短指引）；抽出 PlaywrightSession/ChromeSession 公共层；把 desktop 从 SessionRunner 割裂状态机拆薄并以串行插件/工具接入 Session（保留简历/搜索/记忆）；按用户确认将 Computer Use 设为默认主力驱动、Playwright MCP 保留为设置备选；只留精准守底线测试。
   Code: docs/dev-plans/P-005-LocalComputerUse.md, backend/src/main/resources/modes/apply.md, backend/src/main/java/jobapply/tools/BrowserSession.java, backend/src/main/java/jobapply/workflow/SessionRunner.java, backend/src/main/java/jobapply/agents/BaseAgent.java
   Verify: apply Mode 只剩一份主干、Session 无需切孤岛模式即可串行调用本机操作、Playwright/CDP 切换互斥清晰；mvn -B clean verify 与 npm run build 退出码 0。
@@ -206,7 +206,7 @@ ContextDoc: [agents](backend/src/main/java/jobapply/agents/CONTEXT.md) | [harnes
 
 ### 3. 后段性能评估
 
-- [ ] **纯视觉 Computer Use 提速（收口、批动作、Overview）** <!-- id: P005-T05 -->
+- [x] **纯视觉 Computer Use 提速（收口、批动作、Overview）** <!-- id: P005-T05 -->
   Context: 按首轮 394 轮实机基线走纯视觉路线：1）收口工具（Computer Use 模式下移除 browser_fill_form/select_option/set_date，填表统一走 computer_use，仅保留 browser_file_upload 与限 C 级 {KEY} 的 browser_type）；2）computer_use 支持 actions[] 批动作（逐项底线检查、首错即停）与批尾约 220ms 稳定等待；3）新增纯视觉 overview 全页脱敏缩略图（带 scrollY 标尺）与 scroll_to 纵向直跳，确认历史截图仅保留最新一轮。
   Code: docs/dev-plans/P-005-LocalComputerUse.md, docs/dev-plans/P-005-handoff.md, backend/src/main/resources/browser/visual.js, backend/src/main/java/jobapply/tools/ChromeVision.java, backend/src/main/java/jobapply/tools/BrowserTools.java, backend/src/main/java/jobapply/tools/BrowserFillTools.java, backend/src/main/java/jobapply/harness/policies/BrowserToolPolicy.java, backend/src/main/java/jobapply/harness/plugins/JobPagePlugin.java
   Verify: 后端构建与相关单测通过；真实长表单投递中可单轮批动作填多框、overview+scroll_to 跳转且不再双轨冲突，轮次显著低于 394 轮基线。

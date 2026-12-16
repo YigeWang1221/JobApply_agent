@@ -66,7 +66,7 @@
 | 设置 → 通用 → 投递时使用 Computer Use | 所有 Chrome 任务的连接 | 投递工作台 |
 | --- | --- | --- |
 | 关闭（默认） | `@playwright/mcp` 0.0.83 连接当前 Chrome | 沿用原投递提示词、结构快照与表单工具。不向模型发送浏览器截图，不提供 `computer_use` |
-| 用户手动开启 | Java 25 通过 WebSocket 直连 Chrome DevTools Protocol（CDP） | `computer_use` 从首屏开始观察、操作、再观察，结构化工具辅助读写。不启动 Playwright 进程，不注册或调用其工具 |
+| 用户手动开启 | Java 25 通过 WebSocket 直连 Chrome DevTools Protocol（CDP） | 纯视觉主线：`computer_use` 提供首屏观察、`overview` 全页概览、`scroll_to` 纵向直跳、`batch` 批动作与单步键鼠，仅保留 `browser_file_upload` 与限定 C 级 `{KEY}` 的 `browser_type`；不启动或调用 Playwright |
 
 调研、后续、官网核验与查状态使用同一套连接，保持只读，不提供视觉或填写工具。驱动出错时明确说明原因，不自动切换。Session 的「本机操作」不受该开关影响。
 
@@ -78,11 +78,11 @@
 
 ### 模型如何观察和操作
 
-开启 Computer Use 后，投递工作台在打开申请页后的首次模型请求就附上画面、尺寸、`frame` 和辅助信息。模型按观察结果决定下一步，使用 `computer_use` 的 `observe`、`move`、`click`、`double_click`、`drag`、`scroll`、`type` 或 `key`。坐标以所见图像左上角为原点，动作绑定最新 `frame`。系统将截图（`Page.captureScreenshot`）和鼠标键盘事件（`Input`）送到同一目标页，不占用桌面鼠标。每次动作和结构化写入后重新观察。
+开启 Computer Use 后，投递工作台在打开申请页后的首次模型请求就附上画面、尺寸、`frame` 和辅助信息。模型按观察结果决定下一步，使用 `computer_use` 的 `observe`、`overview`、`scroll_to`、`batch`、`move`、`click`、`double_click`、`drag`、`scroll`、`type` 或 `key`。坐标以所见图像左上角为原点，动作绑定最新 `frame`（`overview` 与 `scroll_to` 除外）。系统将截图（`Page.captureScreenshot`）和鼠标键盘事件（`Input`）送到同一目标页，不占用桌面鼠标；写动作与批动作末尾短暂等待渲染稳定后自动抓回新画面。
 
 ### 怎样核对填写结果
 
-开启 Computer Use 后，辅助功能树（AX）快照与控件读回用于定位、遮蔽、判断提交风险和核对结果。标准控件、日期、级联选择、编号上传与 C 级占位符由专用工具处理。敏感区域无法可靠遮蔽时说明原因，只提供可安全返回的局部画面或结构信息，必要时交给用户。动作回执只说明执行情况。`FillEvent` 和 `ApplicationState` 按实际读回记录核实结果、值和来源，无法核实的项目列入填写报告。
+开启 Computer Use 后，辅助功能树（AX）快照与控件读回用于定位、遮蔽、判断提交风险和核对结果。为避免 DOM 写操作与视觉焦点冲突，页面填写统一走 `computer_use`；仅文件上传保留 `browser_file_upload`（按编号），C 级 `{KEY}` 占位符保留 `browser_type`。`FillEvent` 和 `ApplicationState` 按实际读回记录核实结果、值和来源，无法核实的项目列入填写报告。
 
 ### 中断后如何继续
 

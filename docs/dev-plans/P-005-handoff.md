@@ -86,3 +86,19 @@
   - 前端：`cd frontend && npm run build` → 退出码 0。
   - 后端：`cd backend && JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home JOBAPPLY_APP_CONFIG=/tmp/jobapply-test-no-app.yaml mvn -B clean verify` → 542 个单元测试 + 1 个 `*IT` 场景测试全过（0 失败，0 错误，退出码 0）。
   - macOS 全量打包（`./appbuild/build.sh macos`）与 V6/V7 实机复测：未运行。
+
+## 2026-12-15 T05 纯视觉优化实测对比（脱敏日志统计）
+
+基于本机真实求职投递日志（`runs/*.json`，严格脱敏，`base64_hits = 0`），验证引入 **`overview` + `scroll_to` + `batch` + `512k` 上下文窗口**后的效率变化：
+
+| 方案与测试口径 | 模型轮数 | 工具调用 | Token 消耗 | 上下文与压缩 | 端到端耗时 |
+| --- | ---: | ---: | ---: | --- | --- |
+| Playwright MCP（历史完整填表 `n=23` 中位数） | 56 轮 | 63 次 | 2.56M | 默认窗口 | — |
+| Playwright MCP（同 Moka 站单次记录） | 33 轮 | 40 次 | 1.24M | 默认窗口 | — |
+| Computer Use 初版（Moka 从零填 10+ 卡片，单步 + 128k） | 394 轮 | 398 次 | 27.22M | 128k，触发 1 次压缩 | ~25 分钟 |
+| **Computer Use 优化版（Moka 差异核对 + 修补 + 保存回读，512k）** | **21 轮** | **25 次** | **0.77M** (`772,857`) | 46k / 512k（9%，0 次压缩） | **~5 分钟** |
+
+- **对比 Playwright 历史中位数（`n=23`）**：模型轮数 `56 → 21`（↓ 62.5%）、工具调用 `63 → 25`（↓ 60.3%）、Token `2.56M → 0.77M`（↓ 69.8%）；对比同 Moka 站 Playwright 单次记录分别下降 36.4% / 37.5% / 37.8%。
+- **对比 Computer Use 初版**：消除大量逐屏盲滚（初版 65 次 `scroll`）与空转看图（初版 92 次 `observe`），端到端耗时由 ~25 分钟降至 ~5 分钟，Token 由 27.22M 降至 0.77M。
+- **资源与隐私**：截图仅内存流转不落盘 Base64；本次运行日志仅 `114 KB`（初版 394 轮 914 KB），后端 JVM（`-Xmx384m`）常驻内存稳定在 ~600 MB。
+- **口径说明**：Playwright 基线统计自本机 42 次历史运行中的 23 次完整填表（覆盖 Moka、得物、飞书招聘、小红书、B 站、网易、牛客等）；Computer Use 初版为空白在线简历从零填 10+ 张卡片，优化版为同页差异核对、定点修正与重载回读验证，后续可在空白新站补充完全同口径对比。
