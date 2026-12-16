@@ -1,6 +1,6 @@
 # P-006 · Computer Use 视觉感知与轨迹 RAG + 视频/多模态理解插件
 
-2026-12-16 · 分支 `feat/P-006-cu-visual-video-rag` · 进度见[任务树](../../dev-tree.md)，交接与验证记录见[交接](P-006-handoff.md)。
+2026-12-16 · 分支 `P006` · 进度见[任务树](../../dev-tree.md)，交接与验证记录见[交接](P-006-handoff.md)。
 
 依据包括[开发边界](../../dev-limit.md)、[Skydive 桌面控制调研](../reference/research-skydive.md)、[P-005 交接与基线](P-005-handoff.md)、[运行时设计](../system-design/agent_runtime.md)、[记忆与 RAG 设计](../system-design/memory.md)、[工作流设计](../system-design/workflow.md)与[界面设计](../system-design/ui.md)。
 
