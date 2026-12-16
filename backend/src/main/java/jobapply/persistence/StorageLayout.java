@@ -355,6 +355,19 @@ public record StorageLayout(Path root) {
         return reviewDir().resolve("companies");
     }
 
+    /**
+     * 操作经验卡（P-006 T04）{@code review/operations/<site>.md}：从投递日志蒸馏的脱敏控件经验，一个站点一个文件，
+     * 用户可以直接改或删。{@code site} 是去掉子域名的站点（例如 {@code mokahr.com}）。
+     */
+    public Path reviewOperationsDir() {
+        return reviewDir().resolve("operations");
+    }
+
+    /** 蒸馏过的片段清单（只有编号和运行文件指纹）{@code cache/rag/operations.json}：删掉后按卡片里的编号去重。 */
+    public Path operationLedger() {
+        return ragIndexDir().resolve("operations.json");
+    }
+
     /** 按公司汇总的文件；公司名里字母、数字、汉字以外的字符换成 {@code -}，不会越出目录。 */
     public Path reviewCompany(String company) {
         return reviewCompaniesDir().resolve(companySlug(company) + ".md");

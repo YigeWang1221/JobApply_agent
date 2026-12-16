@@ -176,6 +176,27 @@ public final class ExperienceIndex implements AutoCloseable {
         return format(search(query));
     }
 
+    /**
+     * 操作经验卡检索（P-006 T04，给 {@code OperationExperiencePlugin} 主动注入）：只看 {@code operation} 类型，同站点的排前面；
+     * {@code sameSiteOnly} 时只要同站点的。嵌入模型没下载时不在这里触发下载，直接用关键词；还没有卡片时返回空。
+     */
+    public List<Hit> operations(String text, String site, boolean sameSiteOnly, int limit) {
+        if (text == null || text.isBlank() || !sources.hasOperations()) {
+            return List.of();
+        }
+        Query query = new Query(text, null, null, ExperienceSources.OPERATION, Query.MAX_LIMIT);
+        Result result = model.state() == ExperienceModel.State.ABSENT ? keyword(query, "嵌入模型还没下载") : search(query);
+        List<Hit> same = new ArrayList<>();
+        List<Hit> other = new ArrayList<>();
+        for (Hit hit : result.hits()) {
+            (site != null && site.equals(hit.metadata().get("site")) ? same : other).add(hit);
+        }
+        if (!sameSiteOnly) {
+            same.addAll(other);
+        }
+        return same.stream().limit(Math.max(1, limit)).toList();
+    }
+
     /** 最近一次更新索引出的错；没有时为 null。 */
     public String lastError() {
         return lastError;

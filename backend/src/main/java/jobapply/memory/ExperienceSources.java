@@ -28,7 +28,8 @@ import jobapply.persistence.StorageLayout;
 /**
  * 经验检索读哪些文件、怎么切成片段（C022）：各工作台的轮次复盘 {@code jobs/*}{@code /rounds/*.md}、填写报告
  * {@code jobs/*}{@code /fill-report.md}（只取「字段」表：表单问题和当时填的回答），以及 {@code review/questions.md}、
- * {@code review/companies/*.md}。Session 对话、profile 和密钥文件不在这里。
+ * {@code review/companies/*.md}，以及操作经验卡 {@code review/operations/*.md}（P-006 T04，{@link OperationDistiller} 蒸馏）。
+ * Session 对话、profile 和密钥文件不在这里。
  * <p>
  * 每个片段带出处：工作台（job、project）、公司、岗位、阶段、类型、日期、文件路径。片段按标题切，长的按行再切，
  * 表格切开时每段都带表头。
@@ -39,7 +40,9 @@ final class ExperienceSources {
     static final String FILL_REPORT = "fill_report";
     static final String QUESTION_BANK = "question_bank";
     static final String COMPANY_REVIEW = "company_review";
-    static final Set<String> TYPES = Set.of(ROUND, FILL_REPORT, QUESTION_BANK, COMPANY_REVIEW);
+    /** 操作经验卡（P-006 T04）：一张卡一个片段，出处带 {@code site}。 */
+    static final String OPERATION = "operation";
+    static final Set<String> TYPES = Set.of(ROUND, FILL_REPORT, QUESTION_BANK, COMPANY_REVIEW, OPERATION);
     /** 一个片段最多多少字：e5 最多看 512 个词元，中文大致一字一个。 */
     private static final int MAX_CHARS = 600;
     private static final Set<String> WRITTEN = Set.of("oa", "written-test", "assessment");
@@ -70,7 +73,8 @@ final class ExperienceSources {
         int n = rel.getNameCount();
         if (rel.startsWith("review")) {
             return n == 2 && rel.getFileName().toString().equals("questions.md")
-                    || n == 3 && rel.getName(1).toString().equals("companies");
+                    || n == 3 && rel.getName(1).toString().equals("companies")
+                    || n == 3 && rel.getName(1).toString().equals("operations");
         }
         if (!rel.startsWith("projects") || n < 5 || !rel.getName(2).toString().equals("jobs")) {
             return false;
@@ -86,6 +90,7 @@ final class ExperienceSources {
             out.add(layout.reviewQuestions());
         }
         out.addAll(list(layout.reviewCompaniesDir()));
+        out.addAll(list(layout.reviewOperationsDir()));
         for (Path project : list(layout.projectsDir(), Files::isDirectory)) {
             for (Path job : list(project.resolve("jobs"), Files::isDirectory)) {
                 if (Files.isRegularFile(job.resolve("fill-report.md"))) {
@@ -95,6 +100,11 @@ final class ExperienceSources {
             }
         }
         return out;
+    }
+
+    /** 有没有操作经验卡（主动注入前先看一眼，没有就不检索）。 */
+    boolean hasOperations() {
+        return !list(layout.reviewOperationsDir()).isEmpty();
     }
 
     String relative(Path file) {
@@ -113,7 +123,14 @@ final class ExperienceSources {
         String jobPhase = "";
         if (relative.startsWith("review/")) {
             body = withoutGenerated(text);
-            if (relative.equals("review/questions.md")) {
+            if (relative.startsWith("review/operations/")) {
+                // 卡片里的片段编号注释只给蒸馏去重用，不进索引
+                body = body.lines().filter(line -> !line.startsWith("<!--")).collect(Collectors.joining("\n"));
+                String site = rel.getFileName().toString().replaceFirst("\\.md$", "");
+                meta.put("type", OPERATION);
+                meta.put("site", site);
+                title = "操作经验 · " + site;
+            } else if (relative.equals("review/questions.md")) {
                 meta.put("type", QUESTION_BANK);
                 title = "常考题库";
             } else {

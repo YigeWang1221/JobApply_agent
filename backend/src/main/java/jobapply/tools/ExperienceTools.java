@@ -15,7 +15,8 @@ public final class ExperienceTools {
             .description("Search the user's past application experience across all workspaces and projects: "
                     + "interview / OA round records and reviews (questions asked, how the user answered, "
                     + "feedback, lessons), the question bank, per-company review summaries, and fill reports "
-                    + "(form questions and the answers given before). Use it when answering open questions or "
+                    + "(form questions and the answers given before), and operation cards (type operation: how a "
+                    + "tricky page control was finally handled before, distilled from past runs). Use it when answering open questions or "
                     + "writing a cover letter (find how similar questions were answered before), and when "
                     + "preparing an OA or interview (find questions this company or this kind of role asked). "
                     + "query is natural language, Chinese or English. Each result shows its source (company, "
@@ -29,8 +30,8 @@ public final class ExperienceTools {
                     "phase":{"type":"string","enum":["prep","screening","assessment","interview","offer"],\
                     "description":"Only per-job records of this stage: prep = application forms, assessment = OA / \
                     written tests, interview = interviews"},\
-                    "type":{"type":"string","enum":["round","fill_report","question_bank","company_review"],\
-                    "description":"Only this kind of record"},\
+                    "type":{"type":"string","enum":["round","fill_report","question_bank","company_review","operation"],\
+                    "description":"Only this kind of record (operation = control / page operation cards)"},\
                     "limit":{"type":"integer","minimum":1,"maximum":20,"description":"How many results, default 6"}},\
                     "required":["query"]}""")
             .build();

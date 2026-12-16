@@ -21,6 +21,7 @@ import jobapply.harness.plugins.FollowupContextPlugin;
 import jobapply.harness.plugins.JobPagePlugin;
 import jobapply.harness.plugins.LoopReminderPlugin;
 import jobapply.harness.plugins.OldResultsPlugin;
+import jobapply.harness.plugins.OperationExperiencePlugin;
 import jobapply.harness.plugins.PageElisionPlugin;
 import jobapply.harness.plugins.Plugin;
 import jobapply.harness.plugins.PluginChain;
@@ -237,6 +238,11 @@ public final class BaseAgent {
         }
         if (!extraPlugins.isEmpty() && !insertedExtra) {
             addExtraPlugins(plugins, extraPlugins);
+        }
+        // 操作经验主动注入（P-006 T04）：有岗位页的 Mode 自动接上，放在打转提醒之后（看得到它追加的提醒）；
+        // 不写进 Mode 文件，用户 storage 里的旧 apply.md 也能用上
+        if (mode.plugins().contains("job-page") && services.experience() != null) {
+            plugins.add(new OperationExperiencePlugin(services.experience(), ctx.slot(Workbench.class)));
         }
         // 收尾（P-003 合一）：申请 Mode 写进自己的申请状态；子运行交回父运行；其余的给用户一条回复
         EndingPlugin.Style style = mode.plugins().contains("application-state") ? EndingPlugin.Style.STATE
