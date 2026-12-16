@@ -15,6 +15,8 @@ import { shell } from "../shell";
 import { JobState, SubmitConfirm } from "../status";
 import { toast } from "../toast";
 
+const RESUME_DESKTOP = "请先重新观察当前窗口，保留我的改动，只完成剩下的任务。";
+
 // 对话视图（C006-front）：整屏高度，中间是消息流，底部固定输入框，右侧是这个 Session 涉及的岗位（可收起）
 export default function SessionPage({ id, onChanged }: { id: string; onChanged?: () => Promise<void> }) {
   const [view, setView] = useState<SessionView | null>(null);
@@ -22,7 +24,11 @@ export default function SessionPage({ id, onChanged }: { id: string; onChanged?:
   // 这个 Session 删掉了（或者从来没有）：404（C013）
   const [gone, setGone] = useState(false);
   const [text, setText] = useState(() => readDraft(id));
-  const [pending, setPending] = useState<{ text: string; failed: boolean; attachments: SentAttachment[] } | null>(null);
+  const [pending, setPending] = useState<{
+    text: string; failed: boolean; attachments: SentAttachment[]; desktop: boolean; queue: boolean;
+  } | null>(null);
+  // 只在发送前临时改模式。运行中和刷新后以这个 Session 的后端记录为准。
+  const [desktopChoice, setDesktopChoice] = useState<boolean>();
   const [jobsOpen, setJobsOpen] = useState(() => window.matchMedia("(min-width: 1100px)").matches);
 
   const load = useCallback(async () => {
@@ -42,6 +48,10 @@ export default function SessionPage({ id, onChanged }: { id: string; onChanged?:
   }, [load]);
 
   const running = view?.status === "running";
+  const sending = !!pending && !pending.failed;
+  const heldQueue = !!view?.desktopPaused && !!view.queued?.length;
+  const desktop = running || heldQueue ? !!view?.desktop : !!view?.desktopAvailable && (desktopChoice ?? view.desktop);
+  const stopping = running && !!view?.desktopPaused;
   const sse = useLiveUpdates({ session: id }, running, load);
   const subruns = useSubRuns({ session: id });
   const upload = useCallback((file: File) => api.sessionAttachment(id, file), [id]);
@@ -60,21 +70,31 @@ export default function SessionPage({ id, onChanged }: { id: string; onChanged?:
   }
 
   // 附件已经上传好，这里只带编号；重发、重试时沿用那一条的附件
-  async function send(message: string, files: SentAttachment[], fromComposer: boolean) {
+  // queue（P-004）：运行中排队，本轮结束后发出；否则运行中是插话（C010）
+  async function send(message: string, files: SentAttachment[], fromComposer: boolean, queue = false) {
     const body = message.trim();
     if (!body && files.length === 0) {
       return;
     }
-    setPending({ text: body, failed: false, attachments: files });
+    const attempt = { text: body, failed: false, attachments: files, desktop, queue };
+    setPending(attempt);
     if (fromComposer) {
       edit("");
       attach.clear();
     }
     try {
-      setView(await api.sendMessage(id, body, files.map((f) => f.id)));
+      setView(await api.sendMessage(id, body, files.map((f) => f.id), queue, desktop));
+      setDesktopChoice(undefined);
       setPending(null);
     } catch (e) {
-      setPending({ text: body, failed: true, attachments: files });
+      // 请求可能已经送到，不给本机操作提供原样重放的入口。
+      if (desktop && (!(e instanceof ApiError) || e.status >= 500)) {
+        setPending(null);
+        toast(`发送结果未知，请先核对对话和窗口。（${describe(e)}）`, "error");
+        void load();
+        return;
+      }
+      setPending({ ...attempt, failed: true });
       toast(describe(e), "error");
     }
   }
@@ -118,6 +138,11 @@ export default function SessionPage({ id, onChanged }: { id: string; onChanged?:
   const lastUser = [...view.messages].reverse()
     .find((m): m is Extract<ChatMessage, { role: "user" }> => m.role === "user") ?? null;
   const failure = view.status === "interrupted" ? view.error ?? "上一轮没跑完就中断了。" : view.error;
+  const resume = desktop && !running && (view.desktopPaused || (view.desktop && !!failure));
+  const canReplay = !desktop && !view.desktop;
+  const stop = () => void act(() => api.stopSession(id));
+  const placeholder = !desktop ? "例如：按我的简历找上海的后端校招 / 核验一下第一个 / 投这两个"
+    : resume ? "说明改动或新的要求，发送后继续" : running ? "补充要求或纠正操作" : "例如：在文本编辑中新建一份面试清单，先别保存";
 
   return (
     <div className="chatpage">
@@ -147,27 +172,62 @@ export default function SessionPage({ id, onChanged }: { id: string; onChanged?:
           activity={sse.activity !== undefined ? sse.activity : view.activity} streaming={sse.streaming}
           pending={pending}
           inserted={view.inserted ?? []}
-          onResend={pending ? () => void send(pending.text, pending.attachments, false) : undefined}
+          queued={view.queued ?? []}
+          onUnqueue={(index) => void act(() => api.unqueueSession(id, index))}
+          onResend={pending && pending.desktop === desktop && !stopping
+            ? () => void send(pending.text, pending.attachments, false, pending.queue) : undefined}
           error={failure}
-          onRetry={lastUser ? () => void send(lastUser.text, lastUser.attachments ?? [], false) : undefined}
-          onRegenerate={() => void act(() => api.regenerate(id))}
+          onRetry={lastUser && canReplay ? () => void send(lastUser.text, lastUser.attachments ?? [], false) : undefined}
+          onRegenerate={canReplay ? () => void act(() => api.regenerate(id)) : undefined}
           empty={
             // 新建的 Session 是空白对话（C005-fix 开场）：一行固定提示，项目状态看 Project 主页
             <div className="emptychat">
               <span className="brand-badge" aria-hidden="true">J</span>
-              <h2>准备开始这一轮调研与投递</h2>
-              <p className="muted">说说想找什么岗位、投哪几个，或者更新一下面试情况。</p>
+              <h2>{desktop ? "想在哪个应用里做什么？" : "准备开始这一轮调研与投递"}</h2>
+              <p className="muted">{desktop ? "说出应用名称和任务。你可以随时停止操作，接管鼠标和键盘。"
+                : "说说想找什么岗位、投哪几个，或者更新一下面试情况。"}</p>
             </div>
           } />
         </SubRunsProvider>
         <div className="composerwrap">
           {view.jobs.filter(awaitingSubmit).map((job) => <SubmitConfirm key={job.id} job={job} onDone={load} />)}
-          <Composer value={text} onChange={edit} running={running} disabled={!!pending && !pending.failed}
+          {view.desktopAvailable && !running && (
+            <div className="composerhint desktopbar">
+              <span className="interject" role="group" aria-label="任务类型">
+                <button className={!desktop ? "on" : ""} aria-pressed={!desktop} disabled={sending || heldQueue}
+                  title={heldQueue ? "先取消排队的消息，或继续本机操作" : "调研与投递"}
+                  onClick={() => setDesktopChoice(false)}>调研</button>
+                <button className={desktop ? "on" : ""} aria-pressed={desktop} disabled={sending}
+                  onClick={() => setDesktopChoice(true)}><Icon name="monitor" size={14} /> 本机操作</button>
+              </span>
+              {resume ? (
+                <>
+                  <span role="status">{view.desktopPaused ? "已交还控制。" : ""}继续前会先查看当前窗口。</span>
+                  <button className="btn-xs primary" disabled={sending || attach.uploading}
+                    onClick={() => void send(text.trim() || RESUME_DESKTOP, attach.ready.map(sent), true)}>
+                    {text.trim() || attach.ready.length ? "发送并继续" : "继续操作"}
+                  </button>
+                </>
+              ) : desktop && <span>模型将查看目标窗口，并操作鼠标和键盘。</span>}
+            </div>
+          )}
+          {desktop && running && (
+            <div className="composerhint desktopbar">
+              <Icon name="monitor" size={15} />
+              <span role="status">{stopping ? "正在交还控制，请稍候…" : "本机操作进行中"}</span>
+              <button className="btn-xs danger" disabled={stopping} onClick={stop}>
+                <Icon name="stop" size={14} /> 停止并接管
+              </button>
+            </div>
+          )}
+          <Composer value={text} onChange={edit} running={running} disabled={sending || stopping}
             attach={attach}
-            onSend={() => void send(text, attach.ready.map(sent), true)}
-            onStop={() => void act(() => api.stopSession(id))}
+            onSend={(queue) => void send(text, attach.ready.map(sent), true, queue)}
+            context={view.context ?? null}
+            onStop={desktop ? undefined : stop}
             onInterrupt={() => void interrupt()}
-            placeholder="例如：按我的简历找上海的后端校招 / 核验一下第一个 / 投这两个" />
+            sendLabel={resume ? "发送并继续（Enter）" : undefined}
+            placeholder={placeholder} />
         </div>
       </div>
       {jobsOpen && <JobsPanel jobs={view.jobs} session={id} onClose={() => setJobsOpen(false)} onChanged={onChanged} />}

@@ -37,7 +37,12 @@ public class ModelSettingsController {
     public record TestRequest(String model) {
     }
 
-    public record AssignmentsRequest(Assignment main, Assignment auxiliary, Assignment crossCheck) {
+    /** 分配输入：{@code contextWindow} 为 null 时沿用已有覆盖值，0 表示显式清空回退模型默认。 */
+    public record AssignmentInput(String provider, String model, Boolean showThinking, String thinking,
+                                  Integer contextWindow) {
+    }
+
+    public record AssignmentsRequest(AssignmentInput main, AssignmentInput auxiliary, AssignmentInput crossCheck) {
     }
 
     private final ModelSettingsService settings;
@@ -105,17 +110,24 @@ public class ModelSettingsController {
 
     @PutMapping(path = "/assignments", consumes = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, Assignment> assign(@RequestBody AssignmentsRequest request) {
-        return settings.assign(blankToNull(request.main()), blankToNull(request.auxiliary()),
-                blankToNull(request.crossCheck()));
+        return settings.assign(blankToUpdate(request.main()), blankToUpdate(request.auxiliary()),
+                blankToUpdate(request.crossCheck()));
     }
 
-    private static Assignment blankToNull(Assignment assignment) {
-        if (assignment == null || assignment.provider() == null || assignment.provider().isBlank()) {
+    private static ModelSettingsService.AssignmentUpdate blankToUpdate(AssignmentInput input) {
+        if (input == null || input.provider() == null || input.provider().isBlank()) {
             return null;
         }
-        if (assignment.model() == null || assignment.model().isBlank()) {
+        if (input.model() == null || input.model().isBlank()) {
             throw new IllegalArgumentException("分配里缺少 model");
         }
-        return assignment;
+        Integer window = input.contextWindow();
+        if (window != null && window < 0) {
+            throw new IllegalArgumentException("上下文窗口不能为负数");
+        }
+        boolean clearWindow = window != null && window == 0;
+        Assignment assignment = new Assignment(input.provider(), input.model(), input.showThinking(), input.thinking(),
+                clearWindow ? null : window);
+        return new ModelSettingsService.AssignmentUpdate(assignment, clearWindow);
     }
 }

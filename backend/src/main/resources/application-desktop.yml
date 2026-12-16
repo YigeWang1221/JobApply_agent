@@ -21,8 +21,8 @@ jobapply:
     open-browser: true
   browser:
     mcp:
-      # 自带的 node 和预装的 @playwright/mcp@0.0.83；Windows 与 Linux 下均放置并命名为 node（不带 .exe）
+      # 自带的 node 和预装的 @playwright/mcp@0.0.83；Windows 启动器单独指定 node.exe
       command: ${JOBAPPLY_RESOURCES:${jobapply.desktop.resources:./resources}}/node/node
-      args: ["${JOBAPPLY_RESOURCES:${jobapply.desktop.resources:./resources}}/node/lib/node_modules/@playwright/mcp/cli.js", "--cdp-endpoint", "ws://127.0.0.1:9222/devtools/browser",
+      args: ["${JOBAPPLY_RESOURCES:${jobapply.desktop.resources:./resources}}/node/lib/node_modules/@playwright/mcp/cli.js", "--cdp-endpoint", "${jobapply.browser.endpoint}",
              "--snapshot-mode", "none", "--console-level", "error", "--image-responses", "omit", "--no-webmcp",
              "--timeout-action", "15000", "--timeout-navigation", "25000"]

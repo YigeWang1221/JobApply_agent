@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -15,9 +16,16 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import jobapply.config.ChatGptAccessTokens;
+import jobapply.config.FakeModelServer;
 import jobapply.config.ModelFactory;
+import jobapply.domain.AgentRun;
+import jobapply.harness.plugins.PluginChain;
+import jobapply.tools.Tool;
+import jobapply.tools.ToolOutcome;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
@@ -25,6 +33,7 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * P002-T03：主循环的流式调用。三种接口格式（OpenAI 兼容、Anthropic、ChatGPT 套餐 Responses）各用本地 HttpServer
@@ -157,6 +166,7 @@ class ModelCallerStreamTest {
     }
 
     private HttpServer server;
+    private final List<String> requests = new CopyOnWriteArrayList<>();
 
     @AfterEach
     void stop() {
@@ -172,7 +182,7 @@ class ModelCallerStreamTest {
     private String serve(String path, String body, boolean hang, CountDownLatch closed) throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext(path, exchange -> {
-            exchange.getRequestBody().readAllBytes();
+            requests.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
             exchange.sendResponseHeaders(200, 0);
             try (OutputStream out = exchange.getResponseBody()) {
@@ -206,6 +216,41 @@ class ModelCallerStreamTest {
     private static Prompt prompt(ChatModel model) {
         return new Prompt(List.of(new UserMessage("你好")),
                 ModelFactory.withTools(model, List.of(new ProbeTool())));
+    }
+
+    /** P-005：在本地核对三种实际发出的请求。第一轮工具带图，第二轮只回文字，第三次请求不应重放图片。 */
+    @ParameterizedTest
+    @ValueSource(strings = {"openai", "anthropic", "chatgpt"})
+    void observationOnlyTravelsWithItsToolResult(String format) throws IOException {
+        ModelFactory.Endpoint endpoint = switch (format) {
+            case "openai" -> new ModelFactory.Endpoint(format, serve("/v1/chat/completions", OPENAI_SSE, false, null)
+                    + "/v1", FakeModelServer.OPENAI_KEY, "fake-large");
+            case "anthropic" -> new ModelFactory.Endpoint(format, serve("/v1/messages", ANTHROPIC_SSE, false, null),
+                    FakeModelServer.ANTHROPIC_KEY, "fake-claude");
+            default -> new ModelFactory.Endpoint(format, serve("/v1/responses", CHATGPT_SSE, false, null)
+                    + "/v1", null, "gpt-5.1").withChatGptTokens(TOKENS);
+        };
+        ChatModel model = ModelFactory.create(endpoint, Duration.ofSeconds(10));
+        Tool tool = Tool.of(new ProbeTool().getToolDefinition(), in -> {
+            ToolOutcome result = ToolOutcome.done(in.call(), "观察完成");
+            return requests.size() == 1 ? result.withImage(new byte[] {1, 2, 3}).withText("已观察") : result;
+        });
+        AgentLoopEngine engine = new AgentLoopEngine(model, "系统", false, new ToolBox(List.of(tool)),
+                new PluginChain(List.of()), new RunControl(null, null, null, () -> 2), Clock.systemUTC(),
+                List.of(AgentRun.Turn.user("查看")), null);
+        engine.run();
+
+        assertThat(requests).hasSize(3);
+        assertThat(requests.get(1)).contains("image/jpeg", "AQID", "调用 ID " + engine.turns().get(1).calls().getFirst().id());
+        if ("chatgpt".equals(format)) {
+            var input = JsonMapper.builder().build().readTree(requests.get(1)).path("input");
+            var output = input.valueStream().filter(n -> "function_call_output".equals(n.path("type").asString("")))
+                    .findFirst().orElseThrow().path("output");
+            assertThat(output.isArray()).isTrue();
+            assertThat(output.valueStream().anyMatch(n -> "input_image".equals(n.path("type").asString("")))).isTrue();
+        }
+        assertThat(requests.get(2)).doesNotContain("image/jpeg", "AQID");
+        assertThat(JsonMapper.builder().build().writeValueAsString(engine.turns())).doesNotContain("image/jpeg", "AQID");
     }
 
     private static String joined(List<ModelCaller.Delta> deltas, String kind) {

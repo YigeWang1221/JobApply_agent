@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.springframework.ai.anthropic.AnthropicChatModel;
 import org.springframework.ai.anthropic.AnthropicChatOptions;
 import org.springframework.ai.chat.model.ChatModel;
@@ -32,6 +33,8 @@ public final class ModelFactory {
 
     /** 带工具的多轮调用（填表循环）在 Anthropic 格式下的 {@code max_tokens}：默认 4096 不够。 */
     public static final int TOOL_MAX_TOKENS = 16_000;
+
+    private static final Pattern IMAGE_ECHO = Pattern.compile("(?i)data:image/|/9j/[a-z0-9+/]{64}|[a-z0-9+/=]{256}");
 
     /**
      * 一个可调用的端点。{@link #toString()} 不带 Key。
@@ -90,6 +93,17 @@ public final class ModelFactory {
     }
 
     private ModelFactory() {
+    }
+
+    /** 有的服务会把无效的图片输入回显在报错里。工作台会连同异常链落日志，命中时只交回简短说明。 */
+    public static RuntimeException observationError(RuntimeException error) {
+        for (Throwable e = error; e != null; e = e.getCause() == e ? null : e.getCause()) {
+            if (e.getMessage() != null && IMAGE_ECHO.matcher(e.getMessage()).find()) {
+                return new NonTransientAiException("模型处理工具画面失败（" + e.getClass().getSimpleName()
+                        + "）。请确认主模型支持图片和工具调用，或改用文字观察。");
+            }
+        }
+        return error;
     }
 
     public static ChatModel create(Endpoint endpoint, Duration timeout) {

@@ -27,6 +27,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 import jobapply.harness.policies.BrowserToolPolicy;
+import jobapply.harness.policies.ToolNotAllowedException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.json.JsonMapper;
@@ -37,8 +38,8 @@ import tools.jackson.databind.json.JsonMapper;
  * 允许）和同一个默认浏览器上下文（登录状态共享），每个会话有自己的「当前标签页」。会话走 Streamable HTTP
  * （{@link HttpClientStreamableHttpTransport}），一个使用者一个会话，不同使用者的调用可以同时进行。
  * <p>
- * 每次调用先过 {@link BrowserToolPolicy}，被拒绝的调用不会发出。服务进程用 {@code env -i PATH=… HOME=…} 启动，只留
- * PATH 和 HOME。日志只记工具名和耗时，不记返回内容（快照里可能有个人信息）。
+ * 每次调用先过 {@link BrowserToolPolicy}，被拒绝的调用不会发出。服务进程使用独立环境，只传 PATH、HOME 和可选的
+ * NODE_OPTIONS。日志不记快照等个人信息。
  */
 public final class PlaywrightMcpClient implements AutoCloseable {
 
@@ -172,7 +173,7 @@ public final class PlaywrightMcpClient implements AutoCloseable {
     /**
      * 单独用的客户端：启动一个服务进程，开一个会话。关闭客户端时服务进程一起关。失败时进程已关闭。
      */
-    public static PlaywrightMcpClient start(BrowserLaunch launch) {
+    public static PlaywrightMcpClient start(PlaywrightLaunch launch) {
         Server server = Server.start(launch);
         try {
             return new PlaywrightMcpClient(server.openClient(launch.connectTimeout()), server, launch.connectTimeout());
@@ -185,15 +186,15 @@ public final class PlaywrightMcpClient implements AutoCloseable {
     /**
      * 一个 Playwright MCP 服务进程（{@code --port --host 127.0.0.1 --shared-browser-context}）。进程第一次被调用工具时才
      * 连 Chrome（这时弹允许提示），之后所有会话共用这一条连接；最后一个会话断开时连接也断开，所以调用方一直留一个空闲
-     * 会话（{@link BrowserSession}）。
+     * 会话（{@link PlaywrightSession}）。
      */
     public static final class Server implements AutoCloseable {
 
         private final Process process;
         private final String endpoint;
-        private final BrowserLaunch launch;
+        private final PlaywrightLaunch launch;
 
-        private Server(Process process, String endpoint, BrowserLaunch launch) {
+        private Server(Process process, String endpoint, PlaywrightLaunch launch) {
             this.process = process;
             this.endpoint = endpoint;
             this.launch = launch;
@@ -203,28 +204,31 @@ public final class PlaywrightMcpClient implements AutoCloseable {
          * 选一个空闲端口启动服务进程，等它开始监听。HTTP 端口只听 127.0.0.1。失败时进程已关闭，抛出
          * {@link BrowserException.Disconnected}。
          */
-        public static Server start(BrowserLaunch launch) {
+        public static Server start(PlaywrightLaunch launch) {
             int port = freePort();
-            List<String> command = new ArrayList<>(List.of("/usr/bin/env", "-i", "PATH=" + launch.path(),
-                    "HOME=" + launch.home()));
-            boolean preload = launch.preload() != null && Files.isRegularFile(launch.preload());
-            if (preload) {
-                // 睡着、卡住的标签页不再拖住连接和每次调用（C011-fix 2026-10-25）；npx 和它起的 node 都会加载，只认 coreBundle
-                command.add("NODE_OPTIONS=--require \"" + launch.preload() + "\"");
-            } else if (launch.preload() != null) {
-                log.warn("浏览器 MCP 的 preload 不在了（{}），这次不用它启动", launch.preload());
-            }
+            List<String> command = new ArrayList<>();
             command.add(launch.command());
             command.addAll(launch.args());
             command.addAll(List.of("--port", String.valueOf(port), "--host", "127.0.0.1"));
             if (!launch.args().contains("--shared-browser-context")) {
                 command.add("--shared-browser-context");
             }
-            log.info("启动浏览器 MCP：{} {} --port {} --host 127.0.0.1 --shared-browser-context{}", launch.command(),
-                    String.join(" ", launch.args()), port, preload ? "（preload " + launch.preload() + "）" : "");
+            ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
+            Map<String, String> env = builder.environment();
+            env.clear();
+            env.put("PATH", launch.path());
+            env.put("HOME", launch.home());
+            boolean preload = launch.preload() != null && Files.isRegularFile(launch.preload());
+            if (preload) {
+                // 睡着、卡住的标签页不再拖住连接和每次调用（C011-fix 2026-10-25）；npx 和它起的 node 都会加载，只认 coreBundle
+                env.put("NODE_OPTIONS", "--require \"" + launch.preload().toString().replace('\\', '/') + "\"");
+            } else if (launch.preload() != null) {
+                log.warn("浏览器 MCP 的 preload 不在了（{}），这次不用它启动", launch.preload());
+            }
+            log.info("启动 Playwright MCP，预加载脚本{}", preload ? "已启用" : "未启用");
             Process process;
             try {
-                process = new ProcessBuilder(command).redirectErrorStream(true).start();
+                process = builder.start();
             } catch (IOException e) {
                 throw new BrowserException.Disconnected("浏览器 MCP 启动失败：" + e.getMessage(), e);
             }
@@ -264,7 +268,7 @@ public final class PlaywrightMcpClient implements AutoCloseable {
         }
 
         /**
-         * 完成 MCP 初始化（声明 {@link BrowserLaunch#roots()}，Playwright MCP 把第一个当 workspace），检查必需的工具都在。
+         * 完成 MCP 初始化（声明 {@link PlaywrightLaunch#roots()}，Playwright MCP 把第一个当 workspace），检查必需的工具都在。
          * 用 {@code localhost}：Playwright MCP 只认 {@code Host: localhost:<端口>}（0.0.83 {@code installHttpTransport}）。
          */
         private McpSyncClient openClient(Duration timeout) {
@@ -276,7 +280,7 @@ public final class PlaywrightMcpClient implements AutoCloseable {
             McpSyncClient client = McpClient.sync(transport)
                     .requestTimeout(timeout)
                     .initializationTimeout(launch.connectTimeout())
-                    .clientInfo(new McpSchema.Implementation("jobapply", "0.0.1"))
+                    .clientInfo(McpSchema.Implementation.builder("jobapply", "0.0.1").build())
                     .roots(launch.roots().stream()
                             .map(root -> new McpSchema.Root(root.toUri().toString(), root.getFileName().toString()))
                             .toList())
@@ -324,8 +328,6 @@ public final class PlaywrightMcpClient implements AutoCloseable {
                     if (line.startsWith("[jobapply]")) {
                         // preload 自己的话：补丁打没打上、连接时跳过了几个没回应的标签页
                         log.info("浏览器 MCP：{}", line);
-                    } else {
-                        log.debug("浏览器 MCP 输出：{}", line);
                     }
                 }
             } catch (IOException e) {
@@ -401,6 +403,9 @@ public final class PlaywrightMcpClient implements AutoCloseable {
             return control(tool, arguments, context).text();
         }
         BrowserToolPolicy.check(tool, arguments, context);
+        if (!REQUIRED_TOOLS.contains(tool)) {
+            throw new ToolNotAllowedException("Playwright MCP 不提供 " + tool);
+        }
         if (BrowserToolPolicy.FILE_UPLOAD.equals(tool) && arguments.get("target") instanceof String ref) {
             return send(RUN_CODE, setInputFiles(ref, arguments.get("paths")), tool);
         }
@@ -420,6 +425,9 @@ public final class PlaywrightMcpClient implements AutoCloseable {
      */
     public Control control(String tool, Map<String, Object> args, BrowserToolPolicy.Context context) {
         Map<String, Object> arguments = args == null ? Map.of() : args;
+        if (!BrowserToolPolicy.SELECT_OPTION.equals(tool) && !BrowserToolPolicy.SET_DATE.equals(tool)) {
+            throw new ToolNotAllowedException("Playwright 的控件脚本不支持 " + tool);
+        }
         BrowserToolPolicy.check(tool, arguments, context);
         return BrowserToolPolicy.SET_DATE.equals(tool) ? setDate(arguments) : select(arguments);
     }
@@ -565,37 +573,6 @@ public final class PlaywrightMcpClient implements AutoCloseable {
         return out;
     }
 
-    /**
-     * {@link #inspect} 的一项说明这个字段键入 / 填写不会生效时的原因（交给模型），会生效时为 null。
-     *
-     * @param type {@code browser_fill_form} 字段的 type；{@code browser_type} 写 textbox
-     */
-    static String cannotFill(Map<String, Object> info, String type) {
-        if (info == null || !("textbox".equals(type) || "combobox".equals(type))) {
-            return null;
-        }
-        if (Boolean.TRUE.equals(info.get("disabled"))) {
-            return "是禁用的（disabled），现在不能填";
-        }
-        boolean nativeSelect = Boolean.TRUE.equals(info.get("nativeSelect"));
-        if ("combobox".equals(type)) {
-            return nativeSelect ? null : "不是原生下拉框（select），fill_form 选不了：用 browser_select_option";
-        }
-        if (nativeSelect) {
-            return "是原生下拉框（select）：用 browser_select_option";
-        }
-        if (!Boolean.TRUE.equals(info.get("fillable"))) {
-            String role = info.get("role") instanceof String r && !r.isEmpty() ? " role=" + r : "";
-            return "不是输入框（<" + info.get("tag") + role + ">），键入不会生效：下拉用 browser_select_option，日期用 "
-                    + "browser_set_date，别的先点开看看";
-        }
-        if (Boolean.TRUE.equals(info.get("readonly"))) {
-            return "是只读的显示框（readonly，日期和下拉控件常这样），键入不会生效：日期用 browser_set_date，下拉用 "
-                    + "browser_select_option，或者点它打开面板";
-        }
-        return null;
-    }
-
     /** 模板返回的 JSON 对象（{@code ### Result} 小节）。 */
     @SuppressWarnings("unchecked")
     private static Map<String, Object> json(String text, String shown) {
@@ -728,7 +705,7 @@ public final class PlaywrightMcpClient implements AutoCloseable {
         long started = System.nanoTime();
         McpSchema.CallToolResult result;
         try {
-            result = client.callTool(new McpSchema.CallToolRequest(tool, arguments));
+            result = client.callTool(McpSchema.CallToolRequest.builder(tool).arguments(arguments).build());
         } catch (McpError e) {
             throw new BrowserException.ToolFailed(shown + " 调用失败：" + e.getMessage());
         } catch (RuntimeException e) {
@@ -744,7 +721,7 @@ public final class PlaywrightMcpClient implements AutoCloseable {
         String text = text(result);
         if (Boolean.TRUE.equals(result.isError())) {
             if (isConnectionError(text)) {
-                log.info("浏览器连接不可用（{}）：{}", tool, firstLine(text));
+                log.info("浏览器连接不可用（{}）", tool);
                 throw new BrowserException.Disconnected(connectionProblem(text));
             }
             throw new BrowserException.ToolFailed(shown + " 返回错误：" + firstLine(text) + hint(shown, text));

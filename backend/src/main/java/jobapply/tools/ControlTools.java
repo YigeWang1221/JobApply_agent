@@ -551,7 +551,7 @@ public final class ControlTools {
             if (open && unresolved.stream().noneMatch(line -> line.contains(field.label()))) {
                 draft.unresolved().add(Workbench.FROM_STATE + "「" + field.label() + "」"
                         + (field.section() == null ? "" : "（" + field.section() + "）")
-                        + (ApplicationState.NEEDS_USER.equals(field.status()) ? "要你填或回答" : "还没填")
+                        + (ApplicationState.NEEDS_USER.equals(field.status()) ? "要你填或回答" : "尚未完成")
                         + (field.note() == null ? "" : "：" + field.note()));
             }
         }

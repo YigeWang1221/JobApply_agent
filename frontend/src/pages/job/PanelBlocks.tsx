@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   api, ApiError, type ApplicationStatus, type BrowserTab, type JobEventView, type JobView, type ResumeChoice,
   type RoundView,
 } from "../../api";
 import { Markdown } from "../../chat/Markdown";
+import { eventsUrl, subscribe } from "../../chat/eventStream";
 import { APPLICATION, phaseText, ROUND_CHIP, ROUND_RESULT, RoundProgress } from "../../status";
 import { toast } from "../../toast";
 import { Fold } from "./Fold";
@@ -128,6 +129,15 @@ export function HandTab({ jobId }: { jobId: string }) {
   const [picked, setPicked] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // 设置浮窗下面的工作台仍挂载着。切换驱动后，旧列表里的标签页编号已失效。
+  useEffect(() => subscribe(eventsUrl(), (event) => {
+    if (event.type === "browser" && event.browser?.state === "not_connected") {
+      setTabs(null);
+      setPicked("");
+      setError(null);
+    }
+  }), []);
 
   const list = async () => {
     setBusy(true);

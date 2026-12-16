@@ -1,9 +1,9 @@
 package jobapply.config;
 
 import jobapply.memory.ExperienceIndex;
-import java.nio.file.Path;
 import java.time.Clock;
-import jobapply.persistence.EnvFile;
+import jobapply.persistence.ComputerUseSettingsFile;
+import jobapply.persistence.WebSearchSettingsFile;
 import jobapply.persistence.ModelSettingsFile;
 import jobapply.persistence.PersonalEnv;
 import jobapply.persistence.StorageLayout;
@@ -26,8 +26,8 @@ import org.springframework.core.env.ConfigurableEnvironment;
  * 「还没有配置主模型」。Session 对话（{@link SessionRunner}）同样每次运行时才取主模型。
  */
 @Configuration
-@EnableConfigurationProperties({StorageProperties.class, BrowserMcpProperties.class, HarnessProperties.class,
-        SearchProperties.class, WebProperties.class})
+@EnableConfigurationProperties({StorageProperties.class, BrowserProperties.class, BrowserMcpProperties.class,
+        HarnessProperties.class, SearchProperties.class, WebProperties.class})
 public class ApplicationConfiguration {
 
     @Bean
@@ -55,12 +55,10 @@ public class ApplicationConfiguration {
     }
 
     @Bean(destroyMethod = "close")
-    BrowserSession browserSession(BrowserMcpProperties properties, StorageLayout layout, StorageLocation location) {
-        // 启动参数里的脚本会写进 storage/cache；还没选数据位置时（C017）先写到临时目录，不在默认位置建文件夹。选完会重启
-        StorageLayout scripts = location.needsChoice()
-                ? new StorageLayout(Path.of(System.getProperty("java.io.tmpdir"), "jobapply-unchosen")) : layout;
-        // personal.env 的真实值在快照交出去之前换回占位符（C014-D）
-        return new BrowserSession(properties.toLaunch(scripts), new PersonalEnv(layout)::values);
+    BrowserSession browserSession(BrowserProperties properties, BrowserMcpProperties mcp, StorageLayout layout) {
+        // 只在连接 Playwright 时写入它的启动脚本。两条路径交付快照前都用占位符替换敏感值。
+        return new BrowserSession(properties.toLaunch(), () -> mcp.toLaunch(layout), new PersonalEnv(layout)::values,
+                new ComputerUseSettingsFile(layout).enabled());
     }
 
     /** 应用级事件日志（C006-fix）：两个 Runner、台账和 {@code GET /api/events} 共用一个。 */
@@ -83,8 +81,9 @@ public class ApplicationConfiguration {
 
     @Bean
     WebSearch webSearch(SearchProperties properties, StorageLayout layout) {
-        EnvFile env = new EnvFile(layout.envFile());
-        return new WebSearch(properties.searxngUrl(), () -> env.get(SearchProperties.BRAVE_KEY));
+        // 提供方与各家 key 来自设置浮窗「Web Search」（P-004 T05）：每次搜索前读，改了马上生效
+        WebSearchSettingsFile settings = new WebSearchSettingsFile(layout);
+        return new WebSearch(properties.searxngUrl(), settings::provider, settings::key);
     }
 
     @Bean

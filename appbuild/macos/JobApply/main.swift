@@ -13,6 +13,7 @@ final class Backend {
         .appendingPathComponent("Library/Logs/JobApply/backend.log")
     private(set) var process: Process?
     private var shellAlive: Pipe?
+    private var desktop: DesktopBridge?
     private var stopping = false
     // 后端意外退出时回调（主线程），参数是退出码。
     var onUnexpectedExit: ((Int32) -> Void)?
@@ -35,8 +36,10 @@ final class Backend {
         p.arguments = ["-Xmx384m", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-XX:ReservedCodeCacheSize=64m",
                        "-jar", resources.appendingPathComponent("jobapply.jar").path,
                        "--spring.profiles.active=macapp"]
+        let bridge = try DesktopBridge(backend: p)
         var env = ProcessInfo.processInfo.environment
         env["JOBAPPLY_RESOURCES"] = resources.path
+        env["JOBAPPLY_DESKTOP_SOCKET"] = bridge.path
         p.environment = env
         p.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
         p.standardOutput = log
@@ -45,15 +48,18 @@ final class Backend {
         p.standardInput = shellAlive
         self.shellAlive = shellAlive
         p.standardError = log
-        p.terminationHandler = { [weak self] proc in
+        p.terminationHandler = { [weak self, weak bridge] proc in
+            bridge?.stop()
             DispatchQueue.main.async {
                 guard let self = self, self.process === proc else { return }
                 self.process = nil
+                self.desktop = nil
                 if !self.stopping { self.onUnexpectedExit?(proc.terminationStatus) }
             }
         }
         stopping = false
         try p.run()
+        desktop = bridge
         process = p
     }
 
@@ -77,6 +83,8 @@ final class Backend {
 
     // SIGTERM，最多等约 10 秒，再 SIGKILL。阻塞调用线程。
     func stop() {
+        desktop?.stop(waitForInput: true)
+        desktop = nil
         guard let p = process, p.isRunning else { process = nil; return }
         stopping = true
         p.terminate()

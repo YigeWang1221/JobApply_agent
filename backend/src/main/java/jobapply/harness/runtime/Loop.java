@@ -19,8 +19,8 @@ public interface Loop {
     /** 模型回的一条：记下，再告诉观察的一方（界面的按步推送）。 */
     void reply(AgentRun.Turn turn);
 
-    /** 系统自己取的页面：它是最新的一条对话（{@code page} 条）。 */
-    void showPage(PageSnapshot page);
+    /** 对应最新一条 {@code page} 的系统观察。画面只供紧接的一次模型调用和它的重试使用。 */
+    void showPage(PageSnapshot page, String description, byte[] image);
 
     /** 这一次运行已经执行的工具调用次数。 */
     int calls();

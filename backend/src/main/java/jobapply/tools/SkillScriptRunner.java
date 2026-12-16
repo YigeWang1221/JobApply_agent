@@ -3,6 +3,7 @@ package jobapply.tools;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -142,7 +143,7 @@ public final class SkillScriptRunner {
      */
     Map<String, String> cleanEnvironment(Path skillDir) {
         Map<String, String> env = new LinkedHashMap<>();
-        env.put("PATH", String.join(":", path));
+        env.put("PATH", String.join(File.pathSeparator, path));
         env.put("HOME", System.getProperty("user.home"));
         env.put("USER", System.getProperty("user.name"));
         env.put("LANG", "en_US.UTF-8");
@@ -198,13 +199,14 @@ public final class SkillScriptRunner {
 
     /** 在构造出来的 {@code PATH} 里找解释器（不用 JVM 自己的 PATH）。 */
     private String find(String program) {
+        String executable = File.separatorChar == '\\' ? program + ".exe" : program;
         for (String dir : path) {
-            Path candidate = Path.of(dir, program);
+            Path candidate = Path.of(dir, executable);
             if (Files.isExecutable(candidate)) {
                 return candidate.toString();
             }
         }
-        throw new IllegalArgumentException("本机找不到 " + program + "（在 " + String.join(":", path) + " 里找过）");
+        throw new IllegalArgumentException("本机找不到 " + program + "（在 " + String.join(File.pathSeparator, path) + " 里找过）");
     }
 
     private static void kill(Process process) {
@@ -220,7 +222,7 @@ public final class SkillScriptRunner {
     /** 系统目录，加上 App 自带的 node（{@code JOBAPPLY_RESOURCES/node}，只取路径，不传给子进程别的变量）。 */
     private static List<String> defaultPath() {
         List<String> dirs = new ArrayList<>();
-        String resources = System.getenv("JOBAPPLY_RESOURCES");
+        String resources = System.getProperty("JOBAPPLY_RESOURCES", System.getenv("JOBAPPLY_RESOURCES"));
         if (resources != null && !resources.isBlank()) {
             dirs.add(Path.of(resources, "node").toString());
         }

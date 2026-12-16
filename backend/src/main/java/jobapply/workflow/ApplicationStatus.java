@@ -23,6 +23,7 @@ import jobapply.persistence.AssetRegistry;
  * @param report       填写报告：{@code draft | final}；还没有时为 null（正文用 {@code GET .../report}）
  * @param error        失败的原因
  * @param inserted     运行中插了、Agent 还没看到的话（C010）
+ * @param queued       运行中排队、等这次运行结束后发出的话（P-004）
  */
 public record ApplicationStatus(
         String job,
@@ -41,7 +42,8 @@ public record ApplicationStatus(
         String report,
         int round,
         String error,
-        List<String> inserted) {
+        List<String> inserted,
+        List<String> queued) {
 
     /** 一个附件；{@code url} 读文件（图片可以直接显示）。 */
     public record Attachment(String id, String name, String contentType, boolean image, String url) {

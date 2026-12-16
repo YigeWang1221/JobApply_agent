@@ -1567,3 +1567,15 @@
 - 验证：`cd frontend && npm run build` 退出码 `0`（323 modules，`tsc -b && vite build`）；`swiftc -typecheck -module-cache-path /tmp/swift-module-cache -target arm64-apple-macos13.0 -framework AppKit -framework WebKit appbuild/macos/JobApply/main.swift` 退出码 `0`；`git status --short` 确认 `storage/` 与 `backend/` 零改动。
 - 未运行：完整 `appbuild/build.sh macos` 打包及真实浏览器 / macOS App 视觉预览（留待用户确认并试跑）。
 - 偏差：无（C030 遗留的侧栏工作台单岗 `portal-check` 运行状态点因后端 `WorkspaceSummary` 未返回该字段且本轮不改后端，按计划未强加）。未提交。
+
+## 2026-12-14 · Computer Use 鼠标操作边界
+
+- 用户确认允许模型使用坐标点击和通用鼠标控制。已在 [开发边界](../../dev-limit.md) 中直接替换旧条款，并同步运行时设计、工作流和调研报告。
+- 最终提交仍由用户本人完成。任意 JS 执行限制和 C 级明文保护保持不变。
+- 已核对条款差异和文档一致性，`git diff --check` 通过。本次只改文档，构建、测试和真实浏览器验证未运行。
+
+## 2026-12-14 · P-005 本机操作与投递驱动切换
+
+- Session 提供独立的 macOS 本机操作与停止接管。投递默认沿用 Playwright MCP。在「设置 → 通用」手动开启 Computer Use 后，Java 直连当前 Chrome，按目标页截图、发送键鼠动作并重新观察。投递循环不装配 Playwright MCP，连接失败不回退。原生控件可用结构化辅助，自绘面板按画面操作。
+- 本机桌面配置影响了首轮默认目录断言。隔离数据目录和配置后，Java 25 `mvn -B clean verify` 通过（单元 528、场景 1）。`npm run build`、`./appbuild/build.sh macos`、签名、DMG 校验和成品后端开关持久化检查通过。已更新本机 App。
+- 真实模型和两项实机验收、后段性能、Windows 和 Linux 打包未运行。验证条件与可复制提示见 [P-005 交接](P-005-handoff.md)。

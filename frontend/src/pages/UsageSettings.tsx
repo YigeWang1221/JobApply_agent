@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { api, errorText, type UsageDay, type UsageRange, type UsageReport } from "../api";
 import { addDays, md, weekStart } from "../dashboard/metrics";
 
@@ -89,23 +90,38 @@ export default function UsageSettings() {
 
 function Overview({ report }: { report: UsageReport }) {
   const t = report.totals;
-  const items: [string, string, string?][] = [
-    ["会话", String(t.sessions)],
-    ["消息", String(t.messages), "模型回复次数"],
-    ["Token 总量", tokens(t.total), `输入 ${tokens(t.input)} · 输出 ${tokens(t.output)}`],
-    ["缓存命中率", pct(t.cacheHitRate), `命中 ${tokens(t.cacheRead)} 输入 Token`],
-    ["活跃天数", String(t.activeDays)],
-    ["高峰时段", t.peakHour === null ? "—" : `${t.peakHour}:00`],
-    ["最常用模型", t.topModel ?? "—"],
+  const tip = useTip();
+  // 每张卡片：数值、名称、悬浮说明（P-004：怎么算的 + 明细）
+  const items: [string, string, ReactNode][] = [
+    ["会话", String(t.sessions), <>这段时间里调用过模型的不同 Session 数（不在 Session 里的申请按工作台算）。</>],
+    ["消息", String(t.messages), <>模型回复次数：每调用一次模型算一条（含工具调用之间的每一步）。</>],
+    ["Token 总量", tokens(t.total), <>
+      输入 + 输出 Token。
+      <TipRows rows={[["输入", full(t.input)], ["输出", full(t.output)], ["合计", full(t.total)]]} />
+      <small>输入含缓存命中的部分。</small>
+    </>],
+    ["缓存命中率", pct(t.cacheHitRate), <>
+      缓存命中的输入 Token ÷ 全部输入 Token。越高，重复发送的上下文越多是从缓存读的（更快、更省）。
+      <TipRows rows={[["命中", full(t.cacheRead)], ["输入", full(t.input)], ["写入缓存", full(t.cacheWrite)]]} />
+    </>],
+    ["活跃天数", String(t.activeDays), <>有模型调用的天数。</>],
+    ["高峰时段", t.peakHour === null ? "—" : `${t.peakHour}:00`, t.peakHour === null ? <>还没有调用。</> : <>
+      调用次数最多的整点小时（本机时区）：{t.peakHour}:00 表示 {t.peakHour}:00–{t.peakHour}:59 这一小时里调用最多。
+    </>],
+    ["最常用模型", t.topModel ?? "—", <>Token 总量最多的模型{t.topModel ? <>：<b>{t.topModel}</b></> : "。"}</>],
   ];
   return (
     <>
       <div className="usage-kpis">
-        {items.map(([label, value, tip]) => (
-          <div key={label} className="kpi" title={tip ?? value}><b>{value}</b><span>{label}</span></div>
+        {items.map(([label, value, note]) => (
+          <div key={label} className="kpi" tabIndex={0} aria-label={`${label}：${value}`}
+            {...tip.bind(<><div className="usage-tip-title">{label} · {value}</div>{note}</>)}>
+            <b>{value}</b><span>{label}</span>
+          </div>
         ))}
       </div>
       <Heatmap report={report} />
+      {tip.node}
     </>
   );
 }
@@ -117,6 +133,7 @@ const HT = 18;
 
 // GitHub 风格：一列一周（周一在上），颜色深浅是当天 Token 总量。「全部」看最近一年
 function Heatmap({ report }: { report: UsageReport }) {
+  const tip = useTip();
   const end = report.to;
   const first = report.range === "all" ? addDays(end, -364) : report.from ?? end;
   const start = weekStart(first);
@@ -157,9 +174,8 @@ function Heatmap({ report }: { report: UsageReport }) {
                   const v = data?.tokens ?? 0;
                   return (
                     <rect key={day} className={`heat ${level(v)}`} x={x} y={HT + row * (CELL + GAP)}
-                      width={CELL} height={CELL} rx={2}>
-                      <title>{v > 0 ? `${day}：${tokens(v)} Token · ${data?.messages ?? 0} 条消息${v > p95 ? "（峰值 >P95）" : ""}` : `${day}：无`}</title>
-                    </rect>
+                      width={CELL} height={CELL} rx={2} aria-label={`${day}：${v > 0 ? `${tokens(v)} Token` : "无"}`}
+                      {...tip.bind(<DayTip day={day} data={data} peak={v > p95} />)} />
                   );
                 })}
               </g>
@@ -171,7 +187,103 @@ function Heatmap({ report }: { report: UsageReport }) {
         少{[0, 1, 2, 3, 4].map((l) => <i key={l} className={`heat l${l}`} />)}多
         {hasPeak && <span className="usage-heat-peak"><i className="heat peak" />峰值 (&gt;P95)</span>}
       </div>
+      {tip.node}
     </div>
+  );
+}
+
+const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+
+// 热力图格子的悬浮内容：日期、Token 总量、消息数、缓存命中率（后端 P-004 起按日带 input / cacheRead / cacheHitRate）
+function DayTip({ day, data, peak }: { day: string; data: UsageDay | undefined; peak: boolean }) {
+  const [y, m, d] = day.split("-").map(Number);
+  const title = `${y} 年 ${m} 月 ${d} 日 ${WEEKDAYS[new Date(y, m - 1, d).getDay()]}`;
+  if (!data || data.tokens <= 0) {
+    return <><div className="usage-tip-title">{title}</div><small>这天没有用量</small></>;
+  }
+  const rows: [string, string][] = [["Token 总量", full(data.tokens)], ["消息数", `${data.messages} 条`]];
+  if (data.cacheHitRate !== undefined) {
+    rows.push(["缓存命中率", data.cacheHitRate === null ? "—" : pct(data.cacheHitRate)]);
+  }
+  if (data.input !== undefined && data.cacheRead !== undefined && data.input > 0) {
+    rows.push(["命中 / 输入", `${tokens(data.cacheRead)} / ${tokens(data.input)}`]);
+  }
+  return (
+    <>
+      <div className="usage-tip-title">{title}</div>
+      <TipRows rows={rows} />
+      {peak && <small className="usage-tip-peak">峰值：超过这段时间日用量的 P95</small>}
+    </>
+  );
+}
+
+// 12345 → 12,345（悬浮里给精确数）
+function full(n: number): string {
+  return n.toLocaleString("en-US");
+}
+
+function TipRows({ rows }: { rows: [string, string][] }) {
+  return (
+    <dl className="usage-tip-rows">
+      {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+    </dl>
+  );
+}
+
+// ---- 自定义悬浮提示（P-004）：画在 body 上（不被设置浮窗的滚动区裁掉），贴着目标上方，放不下就放下方，左右夹在窗口内 ----
+
+interface TipState {
+  anchor: DOMRect;
+  content: ReactNode;
+}
+
+function useTip() {
+  const [tip, setTip] = useState<TipState | null>(null);
+  // 滚动、缩放窗口时位置会过时，直接收起
+  useEffect(() => {
+    if (!tip) return;
+    const hide = () => setTip(null);
+    window.addEventListener("scroll", hide, true);
+    window.addEventListener("resize", hide);
+    return () => {
+      window.removeEventListener("scroll", hide, true);
+      window.removeEventListener("resize", hide);
+    };
+  }, [tip]);
+  const bind = (content: ReactNode) => {
+    const show = (e: { currentTarget: Element }) => setTip({ anchor: e.currentTarget.getBoundingClientRect(), content });
+    const hide = () => setTip(null);
+    return { onMouseEnter: show, onMouseLeave: hide, onFocus: show, onBlur: hide };
+  };
+  return { bind, node: tip ? <Tip anchor={tip.anchor} content={tip.content} /> : null };
+}
+
+const TIP_MARGIN = 8;
+const TIP_GAP = 6;
+
+function Tip({ anchor, content }: TipState) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const { width, height } = el.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let left = anchor.left + anchor.width / 2 - width / 2;
+    left = Math.max(TIP_MARGIN, Math.min(left, vw - width - TIP_MARGIN));
+    let top = anchor.top - height - TIP_GAP;
+    if (top < TIP_MARGIN) {
+      top = Math.min(anchor.bottom + TIP_GAP, vh - height - TIP_MARGIN);
+    }
+    setPos({ left, top: Math.max(TIP_MARGIN, top) });
+  }, [anchor, content]);
+  return createPortal(
+    <div ref={ref} className="usage-tip" role="tooltip"
+      style={pos ? { left: pos.left, top: pos.top } : { left: 0, top: 0, visibility: "hidden" }}>
+      {content}
+    </div>,
+    document.body,
   );
 }
 

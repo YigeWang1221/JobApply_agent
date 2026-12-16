@@ -12,7 +12,10 @@ import Settings from "./pages/Settings";
 import { RenameInput } from "./RenameTitle";
 import { DROPPED_OUTCOMES, labelText } from "./status";
 import { clampWidth, KEEP_MAIN, ResizeHandle, useStoredWidth, useWindowWidth } from "./ResizeHandle";
-import { back, go, href, lastDashboardProject, pruneStack, setRouteExists, useCanGoBack, useRoute, type Route } from "./route";
+import {
+  back, go, href, lastDashboardProject, openSettings, pageBehindSettings, pruneStack, setRouteExists, useCanGoBack, useRoute,
+  type Route, type SettingsTab,
+} from "./route";
 import { shell } from "./shell";
 import { themeLabel, useTheme, type ThemeMode } from "./theme";
 import { toast, Toasts } from "./toast";
@@ -20,6 +23,9 @@ import { toast, Toasts } from "./toast";
 // 应用外框（C005-ui.md）：左边 Project / Session 侧栏，右边按选中的内容切换
 export default function App() {
   const route = useRoute();
+  // 设置是盖在页面上的浮窗（P-004）：路由在设置时，主区和侧栏照常显示打开设置前那一页
+  const view = route.kind === "settings" ? pageBehindSettings() : route;
+  const settingsTab: SettingsTab | null = route.kind === "settings" ? route.tab : null;
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -85,7 +91,7 @@ export default function App() {
   // 对话页 / 工作台在宽屏还要给右栏留最小宽度
   const [storedSide, commitSide] = useStoredWidth(SIDE_WIDTH_KEY, SIDE_DEFAULT);
   const windowWidth = useWindowWidth();
-  const chat = route.kind === "session" || route.kind === "job";
+  const chat = view.kind === "session" || view.kind === "job";
   const sideMax = (width: number) => width - KEEP_MAIN - (chat && width > 1100 ? PANEL_MIN_RESERVE : 0);
   const sideWidth = clampWidth(storedSide, SIDE_MIN, sideMax(windowWidth));
 
@@ -98,16 +104,16 @@ export default function App() {
           measure={() => document.querySelector<HTMLElement>(".app > .side")} cssVar="--side-w" onCommit={commitSide} />
       )}
       {collapsed
-        ? <SidebarRail route={route} projects={projects} onExpand={toggle} onCreated={refresh} />
-        : <Sidebar route={route} projects={projects} error={error} onCreated={refresh} onCollapse={toggle} />}
+        ? <SidebarRail route={view} settingsTab={settingsTab} projects={projects} onExpand={toggle} onCreated={refresh} />
+        : <Sidebar route={view} settingsTab={settingsTab} projects={projects} error={error} onCreated={refresh} onCollapse={toggle} />}
       <Toasts />
       <BrowserBanner />
-      <main className={route.kind === "session" || route.kind === "job" ? "main full" : "main"}>
-        {route.kind === "global" && <Global projects={projects} selected={route.project} onChanged={refresh} />}
-        {route.kind === "session" && <SessionPage key={route.id} id={route.id} onChanged={refresh} />}
-        {route.kind === "job" && <JobPage key={route.id} id={route.id} onChanged={refresh} />}
-        {route.kind === "settings" && <Settings tab={route.tab} />}
+      <main className={chat ? "main full" : "main"}>
+        {view.kind === "global" && <Global projects={projects} selected={view.project} onChanged={refresh} />}
+        {view.kind === "session" && <SessionPage key={view.id} id={view.id} onChanged={refresh} />}
+        {view.kind === "job" && <JobPage key={view.id} id={view.id} onChanged={refresh} />}
       </main>
+      {settingsTab && <Settings tab={settingsTab} />}
     </div>
   );
 }
@@ -221,8 +227,9 @@ function themeIcon(mode: ThemeMode) {
   return mode === "light" ? "sun" : mode === "dark" ? "moon" : "monitor";
 }
 
-function SidebarRail({ route, projects, onExpand, onCreated }: {
+function SidebarRail({ route, settingsTab, projects, onExpand, onCreated }: {
   route: Route;
+  settingsTab: SettingsTab | null;
   projects: ProjectSummary[] | null;
   onExpand: () => void;
   onCreated: () => Promise<void>;
@@ -242,13 +249,13 @@ function SidebarRail({ route, projects, onExpand, onCreated }: {
           <Icon name={themeIcon(theme)} />
         </button>
         <button className="iconbtn" title="资料与简历" aria-label="资料与简历"
-          aria-current={route.kind === "settings" && route.tab === "profile" ? "page" : undefined}
-          onClick={() => go({ kind: "settings", tab: "profile" })}>
+          aria-current={settingsTab === "profile" ? "page" : undefined}
+          onClick={() => openSettings("profile")}>
           <Icon name="file" />
         </button>
         <button className="iconbtn" title="模型设置" aria-label="模型设置"
-          aria-current={route.kind === "settings" && (route.tab === "models" || route.tab === "usage") ? "page" : undefined}
-          onClick={() => go({ kind: "settings", tab: "models" })}>
+          aria-current={settingsTab !== null && settingsTab !== "profile" ? "page" : undefined}
+          onClick={() => openSettings("models")}>
           <Icon name="gear" />
         </button>
       </div>
@@ -298,8 +305,9 @@ function groupByDay(sessions: SessionSummary[]): [string, SessionSummary[]][] {
   return Object.entries(groups).filter(([, list]) => list.length > 0);
 }
 
-function Sidebar({ route, projects, error, onCreated, onCollapse }: {
+function Sidebar({ route, settingsTab, projects, error, onCreated, onCollapse }: {
   route: Route;
+  settingsTab: SettingsTab | null;
   projects: ProjectSummary[] | null;
   error: string | null;
   onCreated: () => Promise<void>;
@@ -480,12 +488,12 @@ function Sidebar({ route, projects, error, onCreated, onCollapse }: {
         />
       )}
       <div className="bottom">
-        <button className="pbtn" aria-current={route.kind === "settings" && route.tab === "profile"}
-          title="简历等原件、来源、事实与画像" onClick={() => go({ kind: "settings", tab: "profile" })}>
+        <button className="pbtn" aria-current={settingsTab === "profile"}
+          title="简历等原件、来源、事实与画像" onClick={() => openSettings("profile")}>
           <span className="pico"><Icon name="file" size={15} />资料与简历</span>
         </button>
-        <button className="pbtn" aria-current={route.kind === "settings" && (route.tab === "models" || route.tab === "usage")}
-          onClick={() => go({ kind: "settings", tab: "models" })}>
+        <button className="pbtn" aria-current={settingsTab !== null && settingsTab !== "profile"}
+          onClick={() => openSettings("models")}>
           <span className="pico"><Icon name="gear" size={15} />模型设置</span>
         </button>
         <button className="pbtn" title="切换浅色 / 深色 / 跟随系统" onClick={cycleTheme}>

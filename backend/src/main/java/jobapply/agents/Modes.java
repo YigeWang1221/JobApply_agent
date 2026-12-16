@@ -17,7 +17,7 @@ import jobapply.persistence.StorageLayout;
  * 读 Mode 定义（C030；C030-fix 起可以放在 storage 里）：先找 {@code storage/modes/<name>.md}，没有再用内置的
  * classpath {@code modes/<name>.md}。现在内置的有：
  * <ul>
- *   <li>{@link #SESSION}：Session 对话（调研、候选池、开始申请）；</li>
+ *   <li>{@link #SESSION}：Session 对话（调研、候选池、开始申请；开启本机操作时按插件叠加桌面工具与指引）；</li>
  *   <li>{@link #APPLY}：申请工作台的投递段（排简历、填表，停在最终提交前）；</li>
  *   <li>{@link #FOLLOWUP}：申请工作台的后续段（笔试面试、复盘、记状态）；</li>
  *   <li>Subagent：{@link #WEB_RESEARCH}（找岗 / 核实，可当场入池）、{@link #REFLECT}（投递后复盘沉淀经验）、
@@ -34,6 +34,8 @@ import jobapply.persistence.StorageLayout;
 public final class Modes {
 
     public static final String SESSION = "session";
+    /** Session 中开启 macOS 本机操作的 lane 与用户消息标记（运行复用 {@link #SESSION} + 桌面插件，无独立 mode 文件）。 */
+    public static final String DESKTOP = "desktop";
     public static final String APPLY = "apply";
     public static final String FOLLOWUP = "followup";
     /** Subagent 的 Mode（C030 Slice 5，{@link SubagentExecutor}）：父 Mode 的 {@code subagents:} 写它能交给哪几个。 */

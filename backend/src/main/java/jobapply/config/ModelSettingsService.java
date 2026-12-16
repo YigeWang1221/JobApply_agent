@@ -345,26 +345,44 @@ public final class ModelSettingsService {
         return result;
     }
 
+    public static final int MIN_CONTEXT_WINDOW = 4_096;
+    public static final int MAX_CONTEXT_WINDOW = 10_000_000;
+
+    /** 用途分配提交项：{@code clearWindow} 为 true 时显式清掉 {@code context_window}，恢复按模型默认识别。 */
+    public record AssignmentUpdate(Assignment assignment, boolean clearWindow) {
+
+        public static AssignmentUpdate of(Assignment assignment) {
+            return new AssignmentUpdate(assignment, false);
+        }
+    }
+
     /**
      * 分配用途。新分配的主模型必须通过了工具调用测试；主模型没变或清空时不查（C025-fix：清别的用途不被旧测试结果挡住）。
      * 保存后立即生效（热替换）。
      */
     public synchronized Map<String, Assignment> assign(Assignment main, Assignment auxiliary, Assignment crossCheck) {
+        return assign(AssignmentUpdate.of(main), AssignmentUpdate.of(auxiliary), AssignmentUpdate.of(crossCheck));
+    }
+
+    /** 同 {@link #assign(Assignment, Assignment, Assignment)}，支持显式清空 {@code context_window}。 */
+    public synchronized Map<String, Assignment> assign(AssignmentUpdate main, AssignmentUpdate auxiliary,
+                                                       AssignmentUpdate crossCheck) {
         Settings settings = file.read();
         Map<String, Assignment> next = new LinkedHashMap<>();
-        put(settings, next, ModelSettingsFile.MAIN, keepWindow(settings, ModelSettingsFile.MAIN, main));
+        Assignment resolvedMain = keepWindow(settings, ModelSettingsFile.MAIN, main);
+        put(settings, next, ModelSettingsFile.MAIN, resolvedMain);
         put(settings, next, ModelSettingsFile.AUXILIARY, keepWindow(settings, ModelSettingsFile.AUXILIARY, auxiliary));
         put(settings, next, ModelSettingsFile.CROSS_CHECK,
                 keepWindow(settings, ModelSettingsFile.CROSS_CHECK, crossCheck));
-        boolean mainChanged = main != null && settings.assignment(ModelSettingsFile.MAIN)
-                .map(old -> !old.provider().equals(main.provider()) || !old.model().equals(main.model()))
+        boolean mainChanged = resolvedMain != null && settings.assignment(ModelSettingsFile.MAIN)
+                .map(old -> !old.provider().equals(resolvedMain.provider()) || !old.model().equals(resolvedMain.model()))
                 .orElse(true);
         if (mainChanged) {
-            Provider provider = settings.provider(main.provider()).orElseThrow();
-            boolean passed = provider.testOf(main.model())
+            Provider provider = settings.provider(resolvedMain.provider()).orElseThrow();
+            boolean passed = provider.testOf(resolvedMain.model())
                     .map(t -> t.ok() && t.tools()).orElse(false);
             if (!passed) {
-                throw new SettingsException.Conflict("模型 " + main.model()
+                throw new SettingsException.Conflict("模型 " + resolvedMain.model()
                         + " 没有通过工具调用测试，不能用作主模型；先点「测试」");
             }
         }
@@ -374,11 +392,15 @@ public final class ModelSettingsService {
     }
 
     /**
-     * 设置页不带 {@code contextWindow} 时，同一个提供方和模型沿用 {@code models.yaml} 里手写的覆盖值（P-002），
-     * 保存用途分配不会把它冲掉；换了模型就回到默认值。
+     * 调用方未传 {@code contextWindow}（且未显式清空）时，同一个提供方和模型沿用 {@code models.yaml} 里已有的覆盖值（P-002）；
+     * 换了模型或显式清空就回到模型默认值。
      */
-    private static Assignment keepWindow(Settings settings, String usage, Assignment assignment) {
-        if (assignment == null || assignment.contextWindow() != null) {
+    private static Assignment keepWindow(Settings settings, String usage, AssignmentUpdate update) {
+        if (update == null || update.assignment() == null) {
+            return null;
+        }
+        Assignment assignment = update.assignment();
+        if (update.clearWindow() || assignment.contextWindow() != null) {
             return assignment;
         }
         Integer window = settings.assignment(usage)
@@ -399,6 +421,11 @@ public final class ModelSettingsService {
         }
         if (assignment.thinking() != null && !ModelSettingsFile.THINKING.contains(assignment.thinking())) {
             throw new IllegalArgumentException("思考强度只能是 off、low、medium、high、max 或不填");
+        }
+        if (assignment.contextWindow() != null
+                && (assignment.contextWindow() < MIN_CONTEXT_WINDOW || assignment.contextWindow() > MAX_CONTEXT_WINDOW)) {
+            throw new IllegalArgumentException("上下文窗口需在 " + MIN_CONTEXT_WINDOW + " 到 "
+                    + MAX_CONTEXT_WINDOW + " 之间，或留空按模型默认");
         }
         next.put(usage, assignment);
     }

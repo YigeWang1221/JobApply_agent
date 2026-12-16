@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
 import jobapply.domain.AgentRun;
 import jobapply.domain.Timestamps;
@@ -22,7 +23,7 @@ import org.springframework.ai.chat.prompt.Prompt;
  * 一条摘要，只留最近的原文；服务商报超长时强制总结再重试）。
  * <ul>
  *   <li><b>何时压缩</b>：每次调模型前估算这次要发的 token 数——上一次回复的 {@code promptTokens} 加上之后新加的对话的
- *       估算；这次运行还没有回复时整段估算。到了窗口的 {@link #TRIGGER}（80%）就压缩；服务商报上下文超长时
+ *       估算；这次运行还没有回复时整段估算。到了窗口的阈值（默认 {@link #TRIGGER} 80%，P-004 起设置里可调）就压缩；服务商报上下文超长时
  *       （{@link #overflow}）下一次拼消息强制压缩，循环重试一次。</li>
  *   <li><b>怎么压缩</b>：从后往前留约 {@link #KEEP} 窗口的最近原文（至少 {@link #MIN_KEPT} 条，不从工具结果中间切开；
  *       超长兜底时只留 {@link #MIN_KEPT} 条），
@@ -36,8 +37,8 @@ import org.springframework.ai.chat.prompt.Prompt;
  */
 public final class CompactionPlugin implements Plugin {
 
-    /** 估算到窗口的这个比例就压缩。 */
-    static final double TRIGGER = 0.8;
+    /** 估算到窗口的这个比例就压缩（默认值；P-004 起可在设置里调，见 {@link #threshold}）。 */
+    public static final double TRIGGER = 0.8;
     /** 压缩后留下的最近原文大约占窗口的这个比例。 */
     static final double KEEP = 0.2;
     /** 至少留下最近这么多条原文。 */
@@ -61,6 +62,7 @@ public final class CompactionPlugin implements Plugin {
     private final Clock clock;
     private final String summaryPrompt;
     private final Supplier<String> stateSupplier;
+    private final DoubleSupplier threshold;
     private SessionCompactions.Record anchor;
     private boolean loaded;
     /** 上一次回复的 promptTokens 和那次发出时对话有几条；没有时为 0 / -1。 */
@@ -80,6 +82,16 @@ public final class CompactionPlugin implements Plugin {
      */
     public CompactionPlugin(ChatModel summarizer, String provider, int window, SessionCompactions store, Clock clock,
                             String summaryPrompt, Supplier<String> stateSupplier) {
+        this(summarizer, provider, window, store, clock, summaryPrompt, stateSupplier, () -> TRIGGER);
+    }
+
+    /**
+     * @param threshold 自动压缩阈值（窗口的比例，P-004 设置里的「自动压缩阈值」）；每次调模型前读一次，改了下一次就生效。
+     *                  不在 (0, 1) 里时按 {@link #TRIGGER}
+     */
+    public CompactionPlugin(ChatModel summarizer, String provider, int window, SessionCompactions store, Clock clock,
+                            String summaryPrompt, Supplier<String> stateSupplier, DoubleSupplier threshold) {
+        this.threshold = threshold == null ? () -> TRIGGER : threshold;
         this.summarizer = summarizer;
         this.provider = provider == null ? UsagePlugin.OPENAI : provider;
         this.window = window;
@@ -98,7 +110,7 @@ public final class CompactionPlugin implements Plugin {
         List<AgentRun.Turn> turns = view.turns();
         sentTurns = turns.size();
         long estimate = estimate(view);
-        if (force || estimate >= TRIGGER * window) {
+        if (force || estimate >= threshold() * window) {
             compact(turns, estimate, force ? SessionCompactions.OVERFLOW : SessionCompactions.THRESHOLD);
             force = false;
         }
@@ -124,6 +136,17 @@ public final class CompactionPlugin implements Plugin {
         } else {
             lastPrompt = 0;
             lastTurns = -1;
+        }
+    }
+
+    /** 当前的自动压缩阈值；读不出或不在 (0, 1) 里时按 {@link #TRIGGER}。 */
+    double threshold() {
+        try {
+            double value = threshold.getAsDouble();
+            return value > 0 && value < 1 ? value : TRIGGER;
+        } catch (RuntimeException e) {
+            log.warn("自动压缩阈值读不出，按 {}：{}", TRIGGER, e.getMessage());
+            return TRIGGER;
         }
     }
 

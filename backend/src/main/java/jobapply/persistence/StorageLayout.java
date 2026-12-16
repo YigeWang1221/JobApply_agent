@@ -129,9 +129,19 @@ public record StorageLayout(Path root) {
         return settingsDir().resolve("checks.yaml");
     }
 
+    /** 投递时是否使用 Chrome Computer Use（P-005）。 */
+    public Path computerUseYaml() {
+        return settingsDir().resolve("computer-use.yaml");
+    }
+
     /** 工具调用上限（C018，设置页写入）。 */
     public Path toolCallsYaml() {
         return settingsDir().resolve("tool-calls.yaml");
+    }
+
+    /** 自动压缩阈值（P-004，设置里上下文面板写入）。 */
+    public Path compactionYaml() {
+        return settingsDir().resolve("compaction.yaml");
     }
 
     /** API key（开发代理不读）。 */
@@ -154,7 +164,7 @@ public record StorageLayout(Path root) {
         return settingsDir().resolve("personal.env");
     }
 
-    /** 浏览器 MCP 允许读取的上传暂存区（MCP root）。 */
+    /** 两种浏览器驱动共用的上传暂存区，也是 Playwright MCP 的 workspace。 */
     public Path uploadsDir() {
         return root.resolve("uploads");
     }

@@ -19,7 +19,7 @@ public record BrowserState(String state, String reason, Instant since, int gener
     public static final String CONNECTED = "connected";
     public static final String DISCONNECTED = "disconnected";
     /**
-     * 连着，但 MCP 在调用超时内没回话（C011-fix）：多半是 Chrome 里有页面没响应。连接和标签页记录都留着，之后的调用照常
+     * 连着，但浏览器在调用超时内没回话（C011-fix）：多半是 Chrome 里有页面没响应。连接和标签页记录都留着，之后的调用照常
      * 发出，哪一次答话了就回到 {@link #CONNECTED}；用户点「重新连接」时先问一次，答不了才重建。
      */
     public static final String STALLED = "stalled";

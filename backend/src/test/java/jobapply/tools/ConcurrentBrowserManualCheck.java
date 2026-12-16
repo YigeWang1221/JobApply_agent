@@ -1,20 +1,12 @@
 package jobapply.tools;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.ServerSocket;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -27,29 +19,21 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import jobapply.config.BrowserProperties;
 import jobapply.harness.policies.BrowserToolPolicy;
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.json.JsonMapper;
+import org.springframework.boot.context.config.ConfigDataEnvironmentPostProcessor;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.core.env.StandardEnvironment;
 
 /**
- * C011 第 7 节的两个 Worker 矩阵，在<b>真实浏览器</b>上手动跑（第 2 阶段）：自己启动一个 Chrome for Testing（临时 profile、
- * 有头、{@code --remote-debugging-port} 用随机端口，<b>不是 9222，不连用户的 Chrome</b>），只打开本机 127.0.0.1 上的夹具页，
- * 走和应用一样的代码路径（{@link BrowserSession} → 一个 {@code @playwright/mcp@0.0.83 --port --shared-browser-context}
- * 服务进程，只是 {@code --cdp-endpoint} 换成这个 Chrome 的地址）。不访问外部网站，不提交任何东西。
- * 名字不以 Test / IT 结尾，{@code mvn verify} 不跑它。
- *
+ * 两个 Worker 共用一条 Chrome Computer Use 连接。手动启用日常 Chrome 的远程调试并同意连接。
+ * 只操作本机夹具，测试结束关闭自己创建的标签页。{@code mvn verify} 不跑它。
  * <pre>
  * mvn -B test -Dtest=ConcurrentBrowserManualCheck -Dsurefire.failIfNoSpecifiedTests=false
  * </pre>
  */
 class ConcurrentBrowserManualCheck {
-
-    private static final Path CHROME = Path.of(System.getProperty("user.home"), "Library/Caches/ms-playwright/chromium-1243",
-            "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing");
-    private static final Path MCP_CLI = Path.of(System.getProperty("user.home"),
-            ".npm/_npx/381cec31605a419a/node_modules/@playwright/mcp/cli.js");
-    private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final HttpClient HTTP = HttpClient.newHttpClient();
 
     /** 一行结果：场景、谁、做什么、相对开始的毫秒、通过没有、说明。 */
     private record Row(String scenario, String owner, String action, long start, long end, boolean ok, String detail) {
@@ -58,75 +42,64 @@ class ConcurrentBrowserManualCheck {
     private final List<Row> rows = new CopyOnWriteArrayList<>();
     private long t0;
     private String base;
-    private int cdpPort;
+    private ChromeDriver chrome;
+    private int connections;
 
     @Test
     void twoWorkersOnOneRealChrome() throws Exception {
-        assumeTrue(Files.isExecutable(CHROME), "没有 Chrome for Testing：" + CHROME);
-        assumeTrue(Files.exists(MCP_CLI), "没有本机缓存的 @playwright/mcp 0.0.83：" + MCP_CLI);
-        Path work = Files.createTempDirectory("c011-manual");
+        StandardEnvironment environment = new StandardEnvironment();
+        ConfigDataEnvironmentPostProcessor.applyTo(environment);
+        BrowserLaunch endpoint = Binder.get(environment).bind("jobapply.browser", BrowserProperties.class).get().toLaunch();
+        // 用户打开第三页、手动关页也复用同一条连接，以目标 ID 操作测试页。
+        BrowserLaunch launch = new BrowserLaunch(endpoint.callTimeout(), () -> {
+            chrome = endpoint.connect();
+            connections++;
+            return chrome;
+        });
         HttpServer pages = fixtureServer();
         base = "http://127.0.0.1:" + pages.getAddress().getPort();
-        cdpPort = freePort();
-        Process chrome = new ProcessBuilder(CHROME.toString(), "--remote-debugging-port=" + cdpPort,
-                "--user-data-dir=" + work.resolve("profile"), "--no-first-run", "--no-default-browser-check",
-                "--disable-sync", "--disable-background-networking", "--disable-component-update", "--no-pings",
-                "--password-store=basic", "--use-mock-keychain", "--window-size=900,700", "about:blank")
-                .redirectErrorStream(true).redirectOutput(work.resolve("chrome.log").toFile()).start();
-        ExecutorService pool = Executors.newFixedThreadPool(4);
-        BrowserLaunch launch = new BrowserLaunch(which("node"), List.of(MCP_CLI.toString(), "--cdp-endpoint",
-                "http://127.0.0.1:" + cdpPort, "--snapshot-mode", "none", "--console-level", "error",
-                "--image-responses", "omit", "--no-webmcp", "--timeout-action", "5000",
-                "--output-dir", work.resolve("mcp-out").toString()),
-                Duration.ofSeconds(60), System.getenv("PATH"), System.getProperty("user.home"),
-                List.of(work.resolve("uploads")), work.resolve("mcp-out"));
         try (BrowserSession session = new BrowserSession(launch)) {
-            waitForChrome();
             t0 = System.currentTimeMillis();
-            try {
+            try (ExecutorService pool = Executors.newFixedThreadPool(4)) {
                 run(session, pool);
             } catch (Exception e) {
                 rows.add(new Row("中断", "-", "矩阵没跑完", now(), now(), false, rootMessage(e)));
+            } finally {
+                List.of("A", "B", "C", "D", "E", "F").forEach(session::release);
             }
         } finally {
-            pool.shutdownNow();
-            chrome.destroy();
-            chrome.waitFor(5, TimeUnit.SECONDS);
-            chrome.destroyForcibly();
             pages.stop(0);
         }
-        System.out.println("\n==== C011 第 7 节矩阵（真实 Chrome for Testing，有头，本机夹具页） ====");
+        System.out.println("\n==== Chrome Computer Use 并发检查（日常 Chrome，本机夹具页） ====");
         System.out.println("场景 | 谁 | 动作 | 开始–结束 ms | 结果 | 说明");
         rows.forEach(r -> System.out.printf("%s | %s | %s | %d–%d | %s | %s%n", r.scenario(), r.owner(), r.action(),
                 r.start(), r.end(), r.ok() ? "通过" : "不通过", r.detail()));
         long failed = rows.stream().filter(r -> !r.ok()).count();
-        System.out.println("不通过：" + failed);
+        assertThat(failed).as("未通过的并发检查").isZero();
     }
 
     private void run(BrowserSession session, ExecutorService pool) throws Exception {
-        // 0. 建立共享连接：数一下到 Chrome 的 CDP 连接
         session.reconnect();
         check("0 连接", "-", "建立共享连接", session.isConnected(), "状态 " + session.state().state());
-        int atConnect = cdpConnections();
-        // connectOverCDP(http://…) 先发一次 HTTP 取 /json/version，那条 keep-alive 连接几秒后才断；等它断了再数 websocket
-        Thread.sleep(6000);
-        int afterConnect = cdpConnections();
-        check("0 连接", "-", "到 Chrome 的连接数（刚连上 / 6 秒后）", afterConnect == 1, atConnect + " / " + afterConnect
-                + "；" + lsof());
+        if (!session.isConnected()) {
+            throw new IllegalStateException(session.state().reason());
+        }
+        long generation = session.state().generation();
 
         // 1. 同时开页、同时填写、同时取快照、同时点击
-        both("1 同时", session, pool, "open",
+        both("1 同时", pool, "open",
                 o -> session.open(base + "/form?n=" + o, o),
                 (o, p) -> p.title().equals(o));
-        both("1 同时", session, pool, "type",
+        both("1 同时", pool, "computer_use 观察、移动、再观察",
+                o -> moveInFrame(session, o), (o, p) -> p.title().equals(o));
+        both("1 同时", pool, "type",
                 o -> session.act(o, BrowserToolPolicy.TYPE, Map.of("target", ref(session.snapshot(o), "textbox", "Name"),
                         "element", "Name", "text", "value-" + o), model(o, session)),
                 (o, p) -> p.snapshot().contains("value-" + o) && !p.snapshot().contains("value-" + other(o)));
-        both("1 同时", session, pool, "snapshot", session::snapshot, (o, p) -> p.title().equals(o));
-        both("1 同时", session, pool, "click Go",
+        both("1 同时", pool, "snapshot", session::snapshot, (o, p) -> p.title().equals(o));
+        both("1 同时", pool, "click Go",
                 o -> click(session, o, "button", "Go"),
                 (o, p) -> p.snapshot().contains("clicked 1") && p.title().equals(o));
-        int afterOwners = cdpConnections();
 
         // 2. A 被重定向（同站换网址）时 B 在填写
         Future<PageSnapshot> redirect = pool.submit(() -> timed("2 重定向", "A", "click Redirect",
@@ -154,26 +127,34 @@ class ConcurrentBrowserManualCheck {
                 aPopup.url() + "；说明：" + session.takeNotice("A"));
         check("3 弹窗", "B", "B 的当前页不变", bAfterPopup.title().equals("B") && session.snapshot("B").title().equals("B"),
                 bAfterPopup.url());
-        check("3 弹窗", "B", "B 的列表里没有 A 的页",
-                session.tabs("B").stream().allMatch(t -> t.url().contains("n=B")), session.tabs("B").toString());
-        check("3 弹窗", "A", "A 的列表", session.tabs("A").size() == 2, session.tabs("A").toString());
+        List<String> ownedByB = ownedUrls(session, "B");
+        List<String> ownedByA = ownedUrls(session, "A");
+        check("3 弹窗", "B", "B 只拥有自己的页", ownedByB.equals(List.of(base + "/form?n=B")),
+                "归属 B 的页数 " + ownedByB.size());
+        check("3 弹窗", "A", "原页与弹窗归 A", ownedByA.size() == 2
+                && ownedByA.containsAll(List.of(aAfter.url(), aPopup.url())), "归属 A 的页数 " + ownedByA.size());
 
         // 3b. noopener 弹窗（target=_blank 链接）
-        session.select("B", 0);
+        selectFixture(session, "B", base + "/form?n=B");
         PageSnapshot blank = timed("3b noopener", "B", "click Blank link", () -> click(session, "B", "link", "Blank link"));
         check("3b noopener", "B", "target=_blank 的新页", blank.title().equals("B-blank"),
                 blank.url() + "；说明：" + session.takeNotice("B"));
-        session.select("B", 0);
+        selectFixture(session, "B", base + "/form?n=B");
 
         // 8. 用户在看第三个标签页：两个 Worker 的页都在后台，同时点击都不超时（焦点模拟）
-        String userTab = openUserTab(base + "/form?n=USER");
-        activate(userTab);
-        Thread.sleep(500);
-        both("8 后台页", session, pool, "click Go（用户在看第三页）",
-                o -> click(session, o, "button", "Go"),
-                (o, p) -> p.snapshot().contains("clicked"));
-        check("8 后台页", "-", "第三页不归任何人", session.unowned().stream().anyMatch(t -> t.url().contains("n=USER")),
-                session.unowned().toString());
+        String userUrl = base + "/form?n=USER";
+        String userTab = chrome.create(userUrl);
+        try {
+            chrome.activate(userTab);
+            Thread.sleep(500);
+            both("8 后台页", pool, "click Go（用户在看第三页）",
+                    o -> click(session, o, "button", "Go"),
+                    (o, p) -> p.snapshot().contains("clicked"));
+            check("8 后台页", "-", "第三页不归任何人",
+                    session.unowned().stream().anyMatch(t -> userUrl.equals(t.url())), "USER");
+        } finally {
+            chrome.closeTab(userTab);
+        }
 
         // 6. 文件选择框 / 对话框出现在 C 的页上，B 同时动作
         session.open(base + "/form?n=C", "C");
@@ -181,13 +162,7 @@ class ConcurrentBrowserManualCheck {
                 () -> click(session, "C", "button", "Upload")));
         Future<PageSnapshot> bDuring = pool.submit(() -> timed("6 文件选择框", "B", "snapshot",
                 () -> session.snapshot("B")));
-        String cModal;
-        try {
-            cModal = chooser.get().modalState();
-        } catch (Exception e) {
-            // 0.0.83：文件选择框开着时 browser_snapshot 本身报错（点击之后的那次快照），错误里说明了选择框
-            cModal = rootMessage(e);
-        }
+        String cModal = chooser.get().modalState();
         PageSnapshot bSnap = bDuring.get();
         check("6 文件选择框", "C", "C 看到文件选择框", cModal.contains("File chooser") || cModal.contains("文件选择框"), cModal);
         check("6 文件选择框", "B", "B 没有串到", bSnap.modalState().isEmpty() && bSnap.title().equals("B"), bSnap.modalState());
@@ -197,26 +172,19 @@ class ConcurrentBrowserManualCheck {
                 () -> click(session, "D", "button", "Alert")));
         Future<PageSnapshot> bDuringAlert = pool.submit(() -> timed("6 对话框", "B", "click Go",
                 () -> click(session, "B", "button", "Go")));
-        String dModal;
-        try {
-            dModal = alert.get(40, TimeUnit.SECONDS).modalState();
-        } catch (Exception e) {
-            dModal = rootMessage(e);
-        }
+        String dModal = alert.get(40, TimeUnit.SECONDS).modalState();
         PageSnapshot bAlert = bDuringAlert.get(40, TimeUnit.SECONDS);
-        check("6 对话框", "D", "D 看到对话框", dModal.contains("dialog") || dModal.contains("modal state"), dModal);
+        check("6 对话框", "D", "D 看到对话框", dModal.contains("dialog"), dModal);
         check("6 对话框", "B", "B 没有串到", bAlert.modalState().isEmpty() && bAlert.title().equals("B"), bAlert.modalState());
 
-        // 对话框开着的页会挡住所有会话的标签页列表（见第 9 步），关掉 D 的页（关页就关了对话框）
-        closeTarget(targetId("n=D"));
-        Thread.sleep(500);
+        session.release("D");
 
-        // 7. 一个 Worker 抛异常：B 在动作中途抛出，A 不受影响
+        // 7. B 在动作中途抛出异常时，E 继续工作。
         Future<Object> thrower = pool.submit(() -> {
             session.snapshot("B");
             throw new IllegalStateException("B 的 Worker 抛异常");
         });
-        Future<PageSnapshot> aGoes = pool.submit(() -> timed("7 抛异常", "E", "open + click",
+        Future<PageSnapshot> eGoes = pool.submit(() -> timed("7 抛异常", "E", "open + click",
                 () -> {
                     session.open(base + "/form?n=E", "E");
                     return click(session, "E", "button", "Go");
@@ -226,11 +194,13 @@ class ConcurrentBrowserManualCheck {
         } catch (Exception expected) {
             // 预期
         }
-        PageSnapshot eClicked = aGoes.get();
+        PageSnapshot eClicked = eGoes.get();
         check("7 抛异常", "E", "别的 Worker 继续", eClicked.snapshot().contains("clicked 1"), eClicked.url());
 
         // 5. B 的标签页被关掉：B 得到「页不见了」，E 继续
-        closeTarget(targetId("n=B"));
+        String bTarget = chrome.tabs().stream().filter(t -> (base + "/form?n=B").equals(t.url()))
+                .findFirst().orElseThrow().id();
+        chrome.closeTab(bTarget);
         Thread.sleep(500);
         long s5 = now();
         try {
@@ -244,36 +214,25 @@ class ConcurrentBrowserManualCheck {
 
         // 4. 一个 Worker 结束、另一个开始：不再弹允许（共享连接保持），CDP 连接数不变
         PageSnapshot f = timed("4 新 Worker", "F", "open", () -> session.open(base + "/form?n=F", "F"));
-        int afterNew = cdpConnections();
         check("4 新 Worker", "F", "新使用者开页", f.title().equals("F"), f.url());
-        check("4 连接数", "-", "CDP 连接数：连上 / 多个使用者 / 新使用者",
-                afterConnect == 1 && afterOwners == 1 && afterNew == 1,
-                afterConnect + " / " + afterOwners + " / " + afterNew);
-        check("4 连接数", "-", "连接代数", session.state().generation() == 1, "generation=" + session.state().generation());
+        check("4 连接数", "-", "复用同一条连接", connections == 1 && session.state().generation() == generation,
+                "连接数 " + connections + "，generation=" + session.state().generation());
 
-        // 9. 同一网站：A 已经开着同站弹窗，A 的原页上再弹对话框（C011 第 5.1 节的卡住）
-        session.select("A", 0);
+        // 9. A 已经开着同站弹窗，原页上再弹对话框。
+        selectFixture(session, "A", aAfter.url());
         Future<PageSnapshot> sameSite = pool.submit(() -> timed("9 同站对话框", "A", "click Alert（同站弹窗开着）",
                 () -> click(session, "A", "button", "Alert")));
         Future<PageSnapshot> bSameSite = pool.submit(() -> timed("9 同站对话框", "E", "snapshot",
                 () -> session.snapshot("E")));
-        // 兜底试验：8 秒后用 Chrome 的 HTTP 接口把 A 的页切到前台（不建 websocket），看卡住的点击会不会回来
-        Thread.sleep(8000);
-        activate(targetId("n=A-step2"));
-        check("9 同站对话框", "-", "8 秒后把 A 的页切到前台", true, "activate n=A-step2");
-        try {
-            PageSnapshot a9 = sameSite.get(40, TimeUnit.SECONDS);
-            check("9 同站对话框", "A", "记录", true, "modal=" + a9.modalState());
-        } catch (Exception e) {
-            check("9 同站对话框", "A", "记录", true, "异常：" + rootMessage(e));
-        }
+        PageSnapshot a9 = sameSite.get(40, TimeUnit.SECONDS);
+        check("9 同站对话框", "A", "看到对话框", a9.modalState().contains("dialog"), a9.modalState());
         try {
             PageSnapshot b9 = bSameSite.get(40, TimeUnit.SECONDS);
             check("9 同站对话框", "E", "E 没有卡住", b9.title().equals("E"), b9.url());
         } catch (Exception e) {
             check("9 同站对话框", "E", "E 没有卡住", false, rootMessage(e));
         }
-        check("9 同站对话框", "-", "之后的连接状态", true, session.state().state() + " generation="
+        check("9 同站对话框", "-", "之后的连接状态", session.isConnected(), session.state().state() + " generation="
                 + session.state().generation() + " reason=" + session.state().reason());
         try {
             PageSnapshot f9 = session.snapshot("F");
@@ -281,7 +240,6 @@ class ConcurrentBrowserManualCheck {
         } catch (Exception e) {
             check("9 同站对话框", "F", "之后 F 还能用", false, rootMessage(e));
         }
-
     }
 
     // ---- 工具 ----
@@ -295,7 +253,7 @@ class ConcurrentBrowserManualCheck {
     }
 
     /** A、B 同时做同一件事（栅栏一起开始），各自记时间，再记一行「时间区间重叠」。 */
-    private void both(String scenario, BrowserSession session, ExecutorService pool, String action, Act act,
+    private void both(String scenario, ExecutorService pool, String action, Act act,
                       Expect expect) throws Exception {
         CyclicBarrier start = new CyclicBarrier(2);
         List<Future<long[]>> futures = new ArrayList<>();
@@ -337,6 +295,30 @@ class ConcurrentBrowserManualCheck {
         rows.add(new Row(scenario, owner, what, now(), now(), ok, detail));
     }
 
+    private PageSnapshot moveInFrame(BrowserSession session, String owner) {
+        BrowserToolPolicy.Context policy = model(owner, session);
+        BrowserSession.Frame frame = session.visual(owner, Map.of("action", "observe"), policy, () -> false).frame();
+        if (frame == null || frame.jpeg().length == 0) {
+            throw new IllegalStateException("未取得当前任务的画面");
+        }
+        BrowserSession.Observation moved = session.visual(owner, Map.of("action", "move", "frame", frame.id(),
+                "x", frame.width() / 2, "y", frame.height() / 2), policy, () -> false);
+        if (moved.frame() == null || moved.frame().jpeg().length == 0 || frame.id().equals(moved.frame().id())) {
+            throw new IllegalStateException("鼠标移动后未取得新画面");
+        }
+        return moved.page();
+    }
+
+    private static List<String> ownedUrls(BrowserSession session, String owner) {
+        return session.tabs(owner).stream().filter(BrowserSession.TabInfo::yours).map(BrowserSession.TabInfo::url).toList();
+    }
+
+    private static void selectFixture(BrowserSession session, String owner, String url) {
+        int index = session.tabs(owner).stream().filter(t -> t.yours() && url.equals(t.url()))
+                .findFirst().orElseThrow().index();
+        session.select(owner, index);
+    }
+
     private PageSnapshot click(BrowserSession session, String owner, String role, String name) {
         PageSnapshot page = session.snapshot(owner);
         return session.act(owner, BrowserToolPolicy.CLICK, Map.of("target", ref(page, role, name), "element", name),
@@ -350,7 +332,7 @@ class ConcurrentBrowserManualCheck {
     private static String ref(PageSnapshot page, String role, String name) {
         Matcher m = Pattern.compile(role + " \"" + Pattern.quote(name) + "\"[^\\n]*\\[ref=([a-z0-9]+)]").matcher(page.snapshot());
         if (!m.find()) {
-            throw new IllegalStateException("快照里没有 " + role + " \"" + name + "\"：" + page.snapshot());
+            throw new IllegalStateException("快照里没有 " + role + " \"" + name + "\"");
         }
         return m.group(1);
     }
@@ -399,84 +381,5 @@ class ConcurrentBrowserManualCheck {
         });
         server.start();
         return server;
-    }
-
-    private void waitForChrome() throws Exception {
-        for (int i = 0; i < 100; i++) {
-            try {
-                HttpResponse<String> r = HTTP.send(HttpRequest.newBuilder(
-                        URI.create("http://127.0.0.1:" + cdpPort + "/json/version")).build(), HttpResponse.BodyHandlers.ofString());
-                if (r.statusCode() == 200) {
-                    return;
-                }
-            } catch (IOException e) {
-                // 还没起来
-            }
-            Thread.sleep(100);
-        }
-        throw new IllegalStateException("Chrome 没起来");
-    }
-
-    /** 「用户」自己开一页（Chrome 的 HTTP 接口，不建 websocket）。返回 target id。 */
-    @SuppressWarnings("unchecked")
-    private String openUserTab(String url) throws Exception {
-        HttpResponse<String> r = HTTP.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + cdpPort
-                + "/json/new?" + url)).PUT(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
-        return String.valueOf(JSON.readValue(r.body(), Map.class).get("id"));
-    }
-
-    private void closeTarget(String target) throws Exception {
-        HTTP.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + cdpPort + "/json/close/" + target)).build(),
-                HttpResponse.BodyHandlers.ofString());
-    }
-
-    private void activate(String target) throws Exception {
-        HTTP.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + cdpPort + "/json/activate/" + target)).build(),
-                HttpResponse.BodyHandlers.ofString());
-    }
-
-    @SuppressWarnings("unchecked")
-    private String targetId(String urlPart) throws Exception {
-        HttpResponse<String> r = HTTP.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + cdpPort + "/json/list"))
-                .build(), HttpResponse.BodyHandlers.ofString());
-        for (Object item : JSON.readValue(r.body(), List.class)) {
-            Map<String, Object> target = (Map<String, Object>) item;
-            if ("page".equals(target.get("type")) && String.valueOf(target.get("url")).endsWith(urlPart)) {
-                return String.valueOf(target.get("id"));
-            }
-        }
-        throw new IllegalStateException("没有网址以 " + urlPart + " 结尾的页");
-    }
-
-    /** 到 Chrome 调试端口的 CDP 连接数（node 进程那一侧的 ESTABLISHED 连接）。 */
-    private int cdpConnections() throws Exception {
-        Process lsof = new ProcessBuilder("lsof", "-nP", "-iTCP:" + cdpPort, "-sTCP:ESTABLISHED").start();
-        String out = new String(lsof.getInputStream().readAllBytes(), UTF_8);
-        lsof.waitFor();
-        return (int) out.lines().filter(line -> line.startsWith("node")).count();
-    }
-
-    private String lsof() throws Exception {
-        Process lsof = new ProcessBuilder("lsof", "-nP", "-iTCP:" + cdpPort, "-sTCP:ESTABLISHED").start();
-        String out = new String(lsof.getInputStream().readAllBytes(), UTF_8);
-        lsof.waitFor();
-        return String.join(" ; ", out.lines().filter(line -> line.startsWith("node"))
-                .map(line -> line.replaceAll("\\s+", " ")).toList());
-    }
-
-    private static int freePort() throws IOException {
-        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
-            return socket.getLocalPort();
-        }
-    }
-
-    private static String which(String command) {
-        for (String dir : System.getenv("PATH").split(":")) {
-            Path candidate = Path.of(dir, command);
-            if (Files.isExecutable(candidate)) {
-                return candidate.toString();
-            }
-        }
-        return command;
     }
 }

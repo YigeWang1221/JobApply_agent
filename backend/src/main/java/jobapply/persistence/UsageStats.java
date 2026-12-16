@@ -68,8 +68,13 @@ public final class UsageStats {
                          long total, Double cacheHitRate, long activeDays, Integer peakHour, String topModel) {
     }
 
-    /** 一天：调用次数、Token 总量，以及每个模型的 Token 总量（堆叠柱状图用）。 */
-    public record Day(String date, long messages, long tokens, Map<String, Long> models) {
+    /**
+     * 一天：调用次数、Token 总量，以及每个模型的 Token 总量（堆叠柱状图用）。
+     * {@code input} / {@code cacheRead} / {@code cacheHitRate} 是 P-004 为热力图悬浮提示追加的字段（追加在末尾，旧字段不变）；
+     * 当天没有输入时 {@code cacheHitRate} 为 null。
+     */
+    public record Day(String date, long messages, long tokens, Map<String, Long> models, long input, long cacheRead,
+                      Double cacheHitRate) {
     }
 
     /** 一个模型：{@code share} 是它的 Token 总量占全部的比例（0–1）。 */
@@ -137,6 +142,8 @@ public final class UsageStats {
             DayAcc day = days.computeIfAbsent(date, d -> new DayAcc());
             day.messages++;
             day.tokens += tokens;
+            day.input += entry.input();
+            day.cacheRead += entry.cacheRead();
             day.models.merge(model, tokens, Long::sum);
             ModelAcc acc = models.computeIfAbsent(model, m -> new ModelAcc(entry.provider()));
             acc.messages++;
@@ -159,7 +166,8 @@ public final class UsageStats {
             }
         }
         List<Day> dayRows = new ArrayList<>();
-        days.forEach((date, acc) -> dayRows.add(new Day(date.toString(), acc.messages, acc.tokens, acc.models)));
+        days.forEach((date, acc) -> dayRows.add(new Day(date.toString(), acc.messages, acc.tokens, acc.models,
+                acc.input, acc.cacheRead, rate(acc.cacheRead, acc.input))));
 
         Totals totals = new Totals(sessions.size(), messages, input, output, cacheRead, cacheWrite, total,
                 rate(cacheRead, input), days.size(), peak, rows.isEmpty() ? null : rows.getFirst().model());
@@ -175,6 +183,8 @@ public final class UsageStats {
     private static final class DayAcc {
         long messages;
         long tokens;
+        long input;
+        long cacheRead;
         final Map<String, Long> models = new LinkedHashMap<>();
     }
 

@@ -700,12 +700,14 @@ function TestSummary({ result, record }: { result?: TestResult; record?: Provide
 function Assignments({ settings, cleared, onSaved }: { settings: Settings; cleared: Usage[]; onSaved: () => void }) {
   const [values, setValues] = useState<Record<Usage, string>>(() => initial(settings));
   const [thinking, setThinking] = useState<Record<Usage, Thinking | "">>(() => initialThinking(settings));
+  const [windows, setWindows] = useState<Record<Usage, string>>(() => initialWindows(settings));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     setValues(initial(settings));
     setThinking(initialThinking(settings));
+    setWindows(initialWindows(settings));
   }, [settings]);
 
   // DeepSeek / Gemini（OpenAI 格式、模型名含 deepseek / gemini）和 ChatGPT 套餐的模型（C028）才有「思考」下拉；
@@ -736,11 +738,23 @@ function Assignments({ settings, cleared, onSaved }: { settings: Settings; clear
 
   const assignment = (usage: Usage): Assignment | null => {
     const parsed = parse(values[usage]);
-    const value = thinkingValue(usage);
-    if (!parsed || !value) {
-      return parsed;
+    if (!parsed) {
+      return null;
     }
-    return { ...parsed, thinking: value };
+    const value = thinkingValue(usage);
+    const rawWindow = windows[usage].trim();
+    let contextWindow = 0;
+    if (rawWindow) {
+      if (!/^\d+$/.test(rawWindow)) {
+        throw new Error("上下文窗口请填写正整数，或留空按模型默认");
+      }
+      const n = Number(rawWindow);
+      if (n < 4096 || n > 10_000_000) {
+        throw new Error("上下文窗口需在 4096 到 10000000 之间，或留空按模型默认");
+      }
+      contextWindow = n;
+    }
+    return value ? { ...parsed, thinking: value, contextWindow } : { ...parsed, contextWindow };
   };
 
   const options = settings.providers.flatMap((provider) =>
@@ -772,7 +786,16 @@ function Assignments({ settings, cleared, onSaved }: { settings: Settings; clear
           <div key={usage} className="usage">
             <label>
               {label}
-              <select value={values[usage]} onChange={(e) => setValues({ ...values, [usage]: e.target.value })}>
+              <select
+                value={values[usage]}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setValues({ ...values, [usage]: next });
+                  if (next !== values[usage]) {
+                    setWindows({ ...windows, [usage]: "" });
+                  }
+                }}
+              >
                 <option value="">（不分配）</option>
                 {options.map((option) => (
                   <option key={option.value} value={option.value} disabled={usage === "main" && !option.tools}>
@@ -794,6 +817,21 @@ function Assignments({ settings, cleared, onSaved }: { settings: Settings; clear
                     <option key={option.value} value={option.value}>{option.label}</option>
                   ))}
                 </select>
+              </label>
+            )}
+            {values[usage] && (
+              <label>
+                上下文窗口（可选）
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={4096}
+                  max={10000000}
+                  step={1024}
+                  placeholder="留空按模型默认"
+                  value={windows[usage]}
+                  onChange={(e) => setWindows({ ...windows, [usage]: e.target.value })}
+                />
               </label>
             )}
           </div>
@@ -822,6 +860,15 @@ function initial(settings: Settings): Record<Usage, string> {
 
 function initialThinking(settings: Settings): Record<Usage, Thinking | ""> {
   const value = (a?: Assignment) => a?.thinking ?? "";
+  return {
+    main: value(settings.assignments.main),
+    auxiliary: value(settings.assignments.auxiliary),
+    cross_check: value(settings.assignments.cross_check),
+  };
+}
+
+function initialWindows(settings: Settings): Record<Usage, string> {
+  const value = (a?: Assignment) => (a?.contextWindow && a.contextWindow > 0 ? String(a.contextWindow) : "");
   return {
     main: value(settings.assignments.main),
     auxiliary: value(settings.assignments.auxiliary),

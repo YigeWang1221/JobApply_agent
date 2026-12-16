@@ -57,12 +57,24 @@
 
 ## 已知遗留
 
-- persistence / api / domain 少量注释、`SubmitWords`、`BrowserTools`、`memory-update/SKILL.md` 里还有「申请 Agent / 对话 Agent」旧称。
+- persistence / api / domain 少量内部注释、`SubmitWords`、`BrowserTools` 里还有「申请 Agent / 对话 Agent」旧称（用户可见文案 `JobPage.tsx:170, 253` 与 `memory-update/SKILL.md` 已于 2026-12-14 清理并升级 `memory-update` 为 `version: 2`）。
 - 丢弃后旧线程不计入 `awaitIdle` / `activeJobs`。
 - `SubRuns` 仍是 3s 轮询；`StatusChecks.attention` 重启清空。
-- K01–K26 题卡复跑未运行。
+- K01–K26 题卡复跑未运行（`storage/eval/cases/` 题卡均待填真实 `url`）。
+
+## 2026-12-14 macair 实机日志核验记录
+
+通过只读检查 `macair` 运行数据目录（未读 `.env*` 与隐私内容），核实 P-003 上线后真实运行表现：
+
+- **T02（已勾）**：`2026-12-05-001` 结束落盘 `role=note, kind=status`、`transcript.jsonl` 含 `kind=report/status`、`usage/2026-12.jsonl` 录得 306 条跨 6 种 Mode 用量、16 个 skill 正常写入；并已清理 `JobPage.tsx` 与 `memory-update/SKILL.md` 剩余旧称，验证 `npm run build` 与 `PlaybookSeederTest`（4/4）通过。
+- **T03（已勾）**：`2026-12-05-001` 与 `2026-12-05-002` 真实投递中 `browser_select_option` 返回短状态码 `no_popup ... 见 skill readonly-select`，模型随后调用 `read_skill("readonly-select")` 完成填写并回读核对（`2026-12-05-001` 达 50 字段 `verified` / 5 `filled` 并 `finish`）。
+- **T04（已勾，用户豁免 K01–K26）**：16 个特征 skill 已落盘，真实投递已调用新 skill `apply-preferences` 与 `readonly-select`；用户于 2026-12-14 确认豁免 `storage/eval/cases` K01–K26 题卡复跑。
+- **T06（留 open）**：代码已合入，但 `macair` 上全部 27 次 `portal-check` 子运行均在 `2026-11-25`（P-003 之前），P-003 之后尚无真实批量查状态记录。
+- **T07（已勾）**：`.migrations/p003-20261202-175011` 成功备份 34 文件并完成迁移；42 份 run 无旧 `plan`、118 份 `events.jsonl` 无 `LOGIN_OVERRIDE`、15 份 transcript 无缺 `status` 结果，`Turn.kind` 正常生效。
+- **T08（已勾）**：3 份 `tracker/*.md` 均不含旧四列；全部 35 份 `fill-report.md` 均有对应 `fill-report.json`（含 `2026-12-05-001/002` 新生成）；`job.md` 含 `next_check_pinned: false` 等强类型键。
+- **T09（已勾）**：`JobPage` 与 `styles.css` 拆分后已在 `macair` 上完成 `2026-12-05` 真实投递与 `2026-12-14` 日常界面使用，`npm run build` 退出码 0。
+- **T10（留 open）**：`2026-12-05-001`（`resume-match` → `apply` 50 字段核对 → `finish` → `reflect` → 用户提交 `phase=applied`）与 `2026-12-05-002` 已在真实 Chrome 跑通；待 T04（K01–K26 确认）与 T06（实机批量查状态）关闭后收口。
 
 ## 下一步（等用户指令）
 
-1. 用户在本机 Chrome 真实试用上面各点；通过后把 T02 / T03 / T04 / T06 / T07 / T08 / T09 / T10 中对应项标为 done。
-2. 再决定是否合并 PR、是否清理已知遗留。
+1. 在 `macair` 实测一次批量查状态（验证 `statusChecks` SSE 无轮询与需登录入口）以关闭 T06，并确认 T04 的 K01–K26 题卡是否需要补跑或直接按真实投递验收，即可关闭 T10 并归档 P-003。

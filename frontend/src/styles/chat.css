@@ -536,7 +536,8 @@
   color: var(--crit-ink);
 }
 
-.stepstatus.rejected {
+.stepstatus.rejected,
+.stepstatus.unknown {
   color: var(--warn-ink);
 }
 
@@ -968,4 +969,259 @@
   margin: 6px auto 0;
   padding-top: 0;
   border-top: 0;
+}
+
+/* 本机操作沿用插话切换的样式。接管入口单独占一行，窄窗口也能留出打字空间。 */
+.desktopbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 9px;
+}
+
+.desktopbar button {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.desktopbar > button {
+  margin-left: auto;
+}
+
+/* ---- P-004：输入框旁的上下文占用指示、插话 / 排队切换、排队中的消息 ---- */
+.ctxmeter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+  white-space: nowrap;
+}
+
+.ctxmeter circle {
+  fill: none;
+  stroke-width: 2.4;
+}
+
+.ctxmeter-track {
+  stroke: var(--line-strong);
+}
+
+.ctxmeter-fill {
+  stroke: var(--accent);
+  stroke-linecap: round;
+}
+
+.ctxmeter.near .ctxmeter-fill {
+  stroke: var(--warn);
+}
+
+.ctxmeter.over .ctxmeter-fill {
+  stroke: var(--crit);
+}
+
+.ctxmeter.near,
+.ctxmeter.over {
+  color: var(--ink);
+}
+
+.interject {
+  display: inline-flex;
+  align-self: center;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  overflow: hidden;
+  flex: none;
+}
+
+.interject button {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 3px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.interject button.on {
+  background: var(--accent-wash);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.umsg.queued .bubble {
+  opacity: 0.6;
+  border: 1px dashed var(--line-strong);
+}
+
+.queuedmeta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ---- P-004 T04：上下文指示可点开；上下文明细面板（portal 到 body，z-index 高于设置浮窗 45、低于轻提示 50） ---- */
+button.ctxmeter {
+  border: 0;
+  background: transparent;
+  padding: 0 6px;
+  margin: 0;
+  border-radius: var(--r-sm);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  align-self: center;
+  height: 28px;
+}
+
+button.ctxmeter:hover,
+button.ctxmeter.open {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.ctxpanel {
+  position: fixed;
+  z-index: 48;
+  width: min(340px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 14px 16px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-float);
+  font-size: var(--fs-sm);
+  text-align: left;
+}
+
+.ctxpanel-h {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.ctxpanel-total {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ctxpanel-bar {
+  position: relative;
+  display: flex;
+  height: 10px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--line);
+}
+
+.ctxpanel-seg {
+  flex: none;
+  height: 100%;
+}
+
+.ctxpanel-reserve {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  background: repeating-linear-gradient(135deg, var(--line-strong) 0 3px, transparent 3px 6px);
+}
+
+.ctxpanel-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+  opacity: 0.55;
+}
+
+.ctxpanel-th {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.ctxpanel-th select {
+  width: auto;
+  min-width: 84px;
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+
+.ctxpanel-note {
+  margin: 6px 0 10px;
+  line-height: 1.45;
+}
+
+.ctxpanel-list {
+  list-style: none;
+  margin: 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.ctxpanel-list li {
+  display: grid;
+  grid-template-columns: 10px 1fr auto 48px;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.ctxpanel-list li.minor {
+  color: var(--muted);
+}
+
+.ctxpanel-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.ctxpanel-dot.striped {
+  background: repeating-linear-gradient(135deg, var(--muted) 0 2px, transparent 2px 4px);
+}
+
+.ctxpanel-dot.hollow {
+  box-sizing: border-box;
+  border: 1px solid var(--line-strong);
+}
+
+.ctxpanel-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ctxpanel-num {
+  text-align: right;
+}
+
+.ctxpanel-pct {
+  text-align: right;
+  color: var(--muted);
+}
+
+.ctxpanel-foot {
+  margin: 8px 0 0;
+  line-height: 1.45;
 }

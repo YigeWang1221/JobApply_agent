@@ -242,3 +242,264 @@ button.ms-panel-head {
 .ms-footnote {
   margin-top: 12px;
 }
+
+/* ---- P-004 设置浮窗：类 ChatGPT 设置，遮罩上的居中模态框，左侧竖排分类、右侧内容（内容多时框内滚动） ---- */
+/* z-index 45：在页面与「更多」菜单之上，在轻提示（50）和框里再弹的确认框（60）之下 */
+.settings-back {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.42);
+  animation: settings-fade var(--ease);
+}
+
+.settings-modal {
+  display: flex;
+  width: min(940px, 100%);
+  height: min(720px, 100%);
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.3), 0 2px 8px rgba(0, 0, 0, 0.12);
+  outline: none;
+  animation: settings-pop 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.settings-nav {
+  flex: none;
+  width: 184px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 10px;
+  background: var(--side-bg);
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+}
+
+.settings-nav-title {
+  padding: 4px 10px 12px;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.settings-nav button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  box-shadow: none;
+  color: var(--ink-2);
+  font-size: var(--fs-md);
+  text-align: left;
+}
+
+.settings-nav button:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.settings-nav button.active {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+}
+
+.settings-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 12px 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-head h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+
+.settings-close {
+  color: var(--muted);
+}
+
+.settings-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 24px 28px;
+}
+
+.settings-body > .card:last-child {
+  margin-bottom: 0;
+}
+
+/* 「通用」：消息发送方式与投递浏览器开关 */
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.settings-row-text b {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.settings-row-text span {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.settings-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+}
+
+.settings-choices button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 11px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  background: var(--surface);
+  box-shadow: none;
+  text-align: left;
+  color: var(--ink);
+}
+
+.settings-choices button span {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.settings-choices button.active {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+
+.settings-choices button.active b {
+  color: var(--accent);
+}
+
+.computer-use-setting {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.settings-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  font-size: var(--fs-sm);
+}
+
+.settings-switch i {
+  width: 36px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--muted);
+}
+
+.settings-switch i::before {
+  content: "";
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--surface);
+  transition: transform var(--ease);
+}
+
+.settings-switch[aria-checked="true"] i {
+  background: var(--accent);
+}
+
+.settings-switch[aria-checked="true"] i::before {
+  transform: translateX(14px);
+}
+
+/* 窄窗口：分类导航改为顶部横排 */
+@media (max-width: 640px) {
+  .settings-back {
+    padding: 10px;
+  }
+
+  .settings-modal {
+    flex-direction: column;
+  }
+
+  .settings-nav {
+    width: auto;
+    flex-direction: row;
+    align-items: center;
+    padding: 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+  }
+
+  .settings-nav-title {
+    display: none;
+  }
+
+  .settings-nav button {
+    width: auto;
+    flex: none;
+  }
+
+  .settings-body {
+    padding: 14px 14px 22px;
+  }
+}
+
+@keyframes settings-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes settings-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+}

@@ -7,11 +7,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import jobapply.domain.AgentRun;
 import jobapply.harness.policies.BrowserToolPolicy;
 import jobapply.harness.policies.FieldIntent;
 import jobapply.harness.policies.SubmitGuard;
 import jobapply.harness.policies.ToolNotAllowedException;
+import jobapply.persistence.PersonalEnv;
+import jobapply.persistence.TestStorage;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import tools.jackson.databind.JsonNode;
@@ -41,7 +45,7 @@ class BrowserToolsTest {
                 BrowserToolPolicy.SNAPSHOT, BrowserToolPolicy.FIND, BrowserToolPolicy.NAVIGATE,
                 BrowserToolPolicy.CLICK, BrowserToolPolicy.TYPE, BrowserToolPolicy.FILL_FORM,
                 BrowserToolPolicy.SELECT_OPTION, BrowserToolPolicy.SET_DATE, BrowserToolPolicy.FILE_UPLOAD,
-                BrowserToolPolicy.PRESS_KEY, BrowserToolPolicy.WAIT_FOR);
+                BrowserToolPolicy.PRESS_KEY, BrowserToolPolicy.WAIT_FOR, BrowserToolPolicy.VISUAL);
         for (ToolCallback tool : tools) {
             JsonNode schema = JSON.readTree(tool.getToolDefinition().inputSchema());
             assertThat(schema.get("type").asString()).isEqualTo("object");
@@ -173,6 +177,70 @@ class BrowserToolsTest {
         assertThat(snapshot.write()).isFalse();
         assertThat(find.args()).containsEntry("text", "下一步");
         assertThat(find.write()).isFalse();
+    }
+
+    @Test
+    void computerUseAllowsMultilinePlainInputAndEditingShortcutsWhileBlockingSubmitKeysAndPlaceholders() {
+        BrowserTools.Call multiline = BrowserTools.translate(BrowserToolPolicy.VISUAL,
+                "{\"action\":\"type\",\"frame\":\"f1\",\"text\":\"第一行\\n第二行\\t缩进\"}", List.of());
+
+        assertThat(multiline.write()).isTrue();
+        assertThat(multiline.fields()).isEmpty();
+        assertThat(multiline.args()).containsEntry("action", "type")
+                .containsEntry("frame", "f1")
+                .containsEntry("text", "第一行\n第二行\t缩进");
+        assertThatCode(() -> BrowserToolPolicy.check(multiline.tool(), multiline.args(), MODEL))
+                .doesNotThrowAnyException();
+
+        for (String key : List.of("Cmd+A", "Cmd+C", "Cmd+X", "Cmd+V", "Cmd+Z", "Cmd+Shift+Z",
+                "Ctrl+A", "Ctrl+C", "Ctrl+X", "Ctrl+V", "Ctrl+Z")) {
+            BrowserTools.Call shortcut = BrowserTools.translate(BrowserToolPolicy.VISUAL,
+                    "{\"action\":\"key\",\"frame\":\"f1\",\"key\":\"" + key + "\"}", List.of());
+            assertThatCode(() -> BrowserToolPolicy.check(shortcut.tool(), shortcut.args(), MODEL))
+                    .as("放行快捷键 %s", key)
+                    .doesNotThrowAnyException();
+        }
+
+        for (String blocked : List.of("Enter", "Return", "Space", "Cmd+Enter")) {
+            BrowserTools.Call submitKey = BrowserTools.translate(BrowserToolPolicy.VISUAL,
+                    "{\"action\":\"key\",\"frame\":\"f1\",\"key\":\"" + blocked + "\"}", List.of());
+            assertThatThrownBy(() -> BrowserToolPolicy.check(submitKey.tool(), submitKey.args(), MODEL))
+                    .as("拦截可能触发提交的按键 %s", blocked)
+                    .isInstanceOf(ToolNotAllowedException.class);
+        }
+
+        BrowserTools.Call placeholder = BrowserTools.translate(BrowserToolPolicy.VISUAL,
+                "{\"action\":\"type\",\"frame\":\"f1\",\"text\":\"证件 {ID_NUMBER}\"}", List.of());
+        assertThatThrownBy(() -> BrowserToolPolicy.check(placeholder.tool(), placeholder.args(), MODEL))
+                .isInstanceOf(ToolNotAllowedException.class)
+                .hasMessageContaining("占位符");
+    }
+
+    @Test
+    void forHistoryKeepsOrdinaryTextWhileRedactingPersonalEnvValues(@TempDir Path dir) {
+        TestStorage storage = TestStorage.create(dir.resolve("storage"));
+        storage.project("demo", "live");
+        String sessionId = storage.session("demo");
+        PersonalEnv personal = new PersonalEnv(storage.layout);
+        personal.set("ID_NUMBER", "110101199001011234");
+        AgentRun run = AgentRun.start("demo", "2026-10-23-001", sessionId, "示例科技", "Backend Engineer",
+                "https://careers.example.com/apply/1", "开始填表");
+        AgentServices services = new AgentServices(storage.layout, storage.clock, null, null, null, null,
+                null, null, null, null, null);
+        RunContext ctx = new RunContext(services, "demo", sessionId, run.job(), run.job());
+        ctx.put(Workbench.class, new Workbench(storage.layout, storage.clock, run, null));
+        BrowserFillTools tool = BrowserFillTools.of(ctx);
+
+        AgentRun.ToolCall call = new AgentRun.ToolCall("call-1", BrowserToolPolicy.VISUAL,
+                "{\"action\":\"type\",\"frame\":\"f1\",\"text\":\"普通自我介绍，证件 110101199001011234\"}");
+        AgentRun.ToolCall history = tool.forHistory(call);
+
+        assertThat(history.id()).isEqualTo("call-1");
+        assertThat(history.name()).isEqualTo(BrowserToolPolicy.VISUAL);
+        assertThat(history.arguments())
+                .contains("普通自我介绍")
+                .contains("{ID_NUMBER}")
+                .doesNotContain("110101199001011234");
     }
 
     private static Map<String, JsonNode> schemas() {

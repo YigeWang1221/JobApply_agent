@@ -20,9 +20,10 @@ cd "$REPO/frontend"
 [[ -d node_modules ]] || npm ci
 npm run build
 
-stage "2/7 后端 mvn package（JAVA_HOME=${JAVA_HOME}）"
+stage "2/7 后端 mvn clean package（JAVA_HOME=${JAVA_HOME}）"
 cd "$REPO/backend"
-mvn -B -q package -DskipTests
+# 清除旧构建目录中的过期类和脚本，避免混入分发包。
+mvn -B -q clean package -DskipTests
 JAR="$(ls target/*.jar | grep -v -- '-plain.jar$' | head -n1)"
 [[ -f "$JAR" ]] || { echo "找不到后端 jar" >&2; exit 1; }
 echo "jar: $JAR"
@@ -46,7 +47,7 @@ echo "modules: $MODS"
 "$JAVA_HOME/bin/jlink" --add-modules "$MODS" --strip-debug --no-header-files --no-man-pages \
   --compress zip-6 --output "$RES/runtime"
 
-stage "4/7 node + @playwright/mcp@$MCP_VERSION"
+stage "4/7 Node 与 @playwright/mcp@$MCP_VERSION"
 NODE="${NODE_BIN:-$(command -v node || true)}"
 if [[ -z "$NODE" ]]; then
   # Finder / 非交互 shell 没有 nvm 的 PATH，退到 nvm 默认版本
@@ -55,21 +56,19 @@ fi
 [[ -x "$NODE" ]] || { echo "找不到 node，可用 NODE_BIN 指定" >&2; exit 1; }
 NODE="$(cd "$(dirname "$NODE")" && pwd -P)/$(basename "$NODE")"
 echo "node: $NODE ($("$NODE" --version))"
-mkdir -p "$RES/node/bin"
-cp "$NODE" "$RES/node/bin/node"
+mkdir -p "$RES/node"
+cp "$NODE" "$RES/node/node"
 # 去调试符号（约 116→84 MB）；strip 会破坏原签名，arm64 必须有签名才能运行，单独重新 ad-hoc 签
 # （后面的 codesign --deep 不会签 Resources 里的可执行文件）
-chmod u+w "$RES/node/bin/node"
-strip "$RES/node/bin/node"
-codesign --force -s - "$RES/node/bin/node"
-PATH="$(dirname "$NODE"):$PATH" "$(dirname "$NODE")/npm" install -g --prefix "$RES/node" "@playwright/mcp@$MCP_VERSION"
-MCP_PKG="$RES/node/lib/node_modules/@playwright/mcp"
-MCP_BIN="$("$NODE" -e 'const b=require(process.argv[1]+"/package.json").bin; console.log(typeof b==="string"?b:Object.values(b)[0])' "$MCP_PKG")"
-echo "MCP 入口: $MCP_PKG/${MCP_BIN#./}"
-[[ -f "$MCP_PKG/${MCP_BIN#./}" ]] || { echo "MCP 入口不存在" >&2; exit 1; }
+chmod u+w "$RES/node/node"
+strip "$RES/node/node"
+codesign --force -s - "$RES/node/node"
+PATH="$(dirname "$NODE"):$PATH" npm install -g --no-bin-links --prefix "$RES/node" "@playwright/mcp@$MCP_VERSION"
+[[ -f "$RES/node/lib/node_modules/@playwright/mcp/cli.js" ]] || { echo "缺少 Playwright MCP 入口 cli.js" >&2; exit 1; }
 
 stage "5/7 swiftc 外壳 + Info.plist"
-swiftc -O -target arm64-apple-macos13.0 -framework AppKit -framework WebKit "$MACOS_DIR/JobApply/main.swift" -o "$APP/Contents/MacOS/JobApply"
+swiftc -O -target arm64-apple-macos13.0 -framework AppKit -framework WebKit \
+  "$MACOS_DIR"/JobApply/*.swift -o "$APP/Contents/MacOS/JobApply"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -102,8 +101,14 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$RES/AppIcon.icns"
 
-stage "6/7 ad-hoc 签名"
-codesign --force --deep -s - "$APP"
+SIGN_IDENTITY="${JOBAPPLY_CODESIGN_IDENTITY:--}"
+if [[ "$SIGN_IDENTITY" == "-" ]]; then
+  stage "6/7 ad-hoc 签名（无本地证书时默认；重装后若辅助功能显示开启但无效，请在系统设置中移除旧 JobApply 条目再重加）"
+  codesign --force --deep -s - "$APP"
+else
+  stage "6/7 代码签名（证书: ${SIGN_IDENTITY}）"
+  codesign --force --deep -s "$SIGN_IDENTITY" "$APP"
+fi
 du -sh "$APP"
 echo "完成: $APP"
 

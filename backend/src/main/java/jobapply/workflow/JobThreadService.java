@@ -102,12 +102,19 @@ public final class JobThreadService implements AutoCloseable {
      * @param files   每个上传位置一项，顺序同 {@code fileSlots}：原件键，或者 {@link #ATTACHMENT}{@code <附件编号>}
      *                （这个申请的附件）；没选写空字符串（必填的也可以不选，由模型判断、再问）；只有投递段用
      * @param attachments 用户附的文件（{@link #attachments(String)} 里的编号，C006 附件）；可以为 null
+     * @param queue   在跑或排队时：false 是插话（C010，Agent 下一步看到），true 是排队（P-004，这次运行结束后作为新消息
+     *                接着跑）；不在跑时不看
      */
     public record Reply(String session, String text, Map<String, String> answers, List<String> files,
-                        List<String> attachments) {
+                        List<String> attachments, boolean queue) {
+
+        public Reply(String session, String text, Map<String, String> answers, List<String> files,
+                     List<String> attachments) {
+            this(session, text, answers, files, attachments, false);
+        }
 
         public Reply(String session, String text, Map<String, String> answers, List<String> files) {
-            this(session, text, answers, files, null);
+            this(session, text, answers, files, null, false);
         }
     }
 
@@ -500,7 +507,12 @@ public final class JobThreadService implements AutoCloseable {
             List<AgentRun.Attachment> attached = followupAttachments(job, reply.attachments());
             turn = AgentRun.Turn.user(followupText(text, attached), attached);
         }
-        live.say(turn);
+        if (reply.queue()) {
+            // 排队（P-004）：这次运行里模型看不到，结束后和剩下的插话一起接着跑（continueWithInserted）
+            live.enqueue(turn);
+        } else {
+            live.say(turn);
+        }
         events.changed(store.findRun(jobId).map(AgentRun::session).orElse(null), jobId);
     }
 
@@ -530,7 +542,8 @@ public final class JobThreadService implements AutoCloseable {
      */
     private boolean continueWithInserted(RunTable.Run<AgentRun> ended, AgentRun last) {
         String jobId = ended.id;
-        List<AgentRun.Turn> said = ended.take();
+        // 没被看到的插话和排队的消息（P-004）一起接上
+        List<AgentRun.Turn> said = ended.drain();
         if (said.isEmpty()) {
             return false;
         }
@@ -716,6 +729,7 @@ public final class JobThreadService implements AutoCloseable {
         boolean isQueued;
         boolean isLive;
         List<AgentRun.Turn> inserted;
+        List<AgentRun.Turn> queued;
         synchronized (this) {
             run = find(jobId);
             RunTable.Run<AgentRun> live = runs.get(jobId);
@@ -723,6 +737,7 @@ public final class JobThreadService implements AutoCloseable {
             isRunning = isLive && live.running();
             isQueued = isLive && !live.running();
             inserted = isLive ? live.peek() : List.of();
+            queued = isLive ? live.queued() : List.of();
         }
         // 在跑、排队只看内存；文件写着在跑、内存里没有的是中断（C006-fix-2 第 3 条）
         boolean interrupted = AgentRun.RUNNING.equals(run.status()) && !isLive;
@@ -749,7 +764,8 @@ public final class JobThreadService implements AutoCloseable {
                 AgentRun.RUNNING.equals(status) ? null : run.message(), run.questions(), run.fileSlots(),
                 run.fileSlots().isEmpty() ? List.of() : assets.visibleTo(run.project()), storedAttachments(run),
                 disconnected, run.state(), run.usage(), prepState, report, run.round(),
-                interrupted ? INTERRUPTED_ERROR : run.error(), inserted.stream().map(AgentRun.Turn::text).toList());
+                interrupted ? INTERRUPTED_ERROR : run.error(), inserted.stream().map(AgentRun.Turn::text).toList(),
+                queued.stream().map(AgentRun.Turn::text).toList());
     }
 
     /** 这个申请已经上传的附件（上传位置的下拉框里和原件一起列出，C006-fix 第 5 节）。 */
@@ -803,6 +819,24 @@ public final class JobThreadService implements AutoCloseable {
     public synchronized List<AgentRun.Turn> followupInserted(String jobId) {
         RunTable.Run<AgentRun> live = runs.get(jobId);
         return live != null && FOLLOWUP.equals(live.lane) ? live.peek() : List.of();
+    }
+
+    /** 后续段运行中排队、等这次运行结束后发出的消息（P-004）。 */
+    public synchronized List<AgentRun.Turn> followupQueued(String jobId) {
+        RunTable.Run<AgentRun> live = runs.get(jobId);
+        return live != null && FOLLOWUP.equals(live.lane) ? live.queued() : List.of();
+    }
+
+    /**
+     * 取消这个 Job 线程第 {@code index} 条排队的消息（P-004，投递段、后续段同一份）；已经发出了（这次运行已经结束）时
+     * 什么都不做。Job 不存在时 404。
+     */
+    public synchronized void unqueue(String jobId, int index) {
+        job(jobId);
+        RunTable.Run<AgentRun> live = runs.get(jobId);
+        if (live != null && live.unqueue(index)) {
+            events.changed(store.findRun(jobId).map(AgentRun::session).orElse(null), jobId);
+        }
     }
 
     // ---- 等待、关闭、并发数 ----

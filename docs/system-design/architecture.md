@@ -18,11 +18,12 @@ JobApply_Agent/
 │   │   └── policies/           # 硬提交词与 C 级占位符策略
 │   ├── workflow/               # 统一工作流：SessionService、JobThreadService、SubagentExecutor、Worker 池与台账
 │   ├── memory/                 # 资料、Skill、站点与公司记忆、本地 RAG 检索
-│   ├── tools/                  # Agent Tool 接口与工具网关
+│   ├── tools/                  # Agent 工具、Chrome 驱动与原生窗口连接
 │   ├── domain/                 # 业务数据结构
 │   ├── persistence/            # 文件持久化（Markdown / YAML frontmatter / JSONL）
 │   └── api/                    # 本地 Web / SSE API
 ├── frontend/                   # 前端：React + Vite + TypeScript
+├── appbuild/                   # 桌面打包与 macOS 原生窗口操作
 ├── storage/                    # 数据与产物（隐私数据不进 Git）
 └── docs/
 ```
@@ -36,11 +37,12 @@ JobApply_Agent/
 | `backend/harness` | Base Agent Harness | 统一单个 `AgentLoopEngine` + `ToolRegistry` + `PluginChain` + `EventBus`。`plugins/` 承载 `WebSearch`、`BrowserRead`、`BrowserFill`（内嵌硬提交守卫与 `{KEY}` 占位符替换/遮值）、`ApplicationState`、`Tracking`、`Memory` 与 `SegmentBoundaryPlugin` |
 | `backend/workflow` | Workflow | 统一工作流：`SessionService`（Session 对话）、`JobThreadService`（单 Job Thread 上经 `SegmentBoundary` 切换 `apply` / `followup` Mode）、`SubagentExecutor`（Depth=2/3 单向 Subagent 树与 `subruns/<subId>.json`）、Worker 池（并发 + 排队） |
 | `backend/memory` | Memory | 个人资料四层记忆、Skill、站点/公司记录、本地 ONNX 经验检索（`cache/rag/`） |
-| `backend/tools` | Tool Gateway | Agent 可调用工具注册与分发 |
+| `backend/tools` | Tool Gateway | 注册与分发工具。Chrome 默认使用 Playwright MCP，开启 Computer Use 后统一改用 Java 直连 CDP，只有投递段装配 `computer_use`。Session 的 `desktop` 经私有 Unix 域套接字请求 macOS 外壳操作原生窗口 |
 | `backend/domain` | 领域结构 | Project、Session、Job、Round、Fact、PrepState（5 态）等业务数据结构 |
 | `backend/persistence` + `storage/` | Persistence | 统一读写 `storage/` 下的 Markdown / YAML frontmatter / JSONL（含 Job 线程两段 `runs/<job-id>.json`、`jobs/<job-id>/followup/` 与 `subruns/<subId>.json`）；启动时一次性存储迁移（`StorageMigration`） |
 | `backend/api` | 对外接口 | 仅监听 `127.0.0.1` 的 REST 与 SSE（`/api/events`）接口 |
 | `frontend/` | 前端 | React + Vite + TypeScript；开发时通过 Vite 代理 `/api`，打包后由 Spring Boot 提供静态资源 |
+| `appbuild/macos/JobApply/` | macOS 外壳 | Swift 启动后端并承载工作区，定位原生窗口、采集画面与辅助功能信息、执行输入和停止接管。详见[运行时设计](agent_runtime.md#本机与标签页观察p-005) |
 
 ## 领域对象与存储演进
 

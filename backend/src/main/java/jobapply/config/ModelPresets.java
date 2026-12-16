@@ -71,7 +71,10 @@ public final class ModelPresets {
         if (name.contains("gemini") || name.contains("gpt-4.1")) {
             return 1_000_000;
         }
-        if (name.contains("gpt-5")) {
+        if (name.contains("deepseek-v4")) {
+            return 512_000;
+        }
+        if (name.contains("gpt-5") || name.contains("gpt-6")) {
             return 400_000;
         }
         if (name.startsWith("o1") || name.startsWith("o3") || name.startsWith("o4")) {

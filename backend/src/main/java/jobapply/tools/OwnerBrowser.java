@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -14,7 +15,7 @@ import jobapply.harness.policies.BrowserToolPolicy;
 /**
  * 一个使用者（一个 Job 的申请线程、一个 Session 的调研）的浏览器会话（C011 方案 A）：自己的 MCP 会话（自己的「当前
  * 标签页」）、自己的标签页记录、弹窗、说明和转交。<b>锁按使用者</b>：方法都在这个对象的锁里，同一个使用者的调用一个接一个，
- * 不同使用者互不等待。共享的那条连接（服务进程、空闲会话、状态）在 {@link BrowserSession}。
+ * 不同使用者互不等待。共享的那条连接（服务进程、空闲会话、状态）在 {@link PlaywrightSession}。
  * <p>
  * 会话的当前页就是这个使用者在用的页，动作不再先 {@code select}：只有开页、切到自己的弹窗、用户转交、会话重建后找回
  * 自己的页时才 {@code select}（init page 让它不再把 Chrome 切到前台，C011-fix 2026-10-24）。焦点模拟只开在正在用的那页上：
@@ -52,7 +53,7 @@ final class OwnerBrowser {
     /** 返回里的 {@code - Page URL: …}（只有一个标签页时 MCP 只附 Page 小节、不附 Open tabs）。 */
     private static final Pattern PAGE_URL = Pattern.compile("(?m)^- Page URL: (.*)$");
 
-    /** 对共享连接的调用（连接状态的记账在 {@link BrowserSession} 里）。 */
+    /** 对共享连接的调用（连接状态的记账在 {@link PlaywrightSession} 里）。 */
     interface Calls {
         <T> T use(OwnerBrowser owner, Function<PlaywrightMcpClient, T> call);
 
@@ -66,7 +67,7 @@ final class OwnerBrowser {
     /** 这个使用者的 MCP 会话；属于第 {@link #clientSerial} 次连接。 */
     volatile PlaywrightMcpClient client;
     int clientSerial = -1;
-    /** 记录属于第几次连接（{@link BrowserSession} 每次连上、断开都加一；对不上就清空）。 */
+    /** 记录属于第几次连接（{@link PlaywrightSession} 每次连上、断开都加一；对不上就清空）。 */
     private int serial = -1;
     /** 记在名下的页（新开的、点击弹出的、用户转交的），按开的顺序；给模型的序号就是这里的位置。 */
     private final List<Tab> tabs = new ArrayList<>();
@@ -213,13 +214,17 @@ final class OwnerBrowser {
      * 模型的一次操作（白名单在 {@link PlaywrightMcpClient#call} 里，先查一次：被拒绝的不碰浏览器），操作后取快照。点击打开了
      * 自己的弹窗时切过去；动作超时时检查一次原因（{@link #afterTimeout}）。快照、等待是只读的，不先列标签页。
      */
-    synchronized PageSnapshot act(String tool, Map<String, Object> args, BrowserToolPolicy.Context context) {
+    synchronized PageSnapshot act(String tool, Map<String, Object> args, BrowserToolPolicy.Context context,
+                                  BooleanSupplier stopped) {
         if (current == null) {
             throw new BrowserSession.TabLost("还没有你在用的标签页，不能操作");
         }
         BrowserToolPolicy.check(tool, args, context);
         boolean readOnly = BrowserToolPolicy.SNAPSHOT.equals(tool) || BrowserToolPolicy.WAIT_FOR.equals(tool);
         ensureCurrent(!readOnly);
+        if (stopped.getAsBoolean()) {
+            throw new BrowserException.ToolFailed("已停止，未执行浏览器操作");
+        }
         boolean control = BrowserToolPolicy.SELECT_OPTION.equals(tool) || BrowserToolPolicy.SET_DATE.equals(tool);
         readBack = false;
         String result;
@@ -232,7 +237,7 @@ final class OwnerBrowser {
                 result = call(tool, args, context);
             }
         } catch (BrowserException.ToolFailed e) {
-            result = afterTimeout(tool, args, e);
+            result = afterTimeout(tool, args, e, stopped);
         }
         if (BrowserToolPolicy.SNAPSHOT.equals(tool)) {
             verify(result, false);
@@ -546,7 +551,8 @@ final class OwnerBrowser {
      * 只是被别的层盖住时，在同一个 ref 上直接点一次，留说明。调用方已经过了点击守卫。原来先把这页切到前台一次（C011
      * 第 5.1 节的兜底），对复现出来的卡住没用、还会把 Chrome 拉到所有应用前面，用户 2026-10-24 定下去掉。
      */
-    private String afterTimeout(String tool, Map<String, Object> args, BrowserException.ToolFailed failed) {
+    private String afterTimeout(String tool, Map<String, Object> args, BrowserException.ToolFailed failed,
+                                BooleanSupplier stopped) {
         boolean click = BrowserToolPolicy.CLICK.equals(tool);
         if (!(click || BrowserToolPolicy.TYPE.equals(tool) || BrowserToolPolicy.SELECT_OPTION.equals(tool)
                 || BrowserToolPolicy.SET_DATE.equals(tool))
@@ -561,7 +567,7 @@ final class OwnerBrowser {
         }
         String timedOut = tool + " 返回错误：动作超时，元素在等待时间内一直不能操作，这次操作没有发生（不是浏览器的安全限制）。"
                 + diagnosis.describe();
-        if (!click || !diagnosis.coveredButVisible()) {
+        if (!click || !diagnosis.coveredButVisible() || stopped.getAsBoolean()) {
             throw new BrowserException.ToolFailed(timedOut);
         }
         String result;

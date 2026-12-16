@@ -10,7 +10,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import jobapply.persistence.StorageLayout;
-import jobapply.tools.BrowserLaunch;
+import jobapply.tools.PlaywrightLaunch;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -21,17 +21,17 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * root（workspace）是 {@code storage/uploads/}，所以 MCP 只能读到上传暂存区。
  * {@code --init-page}：把资源里的 {@code browser/no-bring-to-front.cjs} 写到 {@code storage/cache/playwright-init/}
  * 再追加路径（C011-fix 2026-10-24：MCP 切标签页时不再把 Chrome 拉到所有应用前面；不放进输出目录，那里每次连接都清空）。
- * preload：同样把 {@code browser/skip-unresponsive-tabs.cjs} 写到那里，交给 MCP 进程（{@link BrowserLaunch#preload()}，
+ * preload：同样把 {@code browser/skip-unresponsive-tabs.cjs} 写到那里，交给 MCP 进程（{@link PlaywrightLaunch#preload()}，
  * C011-fix 2026-10-25：用户 Chrome 里睡着、卡住的标签页不再拖住连接和每次调用）。写不出来时只记日志，不用它照常启动。
  *
- * @param callTimeout    普通调用的超时（{@link BrowserLaunch#callTimeout()}）
- * @param connectTimeout 建立连接的超时（{@link BrowserLaunch#connectTimeout()}）；不写时同 {@code callTimeout}
+ * @param callTimeout    普通调用的超时（{@link PlaywrightLaunch#callTimeout()}）
+ * @param connectTimeout 建立连接的超时（{@link PlaywrightLaunch#connectTimeout()}）；不写时同 {@code callTimeout}
  */
 @ConfigurationProperties("jobapply.browser.mcp")
 public record BrowserMcpProperties(String command, List<String> args, String profileDirName, Duration callTimeout,
                                    Duration connectTimeout) {
 
-    public BrowserLaunch toLaunch(StorageLayout layout) {
+    public PlaywrightLaunch toLaunch(StorageLayout layout) {
         List<String> all = new ArrayList<>(args == null ? List.of() : args);
         if (profileDirName != null && !profileDirName.isBlank()) {
             all.add("--profile-dir-name");
@@ -41,7 +41,7 @@ public record BrowserMcpProperties(String command, List<String> args, String pro
         all.add(layout.mcpOutputDir().toString());
         all.add("--init-page");
         all.add(script(layout, INIT_PAGE).toString());
-        return new BrowserLaunch(command, all, callTimeout, System.getenv("PATH"), System.getProperty("user.home"),
+        return new PlaywrightLaunch(command, all, callTimeout, System.getenv("PATH"), System.getProperty("user.home"),
                 List.of(layout.uploadsDir()), layout.mcpOutputDir(), connectTimeout, preload(layout));
     }
 
@@ -55,7 +55,7 @@ public record BrowserMcpProperties(String command, List<String> args, String pro
         }
     }
 
-    /** 把 {@code browser/<name>} 从资源写到 storage 里（每次启动覆盖一次），返回绝对路径（MCP / Node 用 {@code require} 加载它）。 */
+    /** 连接 Playwright 时把 {@code browser/<name>} 写到 storage，返回给 Node 加载的绝对路径。 */
     static Path script(StorageLayout layout, String name) {
         Path file = layout.cacheDir().resolve("playwright-init").resolve(name).toAbsolutePath().normalize();
         try (InputStream in = BrowserMcpProperties.class.getClassLoader().getResourceAsStream("browser/" + name)) {

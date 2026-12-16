@@ -8,6 +8,7 @@ import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,9 +33,10 @@ public class FollowupController {
      * @param messages 后续段的对话（不含投递段）
      * @param activity 现在在做什么；没在跑时为 null
      * @param inserted 运行中插了、Agent 还没看到的消息原文（C010）
+     * @param queued   运行中排队、等这次运行结束后发出的消息原文（P-004）
      */
     public record FollowupView(boolean open, String status, String error, List<Views.ChatMessage> messages,
-                               Views.Activity activity, List<String> inserted) {
+                               Views.Activity activity, List<String> inserted, List<String> queued) {
     }
 
     private final JobThreadService runner;
@@ -55,8 +57,15 @@ public class FollowupController {
                                              @RequestBody SessionController.MessageRequest request) {
         // 和投递段的回复是同一个 Job 线程：交给哪一段只看 job.md 的 phase（C030）
         runner.reply(id, new JobThreadService.Reply(null, request == null ? null : request.text(), null, null,
-                request == null ? null : request.attachments()));
+                request == null ? null : request.attachments(), request != null && request.queued()));
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(view(runner, id));
+    }
+
+    /** 取消第 {@code index} 条排队的消息（P-004）；已经发出了时什么都不做。 */
+    @DeleteMapping("/queued/{index}")
+    public FollowupView unqueue(@PathVariable String id, @PathVariable int index) {
+        runner.unqueue(id, index);
+        return view(runner, id);
     }
 
     /** 上传一个附件，按 phase 存进这一段的附件目录（后续段 {@code followup/attachments/}，两段的附件互相读得到）；发消息时带上返回的 {@code id}。 */
@@ -95,6 +104,7 @@ public class FollowupController {
                 Views.timed(runner.followupTurns(jobId), runner.events().followupInFlight(jobId),
                         "/api/jobs/" + jobId + "/followup/attachments"),
                 Views.activity(runner.events().followupActivity(jobId)),
-                runner.followupInserted(jobId).stream().map(SessionController::insertedText).toList());
+                runner.followupInserted(jobId).stream().map(SessionController::insertedText).toList(),
+                runner.followupQueued(jobId).stream().map(SessionController::insertedText).toList());
     }
 }

@@ -156,3 +156,76 @@ svg.chart rect.heat.peak,
   font-weight: 600;
   color: var(--ink);
 }
+
+/* ---- P-004 用量悬浮提示：热力图格子与概览卡片（画在 body 上，fixed 定位；z-index 在设置浮窗 45 与确认框 60 之上） ---- */
+.usage-tip {
+  position: fixed;
+  z-index: 70;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 8px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink-2);
+  box-shadow: var(--shadow-float);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+.usage-tip-title {
+  margin-bottom: 4px;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: var(--fs-sm);
+}
+
+.usage-tip small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.usage-tip small.usage-tip-peak {
+  color: #d97706;
+}
+
+.usage-tip-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 4px 0 0;
+}
+
+.usage-tip-rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.usage-tip-rows dt {
+  color: var(--muted);
+}
+
+.usage-tip-rows dd {
+  margin: 0;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.usage-kpis .kpi {
+  cursor: default;
+}
+
+.usage-kpis .kpi:hover,
+.usage-kpis .kpi:focus-visible {
+  background: var(--surface-hover);
+  outline: none;
+}
+
+svg.chart rect.heat:hover {
+  stroke: var(--ink-2);
+  stroke-width: 1;
+}

@@ -11,8 +11,10 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import jobapply.domain.AgentRun;
+import jobapply.domain.ContextUse;
 import jobapply.domain.Job;
 import jobapply.domain.JobEvent;
 import jobapply.domain.SessionRecord;
@@ -151,6 +153,49 @@ public final class SessionRepository {
             }
             FrontmatterFile.write(file, new FrontmatterFile.Document(fm, document.body()));
         }
+    }
+
+    /**
+     * 记下这次模型调用的上下文占用（{@code session.md} 的 {@code context_tokens}、{@code context_window}，P-004；
+     * T04 起另有 {@code context_parts}：类别键 → token 数）。
+     */
+    public void writeContext(String projectId, String sessionId, ContextUse use) {
+        synchronized (StorageLock.WRITES) {
+            Path file = layout.sessionFile(projectId, sessionId);
+            if (!Files.exists(file)) {
+                return;
+            }
+            FrontmatterFile.Document document = FrontmatterFile.read(file);
+            Map<String, Object> fm = new LinkedHashMap<>(document.frontmatter());
+            fm.put("context_tokens", use.tokens());
+            fm.put("context_window", use.window());
+            Map<String, Object> parts = new LinkedHashMap<>();
+            use.parts().forEach(part -> parts.put(part.key(), part.tokens()));
+            if (parts.isEmpty()) {
+                fm.remove("context_parts");
+            } else {
+                fm.put("context_parts", parts);
+            }
+            FrontmatterFile.write(file, new FrontmatterFile.Document(fm, document.body()));
+        }
+    }
+
+    /** 上一次记下的上下文占用；还没调过模型（或旧 Session）时为空。没有明细时 {@code parts} 为空。 */
+    public Optional<ContextUse> context(String projectId, String sessionId) {
+        Map<String, Object> fm = FrontmatterFile.read(requireFile(projectId, sessionId)).frontmatter();
+        if (fm.get("context_tokens") instanceof Number tokens && fm.get("context_window") instanceof Number window
+                && tokens.longValue() > 0 && window.intValue() > 0) {
+            List<ContextUse.Part> parts = new ArrayList<>();
+            if (fm.get("context_parts") instanceof Map<?, ?> map) {
+                map.forEach((key, value) -> {
+                    if (key instanceof String name && value instanceof Number n && n.longValue() >= 0) {
+                        parts.add(new ContextUse.Part(name, n.longValue()));
+                    }
+                });
+            }
+            return Optional.of(new ContextUse(tokens.longValue(), window.intValue(), parts));
+        }
+        return Optional.empty();
     }
 
     static final int TITLE_MAX = 80;

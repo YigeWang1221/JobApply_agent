@@ -11,8 +11,8 @@ import jobapply.harness.policies.FieldIntent;
 public sealed interface FillEvent {
 
     /**
-     * 写操作成功：{@code before} 是操作之前的页面，{@code after} 是之后的；{@code readBack} 是选下拉 / 设日期的脚本读回控件的值
-     * 对得上（其它工具为 false，由快照核对）。
+     * 写操作或视觉核对：{@code before} 是操作之前的页面，{@code after} 是之后的。{@code readBack} 记录下拉、日期脚本
+     * 或视觉操作后在目标字段实际读到的值是否对得上（其它工具为 false，由快照核对）。
      */
     record Filled(BrowserTools.Call call, PageSnapshot before, PageSnapshot after, boolean readBack) implements FillEvent {
     }

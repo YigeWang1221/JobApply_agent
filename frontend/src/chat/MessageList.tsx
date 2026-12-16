@@ -18,6 +18,9 @@ export interface MessageListProps {
   pending?: { text: string; failed: boolean; attachments?: SentAttachment[] } | null;
   // 运行中插了、Agent 还没看到的话（C010）
   inserted?: string[];
+  // 运行中排队、等本轮结束后发出的话（P-004）；给了 onUnqueue 时每条可以取消
+  queued?: string[];
+  onUnqueue?: (index: number) => void;
   onResend?: () => void;
   error?: string | null;
   onRetry?: () => void;
@@ -31,7 +34,7 @@ export interface MessageListProps {
 }
 
 export function MessageList(props: MessageListProps) {
-  const { messages, running, activity, jobs = [], pending, error, empty, inserted = [], before } = props;
+  const { messages, running, activity, jobs = [], pending, error, empty, inserted = [], queued = [], before } = props;
   const streaming = running ? props.streaming ?? [] : [];
   const turns = toTurns(messages, running);
   const scroller = useRef<HTMLDivElement>(null);
@@ -42,7 +45,7 @@ export function MessageList(props: MessageListProps) {
   // 内容变了（新消息、新步骤、状态）时，如果原本在底部就滚到底
   const signature = [messages.length, last?.blocks.length ?? 0, last?.steps.length ?? 0, last?.text.length ?? 0,
     pending?.text ?? "",
-    pending?.failed ?? "", inserted.length, running, error ?? "", activityText(live),
+    pending?.failed ?? "", inserted.length, queued.length, running, error ?? "", activityText(live),
     streaming.reduce((n, s) => n + s.text.length + s.thinking.length, 0)].join("|");
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -105,7 +108,20 @@ export function MessageList(props: MessageListProps) {
         {(running || (pending && !pending.failed)) && (
           <LiveStatus activity={live} since={live?.since ?? lastUserAt(messages)} onStop={props.onStop} />
         )}
-        {error && !running && (
+        {queued.map((text, i) => (
+          <div key={`queued-${i}`} className="umsg queued">
+            <div className="bubble">{text}</div>
+            <div className="muted small queuedmeta">
+              {running ? "排队中，这一轮做完后发出" : "已保留，继续操作后再发出"}
+              {props.onUnqueue && (
+                <button className="textbtn" title="取消这条排队的消息" onClick={() => props.onUnqueue?.(i)}>
+                  <Icon name="cross" size={12} /> 取消
+                </button>
+              )}
+            </div>
+          </div>
+        ))}
+        {error && !running && (!errorInChat || props.onRetry) && (
           <div className="msgerror block">
             {!errorInChat && <span>出错：{error}</span>}
             {props.onRetry && <button className="textbtn" onClick={props.onRetry}><Icon name="retry" size={13} /> 重试</button>}

@@ -4,7 +4,7 @@ import { go } from "../route";
 import { JobState } from "../status";
 import { Icon, Spinner } from "./icons";
 import { Markdown } from "./Markdown";
-import { describeTool, fetchPreview, leadOf, searchResults, summarize, type Step } from "./process";
+import { describeTool, fetchPreview, isVisualTool, leadOf, searchResults, summarize, type Step } from "./process";
 import { DelegateCard } from "./SubRuns";
 
 // 一轮里相邻的思考和工具调用（C006-fix-final-reply：Agent 的文字不进这里，常显在外面）：默认折叠成一句摘要；
@@ -76,25 +76,27 @@ function Thinking({ text }: { text: string }) {
   );
 }
 
-const STATUS_LABEL = { running: "进行中", done: "完成", failed: "失败", rejected: "被拒绝" } as const;
+const STATUS_LABEL = { running: "进行中", done: "完成", failed: "失败", rejected: "被拒绝", unknown: "结果未知" } as const;
 
 function StatusMark({ status }: { status: Step["status"] }) {
   if (status === "running") {
     return <Spinner />;
   }
-  const icon = status === "done" ? "check" : status === "failed" ? "cross" : "ban";
+  const icon = status === "done" ? "check" : status === "failed" ? "cross" : status === "unknown" ? "help" : "ban";
   return <span className={`stepstatus ${status}`} title={STATUS_LABEL[status]}><Icon name={icon} size={13} /></span>;
 }
 
 function ToolCard({ step, jobs }: { step: Step; jobs: JobView[] }) {
   const [open, setOpen] = useState(false);
   const { icon, label } = describeTool(step);
+  // 先显示动作回执和观察结果，展开后查看完整的脱敏文字。
+  const receipt = isVisualTool(step.name) ? step.result?.split("\n", 1)[0] : null;
   const lead = step.name === "add_lead" || step.name === "update_lead" ? leadOf(step) : null;
   return (
     <div className={`toolcard ${step.status}`}>
       <button className="toolcard-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name={icon} size={14} />
-        <span className="toolcard-label">{label}</span>
+        <span className="toolcard-label">{label}{receipt && ` · ${receipt}`}</span>
         <StatusMark status={step.status} />
       </button>
       {lead && <LeadCard lead={lead} jobs={jobs} />}
@@ -122,7 +124,8 @@ function LeadCard({ lead, jobs }: { lead: ReturnType<typeof leadOf>; jobs: JobVi
 }
 
 function ToolDetail({ step }: { step: Step }) {
-  const args = Object.entries(step.args ?? {});
+  const args = Object.entries(step.args ?? {}).filter(([key]) =>
+    !isVisualTool(step.name) || (key !== "text" && key !== "value"));
   const result = step.result ?? null;
   return (
     <div className="toolcard-body">
