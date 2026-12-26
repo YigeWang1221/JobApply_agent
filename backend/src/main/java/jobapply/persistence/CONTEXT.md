@@ -28,7 +28,7 @@
 | `EnvFile.java`、`PersonalEnv.java`、`ChatGptTokenStore.java` | 600 权限 `.env`、`personal.env`（C 级真值）与 `chatgpt-auth.json`/`chatgpt-client.json` |
 | `UsageLog.java`、`UsageStats.java` | 模型用量账本 `usage/YYYY-MM.jsonl`（每次调模型一行，只记 Token / 缓存命中 / 模型 / 接口格式 / Mode / Session·Job，不计价）与 `all`/`30d`/`7d` 聚合（总览 KPI、按日、按模型；P-004 起按日 `Day` 末尾追加 `input` / `cacheRead` / `cacheHitRate` 供热力图悬浮提示，旧字段不变） |
 | `ModelSettingsFile.java`、`WorkerSettingsFile.java`、`CheckSettingsFile.java`、`ToolCallsFile.java`、`CompactionSettingsFile.java` | `settings/*.yaml` 模型、并发数、查状态间隔、工具调用上限与自动压缩阈值（P-004 T04 `compaction.yaml`，全局，0.3–0.95，缺省 0.8）配置 |
-| `ComputerUseSettingsFile.java` | `settings/computer-use.yaml` 保存投递时是否使用 Computer Use（`enabled`），默认关闭。启动读取，切换时原子写入 |
+| `ComputerUseSettingsFile.java` | `settings/computer-use.yaml` 保存投递时是否使用 Computer Use（`enabled`），默认关闭，启动读取；同一文件放 Computer Use 像素判断调参键（`tuning()` 按修改时间缓存，缺省 / 非法用默认值，P-006 第一部分修补）。切换开关时只改 `enabled` 这一行，保留调参键与注释，原子写入 |
 | `WebSearchSettingsFile.java` | 设置「Web Search」（P-004 T05）：提供方存 `settings/web-search.yaml`（缺省 `auto`），各家 key 经 `EnvFile` 存 `settings/.env`（`DEEPSEEK_SEARCH_API_KEY`、`EXA_API_KEY`、`PARALLEL_API_KEY`、`FIRECRAWL_API_KEY`、`TAVILY_API_KEY`、`ZHIPU_SEARCH_API_KEY`、`BRAVE_API_KEY`），读 key 先 `.env` 再进程环境变量 |
 | `DuplicateLeadException.java`、`StorageFormatException.java`、`package-info.java` | 重复岗位异常、存储格式异常与包说明 |
 

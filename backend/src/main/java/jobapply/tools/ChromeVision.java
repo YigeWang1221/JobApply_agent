@@ -31,8 +31,17 @@ final class ChromeVision {
     private static final String OBSERVE = ChromeInput.script("visual.js") + "("
             + JsonMapper.builder().build().writeValueAsString(BrowserToolPolicy.visualWords()) + ")";
     private static final String SECRET_MASK_GROUP = "jobapply-secret-masks";
+    /** 采样拿不到图时退回的固定等待。 */
     private static final long STABILIZE_MS = 220;
     private static final long STEP_PAUSE_MS = 60;
+    /*
+     * 稳态采帧间隔与上限、重排检查的邻域半径与比例、「几乎没变」的邻域半径与噪声块数等阈值都在 VisionTuning
+     * （settings/computer-use.yaml，每次动作读一次）；判断时排除 FrameWindow 标出的活动区。
+     */
+    private static final Set<String> POINTER = Set.of("move", "click", "double_click", "drag", "scroll");
+    private static final Set<String> MOUSE_WRITES = Set.of("click", "double_click", "drag", "scroll");
+    private static final Set<String> PATCHED = Set.of("click", "double_click", "drag");
+    private static final Set<String> STEP_PAUSED = Set.of("click", "double_click", "key", "scroll");
     private static final int OVERVIEW_MAX_DOC_HEIGHT = 12_000;
     private static final int OVERVIEW_MAX_WIDTH = 640;
     private static final int OVERVIEW_MAX_HEIGHT = 2_400;
@@ -82,14 +91,25 @@ final class ChromeVision {
     private final CdpSession session;
     private final ChromeInput input;
     private View previous;
+    private BrowserSession.Receipt receipt;
+    /** 本页最近几张灰度采样（滑动窗口），标出动画、轮播、光标等活动区。 */
+    private final FrameWindow window = new FrameWindow();
+    /** 上一张交付画面的 dHash，以及最近一次交付时与它的位差（没有上一张时为 -1）。 */
+    private long[] lastHash;
+    private int lastHashDiff = -1;
 
     ChromeVision(CdpSession session, ChromeInput input) {
         this.session = session;
         this.input = input;
     }
 
+    /**
+     * 交给模型的一张画面。{@code gray} 是同一视口未遮蔽前的半 CSS 分辨率灰度图，只在内存里用来做目标邻域比对和动作效果判断；
+     * {@code readyAt} 是画面渲染完的时间（{@link System#nanoTime()}）。
+     */
     private record View(String target, String frame, String handle, int x, int y, int width, int height,
-                        int imageWidth, int imageHeight) {
+                        int imageWidth, int imageHeight, int viewWidth, int viewHeight, FrameDiff.Gray gray,
+                        long readyAt) {
         Point2D.Double point(Map<String, Object> args, boolean end) {
             int px = ((Number) args.get(end ? "toX" : "x")).intValue();
             int py = ((Number) args.get(end ? "toY" : "y")).intValue();
@@ -99,6 +119,88 @@ final class ChromeVision {
             // 图像坐标转回主视口 CSS 像素。页面滚动量不参与视口坐标换算。
             return new Point2D.Double(x + px * (double) width / imageWidth, y + py * (double) height / imageHeight);
         }
+
+        View ready(long at) {
+            return new View(target, frame, handle, x, y, width, height, imageWidth, imageHeight, viewWidth, viewHeight,
+                    gray, at);
+        }
+    }
+
+    /** 一次写调用的进度，最后变成回执。 */
+    private static final class Progress {
+        final int total;
+        int done;
+        int stoppedAt;
+        String status = "succeeded";
+        String reason;
+        String why;
+        long startedAt;
+        long inputEndedAt;
+        boolean settles;
+        boolean typed;
+        FrameDiff.Gray before;
+        Point2D.Double lastPoint;
+        final VisionTuning tuning = VisionTuning.current();
+        /** 本次实测值，写进 timing 日志；没算过为 -1。 */
+        double reflow = -1;
+        int effectBlocks = -1;
+        int effectPatch = -1;
+        int activeBlocks = -1;
+        int hashDiff = -1;
+        long settleMs = -1;
+        int settleSamples = -1;
+
+        Progress(int total) {
+            this.total = total;
+        }
+
+        String vision() {
+            return "reflow=" + (reflow < 0 ? "-" : String.format(java.util.Locale.ROOT, "%.2f", reflow))
+                    + " effect_blocks=" + num(effectBlocks) + " effect_patch=" + num(effectPatch)
+                    + " active_blocks=" + num(activeBlocks) + " hash_diff=" + num(hashDiff)
+                    + " settle_ms=" + num(settleMs) + " settle_samples=" + num(settleSamples);
+        }
+
+        private static String num(long value) {
+            return value < 0 ? "-" : String.valueOf(value);
+        }
+
+        void halt(int step, String status, String reason, String why) {
+            this.stoppedAt = step;
+            this.status = status;
+            this.reason = reason;
+            this.why = why;
+        }
+
+        String text(boolean noFrame, String blocker) {
+            StringBuilder text = new StringBuilder("回执：status=").append(status);
+            if (reason != null) {
+                text.append(" reason=").append(reason);
+            }
+            text.append("，已执行 ").append(done).append('/').append(total).append(" 步");
+            if (!"succeeded".equals(status)) {
+                text.append("，第 ").append(stoppedAt).append(" 步").append("failed".equals(status) ? "停止" : "未执行")
+                        .append("（").append(why).append("）");
+                if (total > stoppedAt) {
+                    text.append("，后面 ").append(total - stoppedAt).append(" 步也未执行");
+                }
+            }
+            text.append("。");
+            if ("stale_context".equals(reason)) {
+                text.append("已执行的步骤不要重做，按新画面重新定位剩下的操作。");
+            }
+            if (noFrame) {
+                text.append(blocker == null ? "暂无新图。" : blockerText(blocker) + "，暂无新图。");
+            }
+            return text.toString();
+        }
+    }
+
+    /** 取走上一次写动作的回执（只观察、概览时为 null）。 */
+    BrowserSession.Receipt takeReceipt() {
+        BrowserSession.Receipt taken = receipt;
+        receipt = null;
+        return taken;
     }
 
     BrowserSession.Frame perform(Map<String, Object> args, BooleanSupplier stop) {
@@ -106,67 +208,67 @@ final class ChromeVision {
     }
 
     BrowserSession.Frame perform(Map<String, Object> args, BooleanSupplier stop, Map<String, String> secrets) {
+        receipt = null;
         String action = (String) args.get("action");
         if ("overview".equals(action)) {
             invalidate();
-            if (stop.getAsBoolean() || session.dialogOpen() || session.fileChooser() != null) return null;
+            if (stop.getAsBoolean() || blocker() != null) return null;
             return captureOverview(secrets, stop);
+        }
+        View ref = previous;
+        if (ref == null) {
+            // frame 代次重置（新页、换页后第一次观察）：旧窗口的活动区不再适用。
+            window.clear();
+        }
+        if ("observe".equals(action)) {
+            invalidate();
+            if (stop.getAsBoolean() || blocker() != null) return null;
+            return capture(args.get("crop"), true, ref, secrets, stop);
         }
         if ("scroll_to".equals(action)) {
             invalidate();
             if (stop.getAsBoolean()) throw interrupted();
-            if (session.dialogOpen() || session.fileChooser() != null) throw stale();
+            if (blocker() != null) throw stale();
+            Progress run = new Progress(1);
+            run.startedAt = System.nanoTime();
+            window.input();
             scrollTo(args);
-            pause(STABILIZE_MS, stop);
-            if (stop.getAsBoolean() || session.dialogOpen() || session.fileChooser() != null) return null;
-            return capture(args.get("crop"), false, null, secrets, stop, null);
+            run.inputEndedAt = System.nanoTime();
+            run.done = 1;
+            run.settles = true;
+            return finish(run, ref, args, secrets, stop);
         }
-        boolean observe = "observe".equals(action);
-        View refView = previous;
-        String actionNote = null;
+        List<?> steps = "batch".equals(action) ? (List<?>) args.get("actions") : List.of(args);
+        Progress run = new Progress(steps.size());
         try {
-            if (!observe) {
-                if (stop.getAsBoolean()) throw interrupted();
-                if (previous == null || !previous.target().equals(session.targetId())
-                        || !previous.frame().equals(args.get("frame")) || session.dialogOpen() || session.fileChooser() != null) {
-                    throw stale();
-                }
-                if ("batch".equals(action)) {
-                    actionNote = batch(args, stop);
-                } else if ("type".equals(action) || "key".equals(action)) {
-                    keyboard(action, args, stop);
-                } else {
-                    mouse(action, args, stop);
-                }
+            if (stop.getAsBoolean()) throw interrupted();
+            if (ref == null || !ref.target().equals(session.targetId()) || !ref.frame().equals(args.get("frame"))) {
+                run.halt(1, "skipped", "stale_context", "画面依据已失效");
+            } else {
+                execute(steps, run, stop);
             }
         } finally {
             invalidate();
         }
-        if (stop.getAsBoolean() || session.dialogOpen() || session.fileChooser() != null) return null;
-        if (!observe && !"move".equals(action)) {
-            pause(STABILIZE_MS, stop);
-            if (stop.getAsBoolean() || session.dialogOpen() || session.fileChooser() != null) return null;
-        }
-        BrowserSession.Frame frame = capture(args.get("crop"), observe, refView, secrets, stop, actionNote);
-        // 滚动、导航和展开控件时，第一张截图可能正好跨越重绘。只再取一次图，不重放输入。
-        if (frame == null && !observe && !stop.getAsBoolean() && !session.dialogOpen() && session.fileChooser() == null) {
-            frame = capture(args.get("crop"), false, refView, secrets, stop, actionNote);
-        }
-        return frame;
+        return finish(run, ref, args, secrets, stop);
     }
 
-    private String batch(Map<String, Object> args, BooleanSupplier stop) {
-        List<?> steps = (List<?>) args.get("actions");
-        int total = steps.size();
-        int done = 0;
-        for (int i = 0; i < total; i++) {
+    /**
+     * 顺序执行每一步，每步照常过提交与敏感检查。坐标动作前先核对用户介入和目标邻域：页面重排、用户介入或命中控件变了，
+     * 剩下依赖旧坐标的步骤一律跳过（{@code skipped / stale_context}）。第一步就被拒绝、出错或停止时照旧抛出。
+     */
+    private void execute(List<?> steps, Progress run, BooleanSupplier stop) {
+        for (int i = 0; i < steps.size(); i++) {
+            int no = i + 1;
             if (stop.getAsBoolean()) {
-                if (done == 0) throw interrupted();
-                return "已执行 " + done + "/" + total + " 步（已停止）。";
+                if (run.done == 0) throw interrupted();
+                run.halt(no, "interrupted", "stopped", "已停止");
+                return;
             }
-            if (session.dialogOpen() || session.fileChooser() != null) {
-                if (done == 0) throw stale();
-                return "已执行 " + done + "/" + total + " 步（页面弹出对话框或文件选择框）。";
+            String blocker = blocker();
+            if (blocker != null) {
+                run.halt(no, "skipped", blocker, blockerText(blocker));
+                return;
             }
             @SuppressWarnings("unchecked")
             Map<String, Object> step = (Map<String, Object>) steps.get(i);
@@ -174,23 +276,171 @@ final class ChromeVision {
             try {
                 if ("wait".equals(sub)) {
                     pause(((Number) step.get("ms")).longValue(), stop);
-                } else if ("type".equals(sub) || "key".equals(sub)) {
-                    keyboard(sub, step, stop);
                 } else {
-                    mouse(sub, step, stop);
+                    Point2D.Double point = POINTER.contains(sub) ? previous.point(step, false) : new Point2D.Double();
+                    if (PATCHED.contains(sub)) {
+                        VisionTuning t = run.tuning;
+                        FrameDiff.Gray now = sample(previous.viewWidth(), previous.viewHeight());
+                        if (run.before == null) run.before = now;
+                        window.add(now, t);
+                        if (now != null && previous.gray() != null) {
+                            boolean[] active = window.active(t);
+                            run.activeBlocks = FrameWindow.count(active);
+                            double ratio = FrameDiff.around(previous.gray(), now, point.x, point.y, t.reflowRadius(),
+                                    t.blockDiff(), active).ratio();
+                            run.reflow = Math.max(run.reflow, ratio);
+                            if (ratio >= t.reflowRatio()) {
+                                run.halt(no, "skipped", "stale_context", "目标附近的画面和依据画面不一样了，页面可能重排");
+                                return;
+                            }
+                        }
+                    }
+                    String verdict = check(sub, point, stop);
+                    if ("rejected".equals(verdict)) throw new ToolNotAllowedException("命中提交或敏感目标，请交给用户");
+                    if ("user".equals(verdict)) {
+                        run.halt(no, "skipped", "stale_context", "用户在页面上有操作");
+                        return;
+                    }
+                    if (!"ok".equals(verdict)) {
+                        run.halt(no, "skipped", "stale_context", "命中位置的页面或控件已变化");
+                        return;
+                    }
+                    if (run.startedAt == 0) run.startedAt = System.nanoTime();
+                    window.input();
+                    try {
+                        if ("type".equals(sub) || "key".equals(sub)) {
+                            keyboard(sub, step);
+                            run.typed = true;
+                        } else {
+                            mouse(sub, step, point, stop);
+                        }
+                    } finally {
+                        idle();
+                        run.inputEndedAt = System.nanoTime();
+                    }
+                    if (MOUSE_WRITES.contains(sub)) run.lastPoint = point;
+                    if (!"move".equals(sub)) run.settles = true;
                 }
-                done++;
-                if (i + 1 < total && Set.of("click", "double_click", "key", "scroll").contains(sub)) {
+                run.done++;
+                if (no < steps.size() && STEP_PAUSED.contains(sub)) {
                     pause(STEP_PAUSE_MS, stop);
                 }
             } catch (ToolNotAllowedException | BrowserException.ToolFailed e) {
-                if (done == 0) {
-                    throw e;
+                if (run.done == 0) throw e;
+                if (stop.getAsBoolean()) {
+                    run.halt(no, "interrupted", "stopped", "已停止");
+                } else {
+                    run.halt(no, "failed", e instanceof ToolNotAllowedException ? "rejected" : "error", e.getMessage());
                 }
-                return "已执行 " + done + "/" + total + " 步，第 " + (i + 1) + " 步停止：" + e.getMessage() + "。";
+                return;
             }
         }
-        return "已顺序执行 " + done + "/" + total + " 步。";
+    }
+
+    /** 动作做完：等画面稳定再取新图（取不到也照样交回执），判断动作有没有可见效果，记下同源时钟的时间点。 */
+    private BrowserSession.Frame finish(Progress run, View ref, Map<String, Object> args, Map<String, String> secrets,
+                                        BooleanSupplier stop) {
+        BrowserSession.Frame frame = null;
+        if (!stop.getAsBoolean() && blocker() == null) {
+            if (run.done > 0 && run.settles) {
+                settle(ref, run, stop);
+            }
+            if (!stop.getAsBoolean() && blocker() == null) {
+                frame = capture(args.get("crop"), false, ref, secrets, stop);
+                // 滚动、导航和展开控件时，第一张截图可能正好跨越重绘。只再取一次图，不重放输入。
+                if (frame == null && !stop.getAsBoolean() && blocker() == null) {
+                    frame = capture(args.get("crop"), false, ref, secrets, stop);
+                }
+            }
+        }
+        long newFrameAt = frame == null || previous == null ? 0 : previous.readyAt();
+        if (frame != null) run.hashDiff = lastHashDiff;
+        FrameDiff.Gray before = run.before != null ? run.before : ref == null ? null : ref.gray();
+        boolean effectSeen = frame != null && previous != null && before != null && previous.gray() != null;
+        if (effectSeen) {
+            measureEffect(run, before, previous.gray());
+        }
+        // 目标邻域（排除活动区）一块都没变，整个视口也只有零星几块变化。
+        boolean noChange = effectSeen && "succeeded".equals(run.status) && run.done > 0
+                && run.lastPoint != null && !run.typed
+                && run.effectPatch == 0 && run.effectBlocks <= run.tuning.effectNoiseBlocks();
+        receipt = new BrowserSession.Receipt(run.status, run.reason, run.done, run.total,
+                run.text(frame == null, blocker()), noChange,
+                new BrowserSession.Timing(session.targetId(), ref == null ? null : ref.frame(),
+                        ref == null ? 0 : ref.readyAt(), run.startedAt, run.inputEndedAt, newFrameAt, run.vision()));
+        return frame;
+    }
+
+    /** 动作前后两张灰度图排除活动区后的整屏变化块数与目标邻域变化块数。 */
+    private void measureEffect(Progress run, FrameDiff.Gray before, FrameDiff.Gray after) {
+        VisionTuning t = run.tuning;
+        boolean[] active = window.active(t);
+        run.activeBlocks = FrameWindow.count(active);
+        run.effectBlocks = FrameDiff.compare(before, after, t.blockDiff(), active).changed();
+        if (run.lastPoint != null) {
+            run.effectPatch = FrameDiff.around(before, after, run.lastPoint.x, run.lastPoint.y, t.effectRadius(),
+                    t.blockDiff(), active).changed();
+        }
+    }
+
+    /**
+     * 短窗连续采帧：两张内存采样（排除活动区）基本不变就提前交帧，动画、展开中延后到稳定或上限。采不到图时退回固定等待。
+     * 只把最后一张放进滑动窗口，中间那些含动作过渡效果，不拿来判活动区。
+     */
+    private void settle(View ref, Progress run, BooleanSupplier stop) {
+        VisionTuning t = run.tuning;
+        int vw = ref == null ? 0 : ref.viewWidth(), vh = ref == null ? 0 : ref.viewHeight();
+        long begin = System.nanoTime();
+        long deadline = begin + t.settleMaxMs() * 1_000_000L;
+        boolean[] active = window.active(t);
+        int jitter = window.jitter(active);
+        pause(t.settleStepMs(), stop);
+        FrameDiff.Gray last = sample(vw, vh);
+        if (last == null) {
+            pause(STABILIZE_MS - t.settleStepMs(), stop);
+            run.settleSamples = 0;
+            run.settleMs = (System.nanoTime() - begin) / 1_000_000;
+            return;
+        }
+        int samples = 1;
+        while (!stop.getAsBoolean() && System.nanoTime() < deadline) {
+            pause(t.settleStepMs(), stop);
+            FrameDiff.Gray next = sample(vw, vh);
+            if (next == null) break;
+            samples++;
+            boolean steady = FrameWindow.steady(last, next, t, active, jitter);
+            last = next;
+            if (steady) break;
+        }
+        window.add(last, t);
+        run.settleSamples = samples;
+        run.settleMs = (System.nanoTime() - begin) / 1_000_000;
+    }
+
+    /** 只在内存里比较用的低质量整视口截图，转成灰度后立即丢掉原图，不遮蔽也从不交给模型。 */
+    private FrameDiff.Gray sample(int vw, int vh) {
+        if (vw <= 0 || vh <= 0 || blocker() != null) return null;
+        try {
+            String data = session.call("Page.captureScreenshot", Map.of("format", "jpeg", "quality", 70,
+                    "fromSurface", true, "captureBeyondViewport", false)).path("data").asString("");
+            if (data.isBlank()) return null;
+            BufferedImage raw = ImageIO.read(new MemoryCacheImageInputStream(
+                    new ByteArrayInputStream(Base64.getDecoder().decode(data))));
+            return raw == null || raw.getWidth() <= 0 || raw.getHeight() <= 0 ? null : FrameDiff.gray(raw, vw, vh);
+        } catch (IOException | IllegalArgumentException | BrowserException.ToolFailed | BrowserException.Stalled e) {
+            return null;
+        }
+    }
+
+    /** 挡住画面的浏览器层：{@code dialog_open}、{@code file_chooser_open}，没有时为 null。 */
+    private String blocker() {
+        if (session.dialogOpen()) return "dialog_open";
+        if (session.fileChooser() != null) return "file_chooser_open";
+        return null;
+    }
+
+    private static String blockerText(String blocker) {
+        return "dialog_open".equals(blocker) ? "页面弹出了对话框" : "页面打开了文件选择框";
     }
 
     private void scrollTo(Map<String, Object> args) {
@@ -233,6 +483,9 @@ final class ChromeVision {
     private void release(String handle) {
         if (session.dialogOpen()) return;
         try {
+            // 先摘掉这份观察挂在页面上的用户介入监听，再释放句柄。
+            session.call("Runtime.callFunctionOn", Map.of("objectId", handle,
+                    "functionDeclaration", "function(){this.dispose()}", "returnByValue", true));
             session.call("Runtime.releaseObject", Map.of("objectId", handle));
         } catch (BrowserException.ToolFailed ignored) {
             // 跳转销毁整个执行上下文时，旧文档的对象也已失效。
@@ -248,7 +501,7 @@ final class ChromeVision {
     }
 
     private BrowserSession.Frame capture(Object crop, boolean observe, View refView, Map<String, String> secrets,
-                                         BooleanSupplier stop, String actionNote) {
+                                         BooleanSupplier stop) {
         String handle = null;
         try {
             JsonNode state = session.call("Runtime.evaluate", Map.of("expression", OBSERVE, "returnByValue", false));
@@ -317,14 +570,19 @@ final class ChromeVision {
                     ? Math.min(Math.min(sx, sy), 1600.0 / Math.max(width, height))
                     : Math.min(1.0, 1600.0 / Math.max(vw, vh));
             int w = Math.max(1, (int) Math.round(width * scale)), h = Math.max(1, (int) Math.round(height * scale));
+            // 灰度图要在遮蔽前从原图取：遮蔽块会让目标邻域比对误判。它只留在内存里的这份观察上。
+            FrameDiff.Gray gray = FrameDiff.gray(raw, vw, vh);
             View next = new View(session.targetId(), UUID.randomUUID().toString().substring(0, 12), handle,
-                    x, y, width, height, w, h);
+                    x, y, width, height, w, h, vw, vh, gray, 0);
             byte[] jpeg = render(raw, next, sx, sy, masks);
             if (jpeg == null || stop.getAsBoolean()) return null;
-            previous = next;
-            String scrollNote = scrollHeight > vh ? "当前纵向位置 y=" + scrollY + "/" + scrollHeight + "。" : "";
-            String note = (actionNote == null ? "" : actionNote + (scrollNote.isEmpty() ? "" : " ")) + scrollNote;
-            return new BrowserSession.Frame(next.frame(), w, h, jpeg, note.isBlank() ? null : note);
+            previous = next.ready(System.nanoTime());
+            window.add(gray, VisionTuning.current());
+            long[] hash = FrameDiff.dHash(gray);
+            lastHashDiff = lastHash == null ? -1 : FrameDiff.distance(lastHash, hash);
+            lastHash = hash;
+            String note = scrollHeight > vh ? "当前纵向位置 y=" + scrollY + "/" + scrollHeight + "。" : null;
+            return new BrowserSession.Frame(next.frame(), w, h, jpeg, note, hash);
         } catch (IOException | IllegalArgumentException | BrowserException.ToolFailed | BrowserException.Stalled e) {
             // 页面正在跳转、未绘制的后台页或图像无法解码等情况下静默降级为仅返回结构化观察，异常中可能包含图像数据。
             return null;
@@ -368,7 +626,7 @@ final class ChromeVision {
             String note = "文档总高 " + docH + "px（视口高 " + viewH + "px，当前 y=" + scrollY
                     + (docH > capH ? "，已截取前 " + capH + "px" : "")
                     + "）。左侧标尺为 CSS scrollY，请用 action=scroll_to 跳到目标位置后再看高清图操作。";
-            return new BrowserSession.Frame(null, imgW + RULER_WIDTH, imgH, jpeg, note);
+            return new BrowserSession.Frame(null, imgW + RULER_WIDTH, imgH, jpeg, note, null);
         } catch (IOException | IllegalArgumentException | BrowserException.ToolFailed | BrowserException.Stalled e) {
             return null;
         } finally {
@@ -530,30 +788,25 @@ final class ChromeVision {
         return output.toByteArray();
     }
 
-    private void keyboard(String action, Map<String, Object> args, BooleanSupplier stop) {
-        check(action, new Point2D.Double(), stop);
+    private void keyboard(String action, Map<String, Object> args) {
         if ("type".equals(action)) input.type((String) args.get("text"));
         else input.key((String) args.get("key"));
     }
 
-    private void mouse(String action, Map<String, Object> args, BooleanSupplier stop) {
-        Point2D.Double start = previous.point(args, false);
+    /** 起点 {@code start} 已经过 {@link #check} 的提交与敏感检查。 */
+    private void mouse(String action, Map<String, Object> args, Point2D.Double start, BooleanSupplier stop) {
         boolean drag = "drag".equals(action);
         Point2D.Double end = drag ? previous.point(args, true) : start;
         if ("move".equals(action)) {
-            if (stop.getAsBoolean()) throw interrupted();
             move(start, false);
             return;
         }
         if ("scroll".equals(action)) {
-            if (stop.getAsBoolean()) throw interrupted();
             move(start, false);
             session.call("Input.dispatchMouseEvent", Map.of("type", "mouseWheel", "x", start.x, "y", start.y,
                     "deltaX", args.getOrDefault("deltaX", 0), "deltaY", args.getOrDefault("deltaY", 0)));
             return;
         }
-        // click / double_click / drag：只在按下前对起点做一次提交与敏感字段检查。
-        check(action, start, stop);
         move(start, false);
         int clicks = "double_click".equals(action) ? 2 : 1;
         for (int count = 1; count <= clicks; count++) {
@@ -584,14 +837,33 @@ final class ChromeVision {
                 "x", p.x, "y", p.y, "button", "left", "buttons", down ? 1 : 0, "clickCount", count));
     }
 
-    private void check(String action, Point2D.Double point, BooleanSupplier stop) {
+    /**
+     * 每步执行前在依据画面的页面函数里检查一次：{@code ok}（随即标记接下来的输入是系统发的）、{@code rejected}（提交或敏感目标）、
+     * {@code user}（观察之后用户在页面上点按、按键或滚动过）、{@code stale}（换了文档或命中处没有控件）。
+     */
+    private String check(String action, Point2D.Double point, BooleanSupplier stop) {
         if (stop.getAsBoolean()) throw interrupted();
-        if (session.dialogOpen() || session.fileChooser() != null) throw stale();
-        String status = invoke(previous.handle(), "function(a,x,y){return this.check(a,x,y)}", true, action, point.x, point.y)
-                .path("value").asString("");
-        if (stop.getAsBoolean()) throw interrupted();
-        if ("rejected".equals(status)) throw new ToolNotAllowedException("命中提交或敏感目标，请交给用户");
-        if (!"ok".equals(status)) throw stale();
+        String status;
+        try {
+            status = invoke(previous.handle(), "function(a,x,y){return this.check(a,x,y)}", true, action, point.x, point.y)
+                    .path("value").asString("");
+        } catch (BrowserException.ToolFailed e) {
+            return "stale";
+        }
+        if (stop.getAsBoolean()) {
+            idle();
+            throw interrupted();
+        }
+        return status;
+    }
+
+    /** 系统这一步的输入发完了，之后再有真人输入就算用户介入。页面已跳走时忽略。 */
+    private void idle() {
+        try {
+            invoke(previous.handle(), "function(){this.idle()}", true);
+        } catch (BrowserException.ToolFailed ignored) {
+            // 跳转销毁了旧文档，监听也随之消失。
+        }
     }
 
     private static BrowserException.ToolFailed interrupted() {

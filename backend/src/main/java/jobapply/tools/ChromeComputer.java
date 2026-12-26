@@ -37,6 +37,11 @@ final class ChromeComputer implements ChromePage {
         return vision.perform(args, stopped, secrets);
     }
 
+    @Override
+    public BrowserSession.Receipt takeReceipt() {
+        return vision.takeReceipt();
+    }
+
     private void waitReady(BooleanSupplier stop) {
         if (!opening || session.dialogOpen()) {
             return;

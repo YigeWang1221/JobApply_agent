@@ -1,8 +1,10 @@
 package jobapply.config;
 
+import java.time.Clock;
 import java.time.Duration;
 import jobapply.memory.ExperienceIndex;
 import jobapply.memory.ExperienceModel;
+import jobapply.memory.OperationDistiller;
 import jobapply.persistence.StorageLayout;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -31,5 +33,16 @@ public class RagConfiguration {
             index.start();
         }
         return index;
+    }
+
+    /** 操作经验蒸馏（P-006 T04）：辅助模型（没有时主模型），启动后与每次投递段收尾后在后台增量做。 */
+    @Bean(destroyMethod = "close")
+    OperationDistiller operationDistiller(StorageLayout layout, Clock clock, ModelRegistry models,
+                                          ExperienceIndex index, StorageLocation location) {
+        OperationDistiller distiller = new OperationDistiller(layout, clock, models::auxiliaryOrMain, index);
+        if (!location.needsChoice()) {
+            distiller.start();
+        }
+        return distiller;
     }
 }

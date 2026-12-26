@@ -15,7 +15,7 @@ import jobapply.domain.Timestamps;
  * <p>
  * <b>不记填进去的值、快照全文和模型对话原文。</b>条目只能用 {@link Entry} 的工厂方法构造，没有放「值」的地方：
  * 元素只有角色和名字（{@link Element}），页面只有标题和去掉查询参数的地址（{@link Page}），模型调用只有 token 数，
- * 用户信号只有信号名（{@code request_changes} 时加上用户写的说明）。
+ * 用户信号只有信号名（{@code request_changes} 时加上用户写的说明），视觉动作耗时只有时间、步数与结果类别（P-006）。
  * <p>
  * 只追加，不提交：定稿时由 {@link FillReportWriter#writeFinal} 和报告一起提交。
  */
@@ -30,7 +30,8 @@ public final class RunLog {
         USER_SIGNAL("user_signal"),
         BUDGET("budget"),
         LOOP_DETECTED("loop_detected"),
-        SKILL_LOADED("skill_loaded");
+        SKILL_LOADED("skill_loaded"),
+        TIMING("timing");
 
         private final String code;
 
@@ -158,6 +159,21 @@ public final class RunLog {
                                          Element element, Page page) {
             return new Entry(session, step, Kind.LOOP_DETECTED, tool, ref, element, rule, null, null, page, null,
                     null);
+        }
+
+        /**
+         * 一次视觉写动作的四段同源时钟耗时（P-006 T01）。{@code outcome} 是回执状态（{@code succeeded} / {@code skipped} /
+         * {@code interrupted} / {@code failed}），{@code decision} 是原因（如 {@code stale_context}），{@code note} 是
+         * {@code key=value} 的耗时与步数（毫秒，缺失时为 {@code -}），不含画面与填写内容。
+         */
+        public static Entry timing(String session, int step, String tool, String status, String reason, String note) {
+            return new Entry(session, step, Kind.TIMING, tool, null, null, reason, null, null, null, status, note);
+        }
+
+        /** 同一条打转记录换一个规则名（例如视觉打转 {@code visual_loop}）；不是打转记录时原样返回。 */
+        public Entry rule(String rule) {
+            return kind != Kind.LOOP_DETECTED ? this
+                    : new Entry(session, step, kind, tool, ref, element, rule, purpose, evidence, page, outcome, note);
         }
 
         /** 读了一个 skill 的正文。 */

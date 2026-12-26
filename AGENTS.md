@@ -72,7 +72,8 @@ Agent 运行时设计的常用参考（用户放在同级目录，2026-10-23；�
 ## 本机构建
 
 - 项目用 Java 25（LTS），本机 JDK 是 Homebrew `openjdk@25`，`JAVA_HOME` 与 `PATH` 在 `~/.zshrc` 全局设置，项目内不再单独配置。Homebrew 的 Maven 依赖 `openjdk`（最新版），没设 `JAVA_HOME` 时会跑在那个版本上；代理的非交互 shell 不加载 `~/.zshrc`，所以跑 Maven 前要显式设置 `JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home`。
-- 在 `backend/` 执行 `mvn -B clean verify`（单元测试 + `*IT` 场景测试）。只跑单元测试时用 `mvn -B clean test`。
+- 在 `backend/` 执行 `mvn -B clean verify` 验证编译与底线测试通过（`mvn -B clean test` 只跑测试不打包）。
+- **测试目录极简原则（2026-12-16 清理后）**：`backend/src/test/` **只保留守底线测试**（防误点最终提交、C 级/密钥零明文外泄、多标签防串页与驱动隔离、Skill 脚本/导入隔离、删除不误删、启动零副作用）。**禁止**新增假浏览器/假服务端仿真器、假网页夹具、`*ManualCheck`/`*Smoke` 脚本、CRUD / `@SpringBootTest` 样板单测；任务 `Verify` 门禁写可观察行为与构建/实机验证，不默认写「单测覆盖……」。
 
 ## 编码原则
 

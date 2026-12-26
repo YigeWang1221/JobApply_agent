@@ -14,6 +14,11 @@ interface ChromePage extends AutoCloseable {
         return visual(args, stopped);
     }
 
+    /** 取走上一次视觉写动作的回执（与画面分开）；替身或只观察时为 null。 */
+    default BrowserSession.Receipt takeReceipt() {
+        return null;
+    }
+
     boolean act(String tool, Map<String, Object> args, BooleanSupplier stop);
 
     Map<String, Map<String, Object>> inspect(List<String> refs);

@@ -40,9 +40,40 @@ public record ToolOutcome(AgentRun.ToolResult result, PageSnapshot page, Ending 
      * @param observed 成功时是遮掉 C 级值以后的页面，失败时是错误说明
      * @param baseline 系统在这次操作之前刚取的页面（遮值后），作为比较「有没有变化」的起点；没有时为 null
      * @param repeated 提醒时记进过程日志的那一条；不记时为 null
+     * @param visual   {@code computer_use} 写动作的视觉信号（回执状态、无效操作、画面指纹）；其余工具为 null
      */
     public record BrowserAction(String tool, String target, String action, boolean write, boolean failed,
-                                String observed, String baseline, RunLog.Entry repeated) {
+                                String observed, String baseline, RunLog.Entry repeated, VisualSignal visual) {
+
+        public BrowserAction(String tool, String target, String action, boolean write, boolean failed,
+                             String observed, String baseline, RunLog.Entry repeated) {
+            this(tool, target, action, write, failed, observed, baseline, repeated, null);
+        }
+    }
+
+    /**
+     * {@code computer_use} 一次写动作的可观察信号（P-006 T01–T03），插件可按字段识别，不用解析结果文字。
+     *
+     * @param status          回执状态：{@code succeeded} / {@code skipped} / {@code interrupted} / {@code failed}
+     * @param reason          原因：{@code stale_context}、{@code dialog_open}、{@code file_chooser_open}、{@code stopped}、
+     *                        {@code rejected}、{@code error}；succeeded 时为 null
+     * @param done            已执行步数
+     * @param total           总步数
+     * @param noVisibleChange 坐标动作后画面几乎无变化（结果文字里同时附 {@link BrowserSession#NO_VISIBLE_CHANGE}）
+     * @param frameHash       动作后新画面的 256 位 dHash（只在内存，不序列化）；没有新图时为 null
+     */
+    public record VisualSignal(String status, String reason, int done, int total, boolean noVisibleChange,
+                               @JsonIgnore long[] frameHash) {
+
+        /** 是否是因画面依据失效（网页重排、用户介入、命中控件变了）而跳过。 */
+        public boolean staleContext() {
+            return "skipped".equals(status) && "stale_context".equals(reason);
+        }
+
+        /** 两张画面的指纹是否可以看成同一画面（汉明距离不超过 256 位里的 same_hash_bits 位，默认 12）。 */
+        public static boolean sameScreen(long[] a, long[] b) {
+            return a != null && b != null && FrameDiff.distance(a, b) <= VisionTuning.current().sameHashBits();
+        }
     }
 
     public static ToolOutcome done(AgentRun.ToolCall call, String text) {

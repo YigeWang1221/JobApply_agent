@@ -12,7 +12,7 @@ import jobapply.domain.AgentRun;
 import jobapply.harness.plugins.DesktopPlugin;
 import jobapply.persistence.TestStorage;
 import jobapply.tools.BrowserSession;
-import jobapply.tools.FakeBrowser;
+import jobapply.tools.FakeChrome;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -45,7 +45,7 @@ class DesktopSessionTest {
                             "{\"message\":\"请确认窗口\"}"))).build() : new AssistantMessage("已完成");
             return Flux.just(new ChatResponse(List.of(new Generation(answer))));
         });
-        try (BrowserSession browser = new BrowserSession(FakeBrowser.create(dir.resolve("browser")).launch());
+        try (BrowserSession browser = new BrowserSession(new FakeChrome("").launch());
              JobThreadService jobs = new JobThreadService(storage.layout, storage.clock, browser, () -> model, null);
              SessionRunner runner = new SessionRunner(storage.layout, storage.clock, browser, () -> model, null,
                      null, jobs)) {
@@ -79,7 +79,7 @@ class DesktopSessionTest {
             prompts.add(prompt);
             return Flux.just(new ChatResponse(List.of(new Generation(new AssistantMessage("已收到")))));
         });
-        try (BrowserSession browser = new BrowserSession(FakeBrowser.create(dir.resolve("browser")).launch());
+        try (BrowserSession browser = new BrowserSession(new FakeChrome("").launch());
              JobThreadService jobs = new JobThreadService(storage.layout, storage.clock, browser, () -> model, null);
              SessionRunner runner = new SessionRunner(storage.layout, storage.clock, browser, () -> model, null,
                      null, jobs)) {

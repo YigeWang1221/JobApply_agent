@@ -1,4 +1,4 @@
-// 本帧的画面遮蔽与操作前底线检查。只返回遮蔽矩形和检查结果，输入由 CDP 发送。
+// 本帧的画面遮蔽、操作前底线检查与用户介入计数。只返回遮蔽矩形和检查结果，输入由 CDP 发送。
 (words => {
   const url = location.href;
   const matches = (zh, en) => {
@@ -140,5 +140,20 @@
     return 'ok';
   };
 
-  return {prepare, prepareFull, check};
+  // 用户介入（P-006 T02）：观察之后页面上出现的真人点按、按键、滚轮记一笔；系统自己发 CDP 输入的那一小段（ours）不算。
+  let userInput = 0;
+  let ours = false;
+  const inputKinds = ['pointerdown', 'keydown', 'wheel'];
+  const onUser = e => { if (e.isTrusted && !ours) userInput++; };
+  for (const kind of inputKinds) addEventListener(kind, onUser, {capture: true, passive: true});
+  const dispose = () => { for (const kind of inputKinds) removeEventListener(kind, onUser, {capture: true}); };
+  const idle = () => { ours = false; };
+  const checkStep = (action, x, y) => {
+    if (userInput > 0) return 'user';
+    const status = check(action, x, y);
+    if (status === 'ok') ours = true;
+    return status;
+  };
+
+  return {prepare, prepareFull, check: checkStep, idle, dispose};
 })
