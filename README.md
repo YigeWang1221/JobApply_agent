@@ -1,238 +1,255 @@
-**系统架构在线图解：** [portfolio.wangyige1221.website/job-apply-agent-details/overview](https://portfolio.wangyige1221.website/job-apply-agent-details/overview/)
+**Interactive architecture diagrams:** [portfolio.wangyige1221.website/job-apply-agent-details/overview](https://portfolio.wangyige1221.website/job-apply-agent-details/overview/)
 
 # JobApply
 
-**JobApply 是一个在本机运行的求职 Agent，负责岗位调研、简历匹配、申请填写和投递后的跟进。** 它复用用户日常 Chrome 的登录状态，填好申请并停在最终提交前。Chrome 默认使用 Playwright MCP。需要模型看图操作时，在「设置 → 通用」开启「投递时使用 Computer Use」。岗位、材料、对话与复盘保存在本地工作区。
+**JobApply is a job-search agent that runs on your own machine. It researches openings, matches your resume, fills in applications, and helps you follow up afterwards.** It works in the Chrome you already use, with your existing logins, and stops before the final submit. Chrome is driven through Playwright MCP by default. If you want the model to work from what it sees on the page, turn on **Use Computer Use when applying** under **Settings → General**. Jobs, documents, conversations, and retrospectives stay in a local workspace.
 
-用户准备求职资料、说明方向，在需要时补充信息，并亲自完成登录和最终提交。每个岗位都有独立工作台，从选简历到准备面试都围绕同一份岗位记录展开。
+You provide your background and say what you are looking for, fill in missing details when asked, and handle logins and the final submit yourself. Every job gets its own workspace, so everything from choosing a resume to preparing for interviews builds on the same job record.
 
-[求职工作流](#求职工作流) · [模型驱动的工具循环](#模型驱动的工具循环) · [资料与经验复用](#资料与经验复用) · [技术实现](#技术实现) · [设计借鉴](#设计借鉴) · [版本演进](#版本演进) · [本地运行](#本地运行)
+The interface is available in Chinese (default) and English. Switch under **Settings → General**; the change applies immediately. Text produced by the backend (such as error messages and fill reports), the macOS menu bar and system dialogs, and the Agent's own instructions are still in Chinese.
 
-## 求职工作流
+[Job-search workflow](#job-search-workflow) · [Model-driven tool loop](#model-driven-tool-loop) · [Reusing your background and experience](#reusing-your-background-and-experience) · [Implementation](#implementation) · [Design influences](#design-influences) · [Version history](#version-history) · [Running locally](#running-locally)
 
-JobApply 用 **Project** 组织求职方向与资料，用 **Session** 保存调研对话或发起 macOS 本机操作，用 **Job 工作台** 处理单个岗位的申请和后续。侧栏按这些关系提供入口，便于在调研对话和已打开的工作台之间切换。
+## Job-search workflow
 
-### 调研对话整理候选岗位
+JobApply uses **Projects** to organize job-search directions and materials, **Sessions** for research chats and macOS desktop control, and **job workspaces** to handle the application and follow-up for a single job. The sidebar mirrors this structure, so you can move between research chats and open workspaces.
 
-调研 Agent 根据求职要求搜索职位、读取 JD、核实官网招聘信息，并将岗位加入候选池。它结合个人画像和求职偏好说明岗位要求与匹配情况，保留 JD 快照和调研备注，供工作台继续使用。
+### Research chats build a lead pool
 
-在 macOS App 中，Session 还可以切换到「本机操作」，让 Agent 在指定原生窗口里工作。比如在「文本编辑」新建一份面试准备清单，调整条目顺序并保留未保存的文稿。点击「停止并接管」后可以自行修改，点「继续操作」时 Agent 会先查看窗口里的最新内容。
+The research Agent searches for jobs that fit your requirements, reads the job descriptions (JDs), checks them against the companies' official career sites, and adds them to the lead pool. It uses your profile and preferences to explain what each job asks for and how well you match, and saves a JD snapshot and research notes for the workspace to use later.
 
-### 岗位工作台完成简历匹配与填写
+In the macOS app, a Session can also switch to **Desktop control**, where the Agent works in a native window you choose. For example, it can draft an interview-prep checklist in TextEdit, reorder the items, and leave the document unsaved. Click **Stop and take over** to make your own edits. When you click **Continue**, the Agent looks at the current window contents before doing anything else.
 
-申请 Agent 在工作台中比较已有简历与当前 JD，给出匹配排名和修改建议。用户确认简历后，默认按 Playwright MCP 结构快照填写；开启 Computer Use 后走纯视觉路线——用 `computer_use` 的 `overview` 看全页概览、`scroll_to` 直跳区块、`batch` 一次执行一屏内的连续点击与输入，批尾自动稳定抓图核对（文件上传走 `browser_file_upload`，C 级 `{KEY}` 走 `browser_type`）。工作台按读回结果维护填写报告，多份申请各自独立运行。
+### Job workspaces match resumes and fill in applications
 
-JobApply 将简历选择放在工作台，是因为匹配结论属于具体岗位：同一个 Session 可以找到多个岗位，但每个岗位需要的经历重点和简历版本不同。工作台在材料准备阶段延迟打开招聘页面，直到需要浏览器操作时再建立标签页；选定的简历立即进入本次文件清单，下一次工具调用即可上传。
+In a workspace, the application Agent compares your resumes with the JD, ranks them, and suggests changes. Once you confirm a resume, it fills in the form from Playwright MCP's structured page snapshots by default. With Computer Use on, it works visually through the `computer_use` tool: `overview` shows the whole page, `scroll_to` jumps to a section, and `batch` runs a series of clicks and inputs within one screen, then waits for the page to settle and captures it for checking. File uploads go through `browser_file_upload`, and Class C `{KEY}` values go through `browser_type`. The workspace maintains a fill report based on values read back from the page. Applications run independently of one another.
 
-### 后续对话记录 OA、面试与复盘
+Resume selection happens in the workspace because a match only makes sense for a specific job: one Session can turn up many jobs, each calling for different experience and a different resume version. While materials are being prepared, the workspace holds off on opening the job page and creates a tab only when browser work is needed. The resume you choose joins the file list for that run right away and can be uploaded in the next tool call.
 
-JobApply 在用户告知已提交后，在原工作台开启独立的后续对话，沿用岗位与简历信息，记录 OA、面试轮次和复盘。后续 Agent 将题目与经验汇总到题库和公司记录，投递过程仍保留在工作台中供回看。
+### Follow-up chats track assessments, interviews, and retrospectives
 
-![JobApply 进度视图示意](docs/images/dashboard-demo.png)
+After you tell JobApply that you have submitted, it opens a separate follow-up chat in the same workspace. The chat carries over the job and resume details and records online assessments, interview rounds, and retrospectives. The follow-up Agent collects questions and lessons into a question bank and company notes, while the application history stays in the workspace for reference.
 
-*历史界面原型，使用虚构数据；[申请总表示意](docs/images/applications-demo.png)。*
+![JobApply progress view mockup](docs/images/dashboard-demo.png)
 
-## 模型驱动的工具循环
+*An early interface prototype with fictional data. See also the [application table mockup](docs/images/applications-demo.png).*
 
-招聘网站的页面结构、控件和交接时机各不相同。JobApply 将下一步操作交给模型根据页面与工具结果决定，由 Java Harness 负责消息组装、工具执行、状态保存和任务调度。Spring AI 提供模型与工具协议，项目自己的 `AgentLoopEngine` 与 `BaseAgent` 控制每轮调用。
+## Model-driven tool loop
+
+Career sites differ in page structure, controls, and the points where a person has to step in. JobApply lets the model choose the next action from the page and tool results, while a Java harness assembles messages, runs tools, saves state, and schedules tasks. Spring AI provides the model and tool protocols; the project's own `AgentLoopEngine` and `BaseAgent` control each model call.
 
 ```mermaid
 flowchart LR
-    input["用户要求与运行时补充"] --> context["资料、Skills 索引、对话、当前状态"]
-    context --> model["模型选择下一步"]
-    model --> tools["执行工具调用"]
-    tools --> result["返回回执与新观察"]
+    input["User request and runtime additions"] --> context["Materials, Skills index, conversation, current state"]
+    context --> model["Model picks the next step"]
+    model --> tools["Run tool calls"]
+    tools --> result["Return receipts and new observations"]
     result --> context
-    model --> reply["回复用户"]
-    tools --> handoff["ask_user / finish：保存并交回用户"]
+    model --> reply["Reply to the user"]
+    tools --> handoff["ask_user / finish: save and hand back to the user"]
 ```
 
-`AgentLoopEngine` 每轮调用模型，依次执行工具调用，再把结果送入下一轮。`AgentLauncher` 统一装配调研、本机操作、申请、后续及子任务。外置 Mode（`session`、`apply`、`followup` 以及 `web-research`、`reflect`、`portal-check`、`resume-match`、`interview-prep`，其中本机操作以 `DesktopPlugin` 挂载进 `session`）用 frontmatter 声明工具集、插件和是否需要岗位，用模板提供开场白、压缩摘要提示词与查状态任务文本。`SubagentExecutor` 隔离深度受限的单向子任务。浏览器错误作为工具结果返回，供模型调整操作。
+On each turn, `AgentLoopEngine` calls the model, runs the requested tools in order, and feeds the results into the next turn. `AgentLauncher` is the single place where research, desktop control, application, follow-up, and subtasks are assembled. External Modes (`session`, `apply`, `followup`, plus `web-research`, `reflect`, `portal-check`, `resume-match`, and `interview-prep`; desktop control is mounted into `session` through `DesktopPlugin`) use frontmatter to declare their tools, plugins, and whether they need a job. Their templates supply opening messages, compaction prompts, and the task text for status checks. `SubagentExecutor` isolates one-way subtasks with a depth limit. Browser errors come back as tool results so the model can adjust.
 
-`PluginChain` 在上下文、响应和结束等钩子上挂接通用能力：`UsagePlugin` 记录每次调用的 Token 与缓存命中，`CompactionPlugin` 在上下文达到设定阈值（默认占窗口的 80%）或模型报超长时生成摘要锚点（原始对话完整保留），`EndingPlugin` 统一处理到达工具上限、用户停止与正常结束时的收尾说明。模型输出以流式方式推送，正文与思考在界面上逐字出现，整段收完后再落盘并执行工具。
+`PluginChain` attaches shared behavior to hooks such as context, response, and ending. `UsagePlugin` records tokens and cache hits for each call. `CompactionPlugin` creates a summary anchor when the context reaches a set threshold (80% of the window by default) or the model reports that the input is too long; the original conversation is kept in full. `EndingPlugin` handles the closing message when a run hits the tool limit, is stopped by the user, or ends normally. Model output is streamed, so text and thinking appear as they are generated; the message is saved and its tools run once it is complete.
 
-模型通过 `ask_user` 请求缺失信息，通过 `finish` 结束本次填写并生成报告。Harness 保存对话和工具结果，在用户回复后接着运行。运行中发送消息时，选择「插话」会在下次调用模型前加入对话，选择「排队」会等本轮运行结束再发送。本机操作暂停时保留排队消息，等用户主动继续。
+The model calls `ask_user` to request missing information and `finish` to end a filling run and generate a report. The harness saves the conversation and tool results, then picks up from there when you reply. If you send a message during a run, **Interject** adds it before the next model call, while **Queue** holds it until the current run ends. When desktop control is paused, queued messages are kept until you choose to continue.
 
-实现：[AgentLoopEngine](backend/src/main/java/jobapply/harness/runtime/AgentLoopEngine.java)、[ModelCaller](backend/src/main/java/jobapply/harness/runtime/ModelCaller.java)、[AgentLauncher](backend/src/main/java/jobapply/agents/AgentLauncher.java)、[BaseAgent](backend/src/main/java/jobapply/agents/BaseAgent.java)、[PluginChain](backend/src/main/java/jobapply/harness/plugins/PluginChain.java)、[CompactionPlugin](backend/src/main/java/jobapply/harness/plugins/CompactionPlugin.java)、[EndingPlugin](backend/src/main/java/jobapply/harness/plugins/EndingPlugin.java)、[预置 Modes](backend/src/main/resources/modes)。
+Code: [AgentLoopEngine](backend/src/main/java/jobapply/harness/runtime/AgentLoopEngine.java), [ModelCaller](backend/src/main/java/jobapply/harness/runtime/ModelCaller.java), [AgentLauncher](backend/src/main/java/jobapply/agents/AgentLauncher.java), [BaseAgent](backend/src/main/java/jobapply/agents/BaseAgent.java), [PluginChain](backend/src/main/java/jobapply/harness/plugins/PluginChain.java), [CompactionPlugin](backend/src/main/java/jobapply/harness/plugins/CompactionPlugin.java), [EndingPlugin](backend/src/main/java/jobapply/harness/plugins/EndingPlugin.java), [built-in Modes](backend/src/main/resources/modes).
 
-### 申请状态连接计划、填写结果与报告
+### Application state links the plan, filled fields, and report
 
-长表单需要持续记录哪些字段已填、哪些已核对、哪些仍缺信息。JobApply 用一份 `ApplicationState` 保存当前阶段、计划、字段清单和决定，并在每次模型请求的末尾附上最新状态。
+Long forms need a running record of which fields are filled, which have been checked, and which still need information. JobApply keeps the current phase, plan, field list, and decisions in a single `ApplicationState` and appends its latest version to the end of every model request.
 
-模型通过 `update_state` 整理字段与下一步计划；Harness 根据填写和读回结果更新字段状态。工作台侧栏与填写报告读取同一份状态，使模型看到的待办与用户看到的进度对应起来。已经完成的区域在上下文中压缩为概要，尚未完成的字段保留值、来源和待处理原因。
+The model uses `update_state` to organize fields and plan its next steps, and the harness updates field status from fill and read-back results. The workspace sidebar and the fill report read the same state, so the model's to-do list matches the progress you see. Finished sections are condensed in the context; unfinished fields keep their values, sources, and reasons for being pending.
 
-实现：[ApplicationState](backend/src/main/java/jobapply/domain/ApplicationState.java)、[StateView](backend/src/main/java/jobapply/harness/context/StateView.java)。
+Code: [ApplicationState](backend/src/main/java/jobapply/domain/ApplicationState.java), [StateView](backend/src/main/java/jobapply/harness/context/StateView.java).
 
-### 消息与页面反馈按轮组织
+### Messages and page feedback are organized by turn
 
-`Conversation` 将内部对话转换为 Spring AI 消息，按调用 ID 配对工具请求和结果。旧页面快照缩减为操作记录。窗口和页面图像只随下一次模型请求发送。调用中断时会补上结果未知的说明，恢复后先重新观察，避免重复输入。
+`Conversation` converts the internal conversation into Spring AI messages and pairs tool requests with results by call ID. Old page snapshots are reduced to a record of the action taken. Window and page images are sent only with the next model request. If a call is interrupted, JobApply adds a note that its outcome is unknown and observes the page again on resuming, which avoids entering things twice.
 
-JobApply 将稳定的职责和操作说明放入 system prompt，将资料、上传文件编号、Skills 索引与站点经验放入任务上下文。工具名称、参数 Schema 和说明通过 Spring AI 随请求发送。对于需要回传思考内容的 OpenAI 兼容协议，`Conversation` 保留最近一条用户消息之后的思考元数据，支持带工具调用的连续推理。
+Stable role and operating instructions go in the system prompt. Your materials, uploaded file IDs, the Skills index, and site experience go in the task context. Spring AI sends tool names, parameter schemas, and descriptions with each request. For OpenAI-compatible protocols that need reasoning content passed back, `Conversation` keeps the reasoning metadata since the latest user message, so reasoning can continue across tool calls.
 
-实现：[Conversation](backend/src/main/java/jobapply/harness/context/Conversation.java)、[FillContext](backend/src/main/java/jobapply/harness/context/FillContext.java)、[ModelFactory](backend/src/main/java/jobapply/config/ModelFactory.java)。
+Code: [Conversation](backend/src/main/java/jobapply/harness/context/Conversation.java), [FillContext](backend/src/main/java/jobapply/harness/context/FillContext.java), [ModelFactory](backend/src/main/java/jobapply/config/ModelFactory.java).
 
-### Skills 按需提供控件操作方法
+### Skills load control-specific instructions on demand
 
-JobApply 在上下文中列出 Skill 名称和用途，由模型通过 `read_skill` 加载所需正文。Skills 保存申请表、级联选择、日期控件、重复经历和文件上传等操作方法；浏览器工具负责执行操作，返回可选项、读回值和未完成原因。
+JobApply lists each Skill's name and purpose in the context, and the model loads the full text it needs with `read_skill`. Skills describe how to handle application forms, cascading selects, date controls, repeated entries, file uploads, and similar tasks. Browser tools carry out the actions and return available options, read-back values, and the reason anything was left unfinished.
 
-这层分工把控件经验从主提示词中拆出：主提示词说明任务与判断原则，Skill 说明具体操作方法。Skill 按页面特征组织（自绘下拉、滚轮日期、只读级联、可重复条目、多步向导、登录交接、投递额度、页面加载等待等），不按公司或招聘系统写攻略；控件脚本放在 `resources/browser/*.js`，控件辅助工具返回状态码、简短事实和选项原文，并指向对应 Skill。模型通过 `remember` 更新记忆或替换 Skill 段落，将一次申请积累的方法留给后续任务。
+This keeps control-specific knowledge out of the main prompt: the prompt covers the task and how to make decisions, and Skills cover specific techniques. Skills are organized by page feature (custom dropdowns, wheel date pickers, read-only cascaders, repeatable entries, multi-step wizards, login handoff, application quotas, page loading, and so on), not by company or applicant tracking system. Control scripts live in `resources/browser/*.js`. Control helper tools return a status code, brief facts, and the original option text, and point to the relevant Skill. With `remember`, the model can update memory or replace a section of a Skill, so what it learns in one application is available to later ones.
 
-用户也可以在设置中导入外部标准 `SKILL.md`（目录或 zip，含 `references/`），并对每个 Skill 启用、停用或删除。Skill 自带的 `scripts/` 由 `run_skill_script` 执行：只运行已启用 Skill 目录内的脚本，子进程环境变量从空构造，不带任何密钥，并有超时与输出截断。
+You can also import standard external `SKILL.md` packages in Settings (a folder or zip, including `references/`), and enable, disable, or delete each Skill. Scripts in a Skill's `scripts/` folder run through `run_skill_script`, which only runs scripts inside the folders of enabled Skills. The subprocess environment is built from empty and contains no keys, and runs are subject to a timeout and output truncation.
 
-实现：[SkillCatalog](backend/src/main/java/jobapply/harness/context/SkillCatalog.java)、[SkillLibrary](backend/src/main/java/jobapply/harness/context/SkillLibrary.java)、[SkillScriptRunner](backend/src/main/java/jobapply/tools/SkillScriptRunner.java)、[预置 Skills](backend/src/main/resources/playbook/skills)、[MemoryWriter](backend/src/main/java/jobapply/memory/MemoryWriter.java)。
+Code: [SkillCatalog](backend/src/main/java/jobapply/harness/context/SkillCatalog.java), [SkillLibrary](backend/src/main/java/jobapply/harness/context/SkillLibrary.java), [SkillScriptRunner](backend/src/main/java/jobapply/tools/SkillScriptRunner.java), [built-in Skills](backend/src/main/resources/playbook/skills), [MemoryWriter](backend/src/main/java/jobapply/memory/MemoryWriter.java).
 
-## 资料与经验复用
+## Reusing your background and experience
 
-### 分层资料保留事实与出处
+### Layered materials keep facts tied to their sources
 
-JobApply 将求职资料分为来源、证据、事实和画像四层。来源层保留原件与登记信息，证据层关联成果依据，事实层保存经历和项目内容，画像层概括技能与求职方向。概要与来源引用保留同一段经历的上下文，便于按需读取详细材料。
+JobApply organizes your materials into four layers: sources, evidence, facts, and profile. Sources hold the original files and their registration details, evidence links achievements to what supports them, facts record experience and projects, and the profile summarizes skills and job-search direction. Summaries and source references keep the context of each experience, so details can be read when needed.
 
-`ProfileResolver` 按“本次回答 → 当前 Project → 父 Project → 基础资料”的顺序解析事实。同一份基础经历可以服务不同求职方向，当前项目的覆盖值决定本次采用的表达。
+`ProfileResolver` resolves facts in this order: answers given in this run → current Project → parent Project → base materials. The same underlying experience can serve different job-search directions, with the current Project's overrides deciding how it is presented.
 
-JobApply 将站点操作经验、公司记忆和通用教训分别保存。申请上下文读取当前公司的记忆与通用教训，调研上下文读取通用教训，Skills 则提供可复用的操作方法。
+Site-specific know-how, company memory, and general lessons are stored separately. Applications read the current company's memory and the general lessons, research reads the general lessons, and Skills provide reusable techniques.
 
-实现：[ProfileResolver](backend/src/main/java/jobapply/memory/ProfileResolver.java)、[MemoryWriter](backend/src/main/java/jobapply/memory/MemoryWriter.java)。
+Code: [ProfileResolver](backend/src/main/java/jobapply/memory/ProfileResolver.java), [MemoryWriter](backend/src/main/java/jobapply/memory/MemoryWriter.java).
 
-### 本地 RAG 检索跨岗位经验
+### Local RAG searches experience across jobs
 
-模型通过 `search_experience` 查找历史填写回答、面试题和复盘，并获得片段出处，供新申请和面试准备使用。JobApply 用本地 ONNX 模型生成向量，以 `SimpleVectorStore` 保存索引；Markdown 保留完整记录和归属关系，检索结果可以追溯原文。
+The model uses `search_experience` to find past application answers, interview questions, and retrospectives, along with their sources, for new applications and interview prep. JobApply generates embeddings with a local ONNX model and stores the index in `SimpleVectorStore`. Markdown files keep the full records and what they belong to, so every search result can be traced back to its original text.
 
-实现：[ExperienceIndex](backend/src/main/java/jobapply/memory/ExperienceIndex.java)、[ExperienceSources](backend/src/main/java/jobapply/memory/ExperienceSources.java)。
+Code: [ExperienceIndex](backend/src/main/java/jobapply/memory/ExperienceIndex.java), [ExperienceSources](backend/src/main/java/jobapply/memory/ExperienceSources.java).
 
-## 技术实现
+## Implementation
 
 ```mermaid
 flowchart TB
-    ui["React 工作区"] <-->|REST / SSE| api["Spring Boot"]
-    api --> runners["调研、本机操作、申请、后续任务"]
-    runners --> loop["统一 BaseAgent / AgentLoopEngine"]
-    loop <--> model["Spring AI · 模型协议"]
-    loop --> tools["资料、Skills、岗位与复盘工具"]
-    loop --> browser{"投递时使用 Computer Use？"}
-    browser -->|关闭 · 默认| mcp["Playwright MCP"]
-    browser -->|开启| cdp["Java WebSocket 直连 CDP"]
-    loop --> desktop["desktop · Swift 操作 macOS 原生窗口"]
-    mcp <--> chrome["用户的 Chrome · 共享登录、独立标签页"]
+    ui["React workspace"] <-->|REST / SSE| api["Spring Boot"]
+    api --> runners["Research, desktop control, application, and follow-up tasks"]
+    runners --> loop["Shared BaseAgent / AgentLoopEngine"]
+    loop <--> model["Spring AI · model protocols"]
+    loop --> tools["Materials, Skills, job, and retrospective tools"]
+    loop --> browser{"Use Computer Use when applying?"}
+    browser -->|Off · default| mcp["Playwright MCP"]
+    browser -->|On| cdp["Direct CDP over Java WebSocket"]
+    loop --> desktop["desktop · Swift controls native macOS windows"]
+    mcp <--> chrome["Your Chrome · shared logins, separate tabs"]
     cdp <--> chrome
-    tools <--> files[("本地资料与运行记录")]
-    loop --> rag["经验检索 · ONNX + SimpleVectorStore"]
+    tools <--> files[("Local materials and run records")]
+    loop --> rag["Experience search · ONNX + SimpleVectorStore"]
     rag <--> files
     runners --> files
 ```
 
-### 共享 Chrome 登录，按任务调度申请
+### Applications share Chrome logins and are scheduled as tasks
 
-「设置 → 通用 → **投递时使用 Computer Use**」决定所有 Chrome 任务的连接方式。安装包同时包含两种驱动，一次只使用一种。多个岗位共享登录状态，可以并行填写。
+**Settings → General → Use Computer Use when applying** decides how every Chrome task connects. The installer includes both drivers, and only one is used at a time. Jobs share your login state and can be filled in parallel.
 
-| 开关 | Chrome 连接方式 | 投递工作台 |
+| Setting | Chrome connection | Job workspace |
 | --- | --- | --- |
-| 关闭（默认） | Playwright MCP | 使用结构快照、控件引用与表单工具，模型不接收浏览器截图 |
-| 手动开启 | Java 通过 WebSocket 直连 Chrome CDP | 纯视觉主线：模型通过 `computer_use`（`overview` 全页概览、`scroll_to` 纵向直跳、`batch` 批动作与单步键鼠）操作并核对，仅保留 `browser_file_upload` 与限定 C 级 `{KEY}` 的 `browser_type`，不启动或调用 Playwright |
+| Off (default) | Playwright MCP | Uses structured snapshots, control references, and form tools; the model receives no browser screenshots |
+| Turned on manually | Java connects directly to Chrome CDP over WebSocket | Vision-only path: the model acts and checks through `computer_use` (`overview` of the whole page, `scroll_to` vertical jumps, `batch` actions, and single mouse or keyboard steps). Only `browser_file_upload` and `browser_type`, limited to Class C `{KEY}` values, are kept alongside it. Playwright is neither started nor called |
 
-#### 实测效率对比：Playwright MCP vs Chrome Computer Use
+#### Measured efficiency: Playwright MCP vs Chrome Computer Use
 
-基于本机脱敏投递日志（`runs/*.json`，`base64_hits = 0`）统计。在为 Chrome Computer Use 引入 **`overview` 全页概览 + `scroll_to` 直跳 + `batch` 批动作 + `512k` 上下文窗口**后，模型轮次与 Token 消耗相比初版单步视觉及传统 Playwright MCP 均明显下降：
+These figures come from redacted application logs on one machine (`runs/*.json`, `base64_hits = 0`). After Chrome Computer Use gained the **`overview` of the whole page, `scroll_to` jumps, `batch` actions, and a `512k` context window**, model turns and token use dropped well below both the first single-step visual version and Playwright MCP:
 
-| 方案与口径 | 模型轮数 | 工具调用 | Token 消耗 | 上下文 / 压缩 | 端到端耗时 |
+| Approach and scope | Model turns | Tool calls | Tokens | Context / compaction | End-to-end time |
 | --- | ---: | ---: | ---: | --- | --- |
-| Playwright MCP（历史完整填表 `n=23` 中位数） | 56 轮 | 63 次 | 2.56M | 默认窗口 | — |
-| Playwright MCP（同 Moka 站单次） | 33 轮 | 40 次 | 1.24M | 默认窗口 | — |
-| Computer Use 初版（Moka 从零填 10+ 卡片，单步 + 128k） | 394 轮 | 398 次 | 27.22M | 128k / 压缩 1 次 | ~25 分钟 |
-| **Computer Use 优化版（Moka 差异核对 + 修补 + 保存回读，512k）** | **21 轮** | **25 次** | **0.77M** | **46k / 512k（0 次）** | **~5 分钟** |
+| Playwright MCP (median of `n=23` past complete form fills) | 56 | 63 | 2.56M | Default window | — |
+| Playwright MCP (single run on the same Moka site) | 33 | 40 | 1.24M | Default window | — |
+| Computer Use, first version (Moka, 10+ cards from scratch, single-step + 128k) | 394 | 398 | 27.22M | 128k / 1 compaction | ~25 min |
+| **Computer Use, optimized (Moka, compare + fix + save and read back, 512k)** | **21** | **25** | **0.77M** | **46k / 512k (0 compactions)** | **~5 min** |
 
-- **效率变化**：相对 Playwright 历史中位数，轮数 **↓ 62.5%**、工具调用 **↓ 60.3%**、Token **↓ 69.8%**（对比同 Moka 站 Playwright 亦下降 ~37%）；相对 Computer Use 初版，`overview` + `scroll_to` + `batch` 消除大量盲滚与空转 `observe`，耗时从 **~25 分钟降至 ~5 分钟**，Token 从 **27.22M 降至 0.77M**。
-- **轻量与隐私**：截图仅在内存中随当轮请求流转，不落盘 Base64；优化版单次运行日志仅 **114 KB**（初版 394 轮亦仅 914 KB），后端 JVM（`-Xmx384m`）常驻内存稳定在 ~600 MB。
+- **Efficiency:** Compared with the Playwright median, turns fell by **62.5%**, tool calls by **60.3%**, and tokens by **69.8%** (about 37% compared with Playwright on the same Moka site). Compared with the first Computer Use version, `overview`, `scroll_to`, and `batch` removed much of the blind scrolling and idle `observe` calls, cutting time from **~25 minutes to ~5 minutes** and tokens from **27.22M to 0.77M**.
+- **Footprint and privacy:** Screenshots exist only in memory and travel with the request for that turn; no Base64 is written to disk. The log for the optimized run is only **114 KB** (914 KB for the 394-turn first version), and the backend JVM (`-Xmx384m`) stays at around 600 MB of resident memory.
 
-> 口径说明：Playwright 基线取自本机 42 次历史运行中的 23 次完整填表（覆盖 Moka、得物、飞书、小红书、B 站、网易、牛客等）；Computer Use 初版为空白简历从零填写 10+ 张卡片，优化版为同页差异核对、定点修正与重载回读，后续将补充空白新站完全同口径对比。
+> **How to read these numbers:** The Playwright baseline uses 23 complete form fills out of 42 past runs on this machine (covering Moka, Dewu, Feishu, Xiaohongshu, Bilibili, NetEase, Nowcoder, and others). The first Computer Use run filled 10+ cards of a blank resume from scratch. The optimized run compared an existing page with the source data, made targeted fixes, then reloaded and read the values back. These are different tasks; a like-for-like comparison on a new, blank site is still to come.
 
-**切换前先停止正在运行的投递，或等它结束。** 浏览器仍在执行调用时也无法切换。成功切换后，JobApply 保存设置、断开旧连接并清除标签页绑定，Chrome 中的页面保持打开。要接着填已有表单，在工作台点「把标签页交给 Agent」，重新选择那一页。连接失败时会显示原因，不会自动切换驱动。
+**Before switching drivers, stop any running application or wait for it to finish.** You also can't switch while a browser call is still in progress. After a successful switch, JobApply saves the setting, closes the old connection, and clears its tab bindings; the pages in Chrome stay open. To continue a partly filled form, open **Hand a tab to the Agent** in the workspace and select that page again. If the connection fails, JobApply shows the reason and does not switch drivers on its own.
 
-两种模式下，调研、后续和查状态都只读，不使用视觉操作。开启后，投递工作台按 `targetId` 识别标签页，按 CDP `sessionId` 请求该页截图、发送输入。切换前台标签页不会改变输入目标。Session 的「本机操作」独立于这个开关，由 macOS 外壳控制前台鼠标和键盘，同一时刻仅允许一个本机任务操作。
+With either driver, research, follow-up, and status checks are read-only and don't use visual control. With Computer Use on, a workspace identifies its tab by `targetId` and uses the CDP `sessionId` to capture that page and send input, so changing the foreground tab doesn't change where input goes. **Desktop control** in Sessions is independent of this setting. The macOS shell controls the foreground mouse and keyboard, and only one desktop task can run at a time.
 
-申请、Session 和批量查状态各用一张 `RunTable` 管理运行态，统一处理总并发、同站点限流、排队与收尾。站点名额已满时可以推进其他站点的任务，丢弃运行中的岗位会立即让出名额。
+Applications, Sessions, and batch status checks each use a `RunTable` to manage running tasks, with the same handling of total concurrency, per-site limits, queuing, and cleanup. When one site's slots are full, tasks for other sites can still move forward, and discarding a running job frees its slot immediately.
 
-批量查状态通过 SSE 推送每个岗位的进度；遇到需要登录或无法读取的官网，界面保留入口，用户可以在自己的 Chrome 中打开该页，登录后单独重查。
+Batch status checks push each job's progress over SSE. If a career site needs a login or can't be read, the interface keeps a link so you can open the page in your own Chrome, log in, and recheck that job.
 
-可查看[开关接口](backend/src/main/java/jobapply/api/ComputerUseSettingsController.java)、[任务调度](backend/src/main/java/jobapply/workflow/RunTable.java)、[岗位线程](backend/src/main/java/jobapply/workflow/JobThreadService.java)、[驱动切换](backend/src/main/java/jobapply/tools/BrowserSession.java)、[Playwright 会话](backend/src/main/java/jobapply/tools/PlaywrightSession.java)、[CDP 连接](backend/src/main/java/jobapply/tools/CdpConnection.java)、[原生窗口桥接](appbuild/macos/JobApply/DesktopBridge.swift)。
+Code: [driver setting API](backend/src/main/java/jobapply/api/ComputerUseSettingsController.java), [task scheduling](backend/src/main/java/jobapply/workflow/RunTable.java), [job threads](backend/src/main/java/jobapply/workflow/JobThreadService.java), [driver switching](backend/src/main/java/jobapply/tools/BrowserSession.java), [Playwright session](backend/src/main/java/jobapply/tools/PlaywrightSession.java), [CDP connection](backend/src/main/java/jobapply/tools/CdpConnection.java), [native window bridge](appbuild/macos/JobApply/DesktopBridge.swift).
 
-### 本地文件保存对话，事件流更新界面
+### Local files store conversations, and an event stream updates the interface
 
-JobApply 用 Markdown 与 YAML 保存资料和岗位记录，用 JSON / JSONL 保存运行状态、对话、压缩断点、用量与事件，用 CSV 导出台账（台账与标签在锁外去抖异步生成）。存储格式变化时，`StorageMigration` 在启动时做一次幂等迁移，改前先备份到 `storage/.migrations/`。后台任务独立于页面订阅运行，`RuntimeEvents` 通过 SSE 推送消息和工具进度，并按事件序号支持短暂断线后的补发；缓冲过期时，前端重新读取已保存的状态。
+JobApply stores materials and job records as Markdown and YAML; run state, conversations, compaction checkpoints, usage, and events as JSON / JSONL; and exports the application tracker as CSV. The tracker and labels are generated asynchronously, debounced, and outside the lock. When the storage format changes, `StorageMigration` runs an idempotent migration at startup after backing up the originals to `storage/.migrations/`. Background tasks run whether or not a page is subscribed. `RuntimeEvents` pushes messages and tool progress over SSE and uses event sequence numbers to resend what was missed after a brief disconnect. If the buffer has expired, the frontend reloads the saved state.
 
-坐标、键盘与表单操作都受最终提交限制，见 [SubmitGuard](backend/src/main/java/jobapply/harness/policies/SubmitGuard.java) 和 [SubmitWords](backend/src/main/java/jobapply/harness/policies/SubmitWords.java)。[FieldClassGuard](backend/src/main/java/jobapply/harness/policies/FieldClassGuard.java) 和 [SnapshotRedactor](backend/src/main/java/jobapply/harness/policies/SnapshotRedactor.java) 保护 C 级敏感字段。模型只使用 `{KEY}` 占位符，本机表单工具写入对应控件时才从 `personal.env` 取值替换。
+Coordinate, keyboard, and form actions are all subject to the final-submit restriction; see [SubmitGuard](backend/src/main/java/jobapply/harness/policies/SubmitGuard.java) and [SubmitWords](backend/src/main/java/jobapply/harness/policies/SubmitWords.java). [FieldClassGuard](backend/src/main/java/jobapply/harness/policies/FieldClassGuard.java) and [SnapshotRedactor](backend/src/main/java/jobapply/harness/policies/SnapshotRedactor.java) protect Class C fields, the most sensitive personal data. The model only uses `{KEY}` placeholders; local form tools look up the real value in `personal.env` at the moment they write to the matching control.
 
-启用 Chrome 视觉投递或使用 Session 本机操作时，所选主模型会收到经过本机隐私检查的目标窗口或标签页画面。无法可靠遮蔽敏感区域时，系统只返回可用的局部画面或结构信息，必要时请用户接管。图像不存入对话、事件、日志或报告。搜索服务只接收搜索请求所需信息，经验嵌入计算在本机完成。
+When you use visual applications in Chrome or desktop control in a Session, the main model you selected receives images of the target tab or window after a local privacy check. If sensitive areas can't be masked reliably, the system returns only the usable part of the image or structural information, and asks you to take over if necessary. Images are not stored in conversations, events, logs, or reports. Search services receive only what a search request needs, and embeddings are computed locally.
 
-| 部分 | 技术 |
+| Area | Technology |
 | --- | --- |
-| 后端与模型接入 | Java 25、Spring Boot 4.1.1、Spring AI 2.0.1；OpenAI 兼容与 Anthropic 协议 |
-| Chrome 操作 | 默认 Playwright MCP 0.0.83，开启 Computer Use 后由 Java 25 WebSocket 直连 Chrome CDP |
-| 原生应用操作 | macOS App 通过 Swift 外壳操作指定窗口 |
-| 前端 | React 19.3.1、TypeScript 7.0.2、Vite 8.3.4 |
-| 文档解析 | Apache Tika 4.1.0 |
-| 经验检索 | ONNX Runtime、multilingual-e5-small、SimpleVectorStore |
-| 桌面打包 | macOS：Swift / WKWebView；Linux / Windows：jpackage 构建脚本 |
+| Backend and model access | Java 25, Spring Boot 4.1.1, Spring AI 2.0.1; OpenAI-compatible and Anthropic protocols |
+| Chrome control | Playwright MCP 0.0.83 by default; Java 25 WebSocket connection to Chrome CDP with Computer Use on |
+| Native app control | The macOS app controls selected windows through its Swift shell |
+| Frontend | React 19.3.1, TypeScript 7.0.2, Vite 8.3.4 |
+| Document parsing | Apache Tika 4.1.0 |
+| Experience search | ONNX Runtime, multilingual-e5-small, SimpleVectorStore |
+| Desktop packaging | macOS: Swift / WKWebView; Linux / Windows: jpackage build scripts |
 
-依赖定义：[backend/pom.xml](backend/pom.xml)、[frontend/package.json](frontend/package.json)。
+Dependencies are defined in [backend/pom.xml](backend/pom.xml) and [frontend/package.json](frontend/package.json).
 
-系统架构的交互式图解见 [在线版](https://portfolio.wangyige1221.website/job-apply-agent-details/overview/)：总览、后端分层、Agent 运行时、端到端流程、状态与数据、问题与分歧共 6 页。
+The [online architecture diagrams](https://portfolio.wangyige1221.website/job-apply-agent-details/overview/) have six interactive pages: overview, backend layers, Agent runtime, end-to-end flow, state and data, and issues and open disagreements.
 
-## 设计借鉴
+## Design influences
 
-**OpenMAIC：用户交接与事件续接。** JobApply 参考 OpenMAIC 课堂导演的 `cue_user` 机制，通过 `ask_user` 结束本次运行、请求补充信息，并在收到回复后续接对话。JobApply 还借鉴了 OpenMAIC 将运行与 SSE 读者分离、按序号补发事件的设计，采用本地文件保存状态、内存缓冲保存实时事件。
+**OpenMAIC: user handoff and event resumption.** JobApply's `ask_user` is modeled on the `cue_user` mechanism in OpenMAIC's classroom director: it ends the current run, asks for more information, and continues the conversation after a reply. JobApply also borrows OpenMAIC's separation of runs from SSE readers and its replay of events by sequence number, using local files for state and an in-memory buffer for live events.
 
-出处：[导演循环](https://github.com/THU-MAIC/OpenMAIC/blob/dff201b49857918885cc5ebadb4a8af254b6ae9d/lib/chat/pi/director-loop.ts)；落地：[AgentLoopEngine](backend/src/main/java/jobapply/harness/runtime/AgentLoopEngine.java)、[RuntimeEvents](backend/src/main/java/jobapply/workflow/RuntimeEvents.java)。
+Source: [director loop](https://github.com/THU-MAIC/OpenMAIC/blob/dff201b49857918885cc5ebadb4a8af254b6ae9d/lib/chat/pi/director-loop.ts). In JobApply: [AgentLoopEngine](backend/src/main/java/jobapply/harness/runtime/AgentLoopEngine.java), [RuntimeEvents](backend/src/main/java/jobapply/workflow/RuntimeEvents.java).
 
-**Deep Agents：共用循环与按需加载。** JobApply 参考 Deep Agents 通过 `create_agent` 组装不同 Agent 的方式，用统一的 `BaseAgent` 与 `AgentLoopEngine` 配合 `PluginChain` 和外置 `Mode` 驱动不同任务。JobApply 也借鉴了它的 Skills 按需加载、工具中断结果补齐和子任务回报机制。
+**Deep Agents: a shared loop and on-demand loading.** Following the way Deep Agents assembles different agents through `create_agent`, JobApply runs different tasks on one `BaseAgent` and `AgentLoopEngine`, combined with `PluginChain` and external `Mode` files. It also borrows on-demand Skill loading, filling in results for interrupted tool calls, and subtask reporting.
 
-出处：[Agent 组装](https://github.com/langchain-ai/deepagents/blob/3e7d5faa9d275beb3d54f11266aac3c60e3d50b9/libs/deepagents/deepagents/graph.py)、[工具结果补齐](https://github.com/langchain-ai/deepagents/blob/3e7d5faa9d275beb3d54f11266aac3c60e3d50b9/libs/deepagents/deepagents/middleware/patch_tool_calls.py)；落地：[AgentLoopEngine](backend/src/main/java/jobapply/harness/runtime/AgentLoopEngine.java)、[Conversation](backend/src/main/java/jobapply/harness/context/Conversation.java)、[JobThreadService](backend/src/main/java/jobapply/workflow/JobThreadService.java)。
+Sources: [agent assembly](https://github.com/langchain-ai/deepagents/blob/3e7d5faa9d275beb3d54f11266aac3c60e3d50b9/libs/deepagents/deepagents/graph.py), [tool result patching](https://github.com/langchain-ai/deepagents/blob/3e7d5faa9d275beb3d54f11266aac3c60e3d50b9/libs/deepagents/deepagents/middleware/patch_tool_calls.py). In JobApply: [AgentLoopEngine](backend/src/main/java/jobapply/harness/runtime/AgentLoopEngine.java), [Conversation](backend/src/main/java/jobapply/harness/context/Conversation.java), [JobThreadService](backend/src/main/java/jobapply/workflow/JobThreadService.java).
 
-**Hermes：记忆更新与运行时插话。** JobApply 参考 Hermes 的分节提示词组织外置 `Mode`（如 `apply.md`），采用轻量循环驱动工具执行，并通过 `MemoryWriter` 实现 add / replace / remove 记忆更新和 Skill 段落替换。JobApply 还参考 Hermes 的 `_pending_steer` 与 OpenMAIC 的 `agent.steer`，通过收件箱在下一次模型调用前注入用户消息。
+**Hermes: memory updates and interjecting during a run.** JobApply's external `Mode` files (such as `apply.md`) follow Hermes's sectioned prompts, and a lightweight loop drives tool execution. `MemoryWriter` implements add / replace / remove memory updates and Skill section replacement. JobApply also draws on Hermes's `_pending_steer` and OpenMAIC's `agent.steer`, using an inbox to add user messages before the next model call.
 
-出处：[主循环与 steer](https://github.com/NousResearch/hermes-agent/blob/e5dad4ac57ad11d39fe18b1ac895c0e0ae5b6494/run_agent.py)、[Memory 工具](https://github.com/NousResearch/hermes-agent/blob/e5dad4ac57ad11d39fe18b1ac895c0e0ae5b6494/tools/memory_tool.py)；落地：[apply.md](backend/src/main/resources/modes/apply.md)、[RunControl](backend/src/main/java/jobapply/harness/runtime/RunControl.java)、[MemoryWriter](backend/src/main/java/jobapply/memory/MemoryWriter.java)。
+Sources: [main loop and steer](https://github.com/NousResearch/hermes-agent/blob/e5dad4ac57ad11d39fe18b1ac895c0e0ae5b6494/run_agent.py), [memory tool](https://github.com/NousResearch/hermes-agent/blob/e5dad4ac57ad11d39fe18b1ac895c0e0ae5b6494/tools/memory_tool.py). In JobApply: [apply.md](backend/src/main/resources/modes/apply.md), [RunControl](backend/src/main/java/jobapply/harness/runtime/RunControl.java), [MemoryWriter](backend/src/main/java/jobapply/memory/MemoryWriter.java).
 
-**[SillyTavern（酒馆）](https://github.com/SillyTavern/SillyTavern)：分层资料的设计启发。** 项目作者从对酒馆的研究中获得“上层概要、下层资料、引用按需展开”的思路，将它用于 JobApply 的资料组织：画像提供概要，事实与证据保留细节，来源记录指向原件。这是资料组织方式的借鉴，具体落地见 [ProfileResolver](backend/src/main/java/jobapply/memory/ProfileResolver.java) 与 [SourceInventory](backend/src/main/java/jobapply/memory/SourceInventory.java)。
+**[SillyTavern](https://github.com/SillyTavern/SillyTavern): inspiration for layered materials.** Studying SillyTavern gave the author the idea of putting summaries on top, source material underneath, and expanding references only when needed. JobApply applies it to your background: the profile gives the summary, facts and evidence keep the details, and source records point to the original files. The influence is on how materials are organized; see [ProfileResolver](backend/src/main/java/jobapply/memory/ProfileResolver.java) and [SourceInventory](backend/src/main/java/jobapply/memory/SourceInventory.java) for the implementation.
 
-## 版本演进
+## Version history
 
-**v1.0.0 基线**：C030 将多套循环收敛为单一 `AgentLoopEngine` + `BaseAgent` + `PluginChain` + `ToolRegistry`，支持 `storage/modes/` 外置 `Mode` 覆盖与热加载，并引入 `SubagentExecutor`；C031 完成 Claude / Notion 风格界面。详见 [agent_runtime.md](docs/system-design/agent_runtime.md) 与 [归档索引](docs/dev-plans/archive/INDEX.md)。
+The linked plans and design documents are in Chinese.
 
-**P-002 运行时体验与扩展**（[计划](docs/dev-plans/P-002-RuntimeUxPhase2.md)）：
+**v1.0.0 baseline:** C030 consolidated several loops into one `AgentLoopEngine` + `BaseAgent` + `PluginChain` + `ToolRegistry`, added overrides and hot reloading for external `Mode` files in `storage/modes/`, and introduced `SubagentExecutor`. C031 delivered the Claude / Notion-style interface. See [agent_runtime.md](docs/system-design/agent_runtime.md) and the [archive index](docs/dev-plans/archive/INDEX.md).
 
-- 设置页新增「用量」面板，按全部 / 30 天 / 7 天展示 Token、缓存命中率、日历热力图与模型分布；
-- 模型输出流式推送（OpenAI 兼容、Anthropic、ChatGPT Responses），停止时立即取消；
-- Session 与申请工作台默认在上下文占用达到 80% 时自动压缩，对话区以可折叠分隔条标出断点；
-- 外部 Skill 导入与启停管理，以及不带密钥的 `run_skill_script`。
+**P-002 Runtime experience and extensions** ([plan](docs/dev-plans/P-002-RuntimeUxPhase2.md))
 
-**P-003 架构清理**（[计划](docs/dev-plans/P-003-PluginSkillRefactor.md)）：
+- A Usage panel in Settings shows tokens, cache hit rate, a calendar heatmap, and model breakdown for all time, 30 days, or 7 days.
+- Model output is streamed (OpenAI-compatible, Anthropic, and ChatGPT Responses), and stopping cancels it immediately.
+- Sessions and application workspaces compact automatically at 80% context use by default, with a collapsible divider marking the point in the chat.
+- External Skills can be imported, enabled, and disabled, and `run_skill_script` runs without access to keys.
 
-- `AgentLauncher` 统一装配各入口，业务文本移入 Mode 模板，结束逻辑合并为 `EndingPlugin`；
-- 控件脚本拆为 JS 资源并返回结构化回读结果，预置 Skill 按页面特征扩充到 16 个；
-- `RunTable` 收敛运行态与调度，批量查状态改为 SSE 推送并支持需登录岗位重查；
-- 存储去掉双轨字段，`Job.extra` 强类型化，`StorageMigration` 自动迁移存量数据；前端工作台与样式按域拆分。
+**P-003 Architecture cleanup** ([plan](docs/dev-plans/P-003-PluginSkillRefactor.md))
 
-**P-004 设置、用量与搜索**（[已验收，5/5](docs/dev-plans/archive/P-004-handoff.md)）
+- `AgentLauncher` assembles every entry point, task-specific text moved into Mode templates, and ending logic merged into `EndingPlugin`.
+- Control scripts became separate JS resources that return structured read-back results, and the built-in Skills grew to 16, organized by page feature.
+- `RunTable` consolidated run state and scheduling. Batch status checks moved to SSE and can recheck jobs that need a login.
+- Duplicate storage fields were removed, `Job.extra` became strongly typed, and `StorageMigration` migrates existing data automatically. The frontend workspace and styles were split by area.
 
-- 设置以浮窗打开，悬停在用量热力图和概览卡片上可查看明细。
-- Session 和投递工作台显示上下文占用。点开面板可查看各类 Token 估算并调整全局自动压缩阈值。
-- 运行中可以选择「插话」或「排队」，在「设置 → 通用」里修改默认方式。
-- 「设置 → Web Search」支持自动选择、指定搜索提供方或关闭搜索。找岗时优先用 `web_search` 和 `web_fetch`，需要官网核验、登录、页面交互或读取失败时再用 Chrome。
+**P-004 Settings, usage, and search** ([accepted, 5/5](docs/dev-plans/archive/P-004-handoff.md))
 
-**P-005 本机 Computer Use**（[计划](docs/dev-plans/P-005-LocalComputerUse.md) · [验证记录](docs/dev-plans/P-005-handoff.md)）
+- Settings open in a floating window, and hovering over the usage heatmap or overview cards shows details.
+- Sessions and application workspaces show context use. The panel breaks down estimated tokens by category and lets you change the global auto-compact threshold.
+- During a run you can choose **Interject** or **Queue**, and set the default under **Settings → General**.
+- **Settings → Web Search** lets you choose automatic selection, a specific search provider, or no search. Job research uses `web_search` and `web_fetch` first, and turns to Chrome for checking official sites, logins, page interaction, or failed reads.
 
-- Chrome 侧走纯视觉主线：通过 Java 25 WebSocket 直连日常 Chrome CDP，提供 `overview` 全页概览、`scroll_to` 纵向直跳、`batch` 批动作与动作后稳定抓图，移除冲突的 DOM 填表工具，保留编号上传与 C 级 `{KEY}` 通道；已通过真实投递实测（优化后 21 轮 / 0.77M tokens / ~5 分钟，日志 114 KB 且 `base64_hits = 0`）。
-- macOS 侧以 `DesktopPlugin` 挂载进统一 `session` Mode，保留简历/搜索/记忆能力；已修复自身点击误判接管，待真机复测原生应用。
-- 同安装包内与 Playwright MCP 互斥切换（运行期 409 保护）。
+**P-005 Local Computer Use** ([plan](docs/dev-plans/P-005-LocalComputerUse.md) · [test record](docs/dev-plans/P-005-handoff.md)); all tasks completed
 
-两条底线保持不变：最终提交始终由用户完成，C 级敏感字段在模型上下文中只以 `{KEY}` 占位符出现。任务状态见 [dev-tree.md](dev-tree.md)。
+- Chrome uses a vision-only path. Java 25 connects over WebSocket to the CDP of your everyday Chrome and provides an `overview` of the whole page, `scroll_to` vertical jumps, `batch` actions, and a stable capture after each action. Conflicting DOM form tools were removed, while uploads by file ID and the Class C `{KEY}` channel remain. It has been tested on a real application (21 turns / 0.77M tokens / ~5 minutes after optimization, with a 114 KB log and `base64_hits = 0`).
+- On macOS, `DesktopPlugin` mounts desktop control into the shared `session` Mode, which keeps its resume, search, and memory abilities. The Agent's own clicks are no longer mistaken for the user taking over.
+- The same installer can switch between this and Playwright MCP, one at a time. Switching during a run is rejected with a 409.
 
-## 本地运行
+**P-006 Visual perception and operation experience, part 1** ([plan](docs/dev-plans/P-006-ComputerUseVisualRagAndVideo.md) · [handoff notes](docs/dev-plans/P-006-handoff.md)); code complete, awaiting acceptance on real career sites
 
-源码运行需要 JDK 25、Maven、与项目 Vite 版本兼容的 Node.js、npm，以及开启远程调试的 Chrome。默认模式在开发环境按需用 `npx` 启动 Playwright MCP，桌面安装包自带运行依赖。
+- Action receipts are separate from screenshots, so progress is still reported when a dialog or file picker blocks the page. `run-log.jsonl` records timing for each stage of an action.
+- Instead of a fixed wait, JobApply samples frames in memory until the page settles. If the target area has shifted or the user has stepped in, it skips the outdated action and returns `stale_context` with a new image.
+- The model is told when an action has no visible effect and warned when the page keeps cycling between the same states. Thresholds can be tuned in `storage/settings/computer-use.yaml` without a restart.
+- Cases where the Agent got stuck and recovered are distilled into redacted experience cards, which are offered when it opens a similar page or gets stuck again.
+- Part 2, video and multimodal understanding, has not started.
+
+**P-007 Interface language and sidebar, part 1** ([plan](docs/dev-plans/P-007-LanguageAndSidebarFixes.md) · [handoff notes](docs/dev-plans/P-007-handoff.md)); accepted
+
+- The interface switches between Chinese and English without a reload, and drafts are kept.
+- Each Project in the sidebar shows its 5 latest Sessions at first, with **Show more** / **Show less**. The Project list scrolls on its own with a clearer scrollbar.
+
+Two rules have not changed: the user always makes the final submission, and Class C fields appear in the model's context only as `{KEY}` placeholders. See [dev-tree.md](dev-tree.md) for task status.
+
+## Running locally
+
+To run from source, you need JDK 25, Maven, a Node.js version compatible with the project's Vite version, npm, and Chrome with remote debugging enabled. In development, the default driver starts Playwright MCP through `npx` when needed; the desktop installers include their runtime dependencies.
 
 ```bash
-# 终端 1：在仓库根目录执行
-# macOS Homebrew 用户：非交互 shell 下显式选择 JDK 25
+# Terminal 1: run from the repository root
+# macOS with Homebrew: select JDK 25 explicitly in non-interactive shells
 export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
 cd backend
 mvn -B -DskipTests package
@@ -240,22 +257,22 @@ java -jar target/jobapply-0.0.1-SNAPSHOT.jar
 ```
 
 ```bash
-# 终端 2：在仓库根目录执行
+# Terminal 2: run from the repository root
 cd frontend
 npm ci
 npm run dev
-# 打开 http://127.0.0.1:5173
+# Open http://127.0.0.1:5173
 ```
 
-首次使用：
+First-time setup (to use the English labels below, first choose **English** at the top of the **通用** (General) tab in Settings):
 
-1. 在「设置 → 模型」添加提供方，分配主模型与辅助模型。主模型需要支持工具调用，Chrome 视觉投递和 macOS 本机操作还需要图像输入。在「设置 → 用量」查看用量和缓存命中率，在「设置 → 运行」管理外部 Skill。
-2. 在资料页上传简历，整理并确认事实与画像；按需求建立 Project。
-3. 在日常使用的 Chrome 打开 `chrome://inspect/#remote-debugging`，开启远程调试并按提示允许访问。若要按图投递，在「设置 → 通用」手动开启「投递时使用 Computer Use」。
-4. 新建 Session 描述求职目标，选择岗位进入工作台，确认简历后开始填写。已有登录好的申请表时，可在工作台把该标签页交给 Agent。登录、验证码和最终提交均由用户完成。
+1. Under **Settings → Models**, add a provider and assign the main and auxiliary models. The main model must support tool calls; visual applications in Chrome and macOS desktop control also need image input. Check usage and cache hit rate under **Settings → Usage**, and manage external Skills under **Settings → Models → Runs**.
+2. Upload your resume on the **Profile & resume** page, then organize and confirm your facts and profile. Create Projects as needed.
+3. In your everyday Chrome, open `chrome://inspect/#remote-debugging`, enable remote debugging, and allow access when prompted. For visual applications, turn on **Use Computer Use when applying** under **Settings → General**.
+4. Create a Session and describe what you are looking for. Choose a job to open its workspace, confirm the resume, and start filling. If you already have an application form open and logged in, you can hand that tab to the Agent from the workspace. Logins, CAPTCHAs, and the final submit are always yours to complete.
 
-JobApply 的后端默认监听 `127.0.0.1:8080`，通过前端开发服务器的 `/api` 代理接收请求。数据目录可在设置中选择；未指定时，以上启动方式使用仓库根目录下的 `storage/`。
+The backend listens on `127.0.0.1:8080` by default and receives requests through the frontend dev server's `/api` proxy. You can choose the data folder in Settings; if none is set, the commands above use `storage/` in the repository root.
 
-桌面构建入口位于 [appbuild/](appbuild/README.md)，产物输出到 `releases/`。macOS 使用 WKWebView 承载工作区，Linux 与 Windows 的构建脚本使用 jpackage 打包运行环境，并通过默认浏览器打开工作区。
+Desktop builds start from [appbuild/](appbuild/README.md) and are written to `releases/`. The macOS app hosts the workspace in WKWebView. The Linux and Windows scripts package the runtime with jpackage and open the workspace in the default browser.
 
-**操作 macOS 原生应用需要从 JobApply App 启动。** 在 Session 选择「本机操作」，按系统提示为 JobApply 开启辅助功能与屏幕录制权限。窗口截图需要 macOS 14 或更高版本。Chrome 投递在岗位工作台使用，独立于 Session 的「本机操作」。
+**To control native macOS apps, start JobApply from the app.** Choose **Desktop control** in a Session, then grant JobApply the Accessibility and Screen Recording permissions when macOS asks. Window capture requires macOS 14 or later. Chrome applications run in job workspaces and are separate from **Desktop control** in Sessions.

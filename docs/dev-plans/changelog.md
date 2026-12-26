@@ -1590,3 +1590,13 @@
   - 同步更新 `AGENTS.md`、`docs/system-design/architecture.md`、`docs/system-design/html/issues.html`、`dev-tree.md`（`P-006` 全部改为可观察行为验收）与 `docs/dev-plans/P-006-*.md`。
 - 验证：`cd backend && JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home JOBAPPLY_APP_CONFIG=/tmp/jobapply-test-no-app.yaml mvn -B clean verify` 退出码 0（156 项底线测试全过，0 失败 0 错误，总耗时 ~16s）。
 - 偏差：无。
+
+## 2026-12-26 · P-007 第一部分与 README 改为英文
+
+- 日期：2026-12-26
+- 指令：实现设置里的中英文切换；侧栏每个 Project 默认显示 5 个 Session，可展开全部并加滚动条。验收通过后更新文档，并把 README 改成英文。
+- 结果：
+  - 新增 `frontend/src/i18n.ts`，前端文案全部中英文并写；侧栏加「展开更多 / 收起」和独立滚动区（提交 `fb9e449`）。细节见 [P-007 交接](P-007-handoff.md)。
+  - `README.md` 全文改为英文，界面名称与英文界面一致；补上界面语言说明、P-006 第一部分（待实机验收）和 P-007 第一部分，并更正外部 Skill 的设置入口与 P-005 的完成状态。
+- 验证：`cd frontend && npm run build` 退出码 0，用户验收通过。README 的相对链接与页内锚点已用脚本检查；Mermaid 图未渲染查看。
+- 偏差：无。
