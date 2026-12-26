@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { api, errorText, type ContextPart, type ContextUse } from "../api";
+import { locale, t, type Text } from "../i18n";
 import { toast } from "../toast";
 
 // 上下文占用（P-004）：最近一次模型调用的输入 token / 模型上下文窗口，口径与后端 CompactionPlugin 一致。
@@ -43,7 +44,7 @@ async function saveThreshold(value: number) {
   try {
     setThreshold((await api.saveCompactionSettings(value)).threshold);
   } catch (e) {
-    toast(`自动压缩阈值没有保存：${errorText(e)}`, "error");
+    toast(t(`自动压缩阈值没有保存：${errorText(e)}`, `Couldn't save the auto-compact threshold: ${errorText(e)}`), "error");
   }
 }
 
@@ -87,14 +88,18 @@ export function levelOf(use: ContextUse, at: number = threshold): "ok" | "near" 
 }
 
 export function contextTitle(use: ContextUse, at: number = threshold): string {
-  return `当前上下文 ${use.tokens.toLocaleString()} / ${use.window.toLocaleString()} token（${percentText(use)}）\n`
-    + `到 ${Math.round(at * 100)}% 时自动压缩早期对话；点开看明细`;
+  const used = `${use.tokens.toLocaleString(locale())} / ${use.window.toLocaleString(locale())}`;
+  const line = `${Math.round(at * 100)}%`;
+  return t(`当前上下文 ${used} token（${percentText(use)}）\n到 ${line} 时自动压缩早期对话；点开看明细`,
+    `Current context: ${used} tokens (${percentText(use)})\nEarlier messages are compacted automatically at ${line}. Click for details.`);
 }
 
 export function levelNote(use: ContextUse, at: number): string {
   const line = `${Math.round(at * 100)}%`;
   const level = levelOf(use, at);
-  return level === "ok" ? `到 ${line} 时自动压缩早期对话` : level === "near" ? `接近 ${line} 压缩线` : `已到 ${line}，下一次调模型前自动压缩`;
+  return level === "ok" ? t(`到 ${line} 时自动压缩早期对话`, `Earlier messages are compacted automatically at ${line}`)
+    : level === "near" ? t(`接近 ${line} 压缩线`, `Close to the ${line} compaction threshold`)
+    : t(`已到 ${line}，下一次调模型前自动压缩`, `Reached ${line}; will compact before the next model call`);
 }
 
 // 细进度条，标出压缩线
@@ -102,7 +107,7 @@ export function ContextBar({ use }: { use: ContextUse }) {
   const at = useCompactThreshold();
   return (
     <div className={`ctxbar ${levelOf(use, at)}`} role="progressbar" aria-valuemin={0} aria-valuemax={100}
-      aria-valuenow={Math.round(ratioOf(use) * 100)} aria-label="上下文占用">
+      aria-valuenow={Math.round(ratioOf(use) * 100)} aria-label={t("上下文占用", "Context usage")}>
       <span className="ctxbar-fill" style={{ width: `${ratioOf(use) * 100}%` }} />
       <span className="ctxbar-mark" style={{ left: `${at * 100}%` }} />
     </div>
@@ -128,7 +133,7 @@ export function ContextMeter({ use }: { use: ContextUse }) {
   return (
     <>
       <button ref={anchor} type="button" className={`ctxmeter ${levelOf(use, at)}${open ? " open" : ""}`}
-        title={open ? undefined : contextTitle(use, at)} aria-label={`上下文占用 ${percentText(use)}，点开看明细`}
+        title={open ? undefined : contextTitle(use, at)} aria-label={t(`上下文占用 ${percentText(use)}，点开看明细`, `Context usage ${percentText(use)}, click for details`)}
         aria-expanded={open} onClick={toggle}>
         <svg width={16} height={16} viewBox="0 0 16 16" aria-hidden="true">
           <circle cx={8} cy={8} r={r} className="ctxmeter-track" />
@@ -145,36 +150,36 @@ export function ContextMeter({ use }: { use: ContextUse }) {
 // ---- 上下文面板（T04，仿 Claude Code 的 Context 面板） ----
 
 // 类别：名称与颜色（顺序即列表与进度条的顺序）
-const PARTS: { key: string; label: string; color: string }[] = [
-  { key: "system", label: "系统提示词", color: "#8b7cf6" },
-  { key: "tools", label: "工具定义", color: "#5b9cf0" },
-  { key: "skills", label: "Skill 目录", color: "#2bb3a3" },
-  { key: "memory", label: "资料与记忆", color: "#e0a43a" },
-  { key: "state", label: "申请状态", color: "#d9725b" },
-  { key: "page", label: "页面快照", color: "#c46fc8" },
-  { key: "summary", label: "压缩摘要", color: "#9aa65a" },
-  { key: "messages", label: "消息", color: "#4caf6e" },
+const PARTS: { key: string; label: Text; color: string }[] = [
+  { key: "system", label: { zh: "系统提示词", en: "System prompt" }, color: "#8b7cf6" },
+  { key: "tools", label: { zh: "工具定义", en: "Tool definitions" }, color: "#5b9cf0" },
+  { key: "skills", label: { zh: "Skill 目录", en: "Skill catalog" }, color: "#2bb3a3" },
+  { key: "memory", label: { zh: "资料与记忆", en: "Profile & memory" }, color: "#e0a43a" },
+  { key: "state", label: { zh: "申请状态", en: "Application state" }, color: "#d9725b" },
+  { key: "page", label: { zh: "页面快照", en: "Page snapshot" }, color: "#c46fc8" },
+  { key: "summary", label: { zh: "压缩摘要", en: "Compaction summary" }, color: "#9aa65a" },
+  { key: "messages", label: { zh: "消息", en: "Messages" }, color: "#4caf6e" },
 ];
-const OTHER = { label: "其他", color: "#7d8590" };
+const OTHER = { label: { zh: "其他", en: "Other" }, color: "#7d8590" };
 
 type Row = { key: string; label: string; color: string; tokens: number };
 
 function rowsOf(use: ContextUse): Row[] {
   const parts = use.parts ?? [];
   if (parts.length === 0) {
-    return [{ key: "used", label: "已用（暂无明细，下一次调模型后显示）", color: "var(--accent)", tokens: use.tokens }];
+    return [{ key: "used", label: t("已用（暂无明细，下一次调模型后显示）", "Used (breakdown available after the next model call)"), color: "var(--accent)", tokens: use.tokens }];
   }
   const rows: Row[] = [];
   for (const def of PARTS) {
     const tokens = parts.filter((p) => p.key === def.key).reduce((sum, p) => sum + p.tokens, 0);
     if (tokens > 0) {
-      rows.push({ ...def, tokens });
+      rows.push({ ...def, label: t(def.label), tokens });
     }
   }
   const known = new Set(PARTS.map((p) => p.key));
   const other = parts.filter((p) => !known.has(p.key)).reduce((sum, p) => sum + p.tokens, 0);
   if (other > 0) {
-    rows.push({ key: "other", ...OTHER, tokens: other });
+    rows.push({ key: "other", label: t(OTHER.label), color: OTHER.color, tokens: other });
   }
   return rows;
 }
@@ -252,10 +257,10 @@ function ContextPanel({ use, anchor, onClose }: {
   const share = (n: number) => pct(n / use.window);
 
   return createPortal(
-    <div ref={box} className="ctxpanel" role="dialog" aria-label="上下文明细"
+    <div ref={box} className="ctxpanel" role="dialog" aria-label={t("上下文明细", "Context details")}
       style={pos ? { left: pos.left, top: pos.top } : { visibility: "hidden", left: 0, top: 0 }}>
       <div className="ctxpanel-h">
-        <span><strong>上下文</strong> · {percentText(use)} 已用</span>
+        <span><strong>{t("上下文", "Context")}</strong> · {t(`${percentText(use)} 已用`, `${percentText(use)} used`)}</span>
         <span className="ctxpanel-total">{shortTokens(use.tokens)} / {shortTokens(use.window)}</span>
       </div>
       <div className="ctxpanel-bar" aria-hidden="true">
@@ -263,23 +268,29 @@ function ContextPanel({ use, anchor, onClose }: {
           <span key={row.key} className="ctxpanel-seg" style={{ width: `${(row.tokens / use.window) * 100}%`, background: row.color }} />
         ))}
         <span className="ctxpanel-reserve" style={{ width: `${(1 - at) * 100}%` }} />
-        <span className="ctxpanel-mark" style={{ left: `${at * 100}%` }} title={`自动压缩线 ${Math.round(at * 100)}%`} />
+        <span className="ctxpanel-mark" style={{ left: `${at * 100}%` }} title={t(`自动压缩线 ${Math.round(at * 100)}%`, `Auto-compact at ${Math.round(at * 100)}%`)} />
       </div>
       <label className="ctxpanel-th">
-        <span>自动压缩阈值</span>
+        <span>{t("自动压缩阈值", "Auto-compact threshold")}</span>
         <select value={String(at)} onChange={(e) => void saveThreshold(Number(e.target.value))}>
           {options.map((v) => <option key={v} value={String(v)}>{Math.round(v * 100)}%</option>)}
         </select>
       </label>
-      <p className="ctxpanel-note muted small">调低会更早压缩早期消息，留给新内容的空间更多；改了下一次调模型就生效（所有 Session 与工作台共用）。</p>
+      <p className="ctxpanel-note muted small">
+        {t("调低会更早压缩早期消息，留给新内容的空间更多；改了下一次调模型就生效（所有 Session 与工作台共用）。",
+          "A lower value compacts earlier messages sooner and leaves more room for new content. Takes effect at the next model call, for all Sessions and workspaces.")}
+      </p>
       <ul className="ctxpanel-list">
         {rows.map((row) => (
           <PartRow key={row.key} color={row.color} label={row.label} tokens={row.tokens} share={share(row.tokens)} />
         ))}
-        <PartRow minor color="var(--line-strong)" striped label="自动压缩余量" tokens={reserve} share={share(reserve)} />
-        <PartRow minor color="transparent" label="剩余空间" tokens={free} share={share(free)} />
+        <PartRow minor color="var(--line-strong)" striped label={t("自动压缩余量", "Auto-compact buffer")} tokens={reserve} share={share(reserve)} />
+        <PartRow minor color="transparent" label={t("剩余空间", "Free space")} tokens={free} share={share(free)} />
       </ul>
-      <p className="ctxpanel-foot muted small">最近一次调模型时发出的内容；各类按字符数估算后按服务商报的实际 token 校正。</p>
+      <p className="ctxpanel-foot muted small">
+        {t("最近一次调模型时发出的内容；各类按字符数估算后按服务商报的实际 token 校正。",
+          "What was sent in the latest model call. Categories are estimated from character counts, then adjusted to the token count reported by the provider.")}
+      </p>
     </div>,
     document.body,
   );

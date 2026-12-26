@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { JobView } from "../api";
+import { t } from "../i18n";
 import { go } from "../route";
 import { LEAD, OUTCOME_KIND } from "../status";
 import { closedAt, markedOutcome, md, skippedAt } from "./metrics";
@@ -9,11 +10,9 @@ const SHOW = 8;
 
 type Kind = "skipped" | "apply_failed" | "gave_up";
 
-const KIND_NAME: Record<Kind, string> = {
-  skipped: LEAD.skipped,
-  apply_failed: OUTCOME_KIND.apply_failed.name,
-  gave_up: OUTCOME_KIND.gave_up.name,
-};
+function kindName(kind: Kind): string {
+  return kind === "skipped" ? LEAD.skipped : OUTCOME_KIND[kind].name;
+}
 
 interface Row {
   job: JobView;
@@ -51,26 +50,26 @@ export function Failures({ jobs, onReopen }: {
       <div className="ph">
         <h2>Failures</h2>
         <span className="boardnote">
-          {(["skipped", "apply_failed", "gave_up"] as const).map((k) => `${KIND_NAME[k]} ${count(k)}`).join(" · ")}；
-          用户记的投递失败 / 不投了点错了可以撤销
+          {(["skipped", "apply_failed", "gave_up"] as const).map((k) => `${kindName(k)} ${count(k)}`).join(" · ")}
+          {t("； 用户记的投递失败 / 不投了点错了可以撤销", ". You can undo Application failed / Gave up if marked by mistake.")}
         </span>
       </div>
-      {rows.length === 0 ? <p className="empty">没有跳过、投递失败或不投了的岗位。</p> : (
+      {rows.length === 0 ? <p className="empty">{t("没有跳过、投递失败或不投了的岗位。", "No jobs skipped, failed or given up.")}</p> : (
         <ul className="outcomes">
           {shown.map(({ job, kind, reason, at }) => (
             <li key={job.id}>
-              <span className={`chip ${kind === "apply_failed" ? "bad" : kind === "gave_up" ? "wait" : ""}`}>{KIND_NAME[kind]}</span>
+              <span className={`chip ${kind === "apply_failed" ? "bad" : kind === "gave_up" ? "wait" : ""}`}>{kindName(kind)}</span>
               <span className="who">
                 <b>{job.company}</b> · {job.title}
               </span>
-              <span className="reason" title={reason ?? undefined}>{reason ?? "（没写原因）"}</span>
+              <span className="reason" title={reason ?? undefined}>{reason ?? t("（没写原因）", "(no reason given)")}</span>
               <span className="muted num">{md(at)}</span>
               <span className="acts">
                 <button className="linkbtn" onClick={() => go({ kind: "job", id: job.id })}>
-                  {kind === "skipped" ? "详情" : "工作台"}
+                  {kind === "skipped" ? t("详情", "Details") : t("工作台", "Workspace")}
                 </button>
-                {kind === "skipped" && job.url && <a href={job.url} target="_blank" rel="noreferrer">岗位</a>}
-                {job.canReopen && <button className="linkbtn" onClick={() => onReopen(job)}>撤销</button>}
+                {kind === "skipped" && job.url && <a href={job.url} target="_blank" rel="noreferrer">{t("岗位", "Posting")}</a>}
+                {job.canReopen && <button className="linkbtn" onClick={() => onReopen(job)}>{t("撤销", "Undo")}</button>}
               </span>
             </li>
           ))}
@@ -78,7 +77,7 @@ export function Failures({ jobs, onReopen }: {
       )}
       {rows.length > SHOW && (
         <button className="linkbtn morebtn" onClick={() => setAll(!all)}>
-          {all ? "收起" : `更早 ${rows.length - SHOW} 条`}
+          {all ? t("收起", "Show less") : t(`更早 ${rows.length - SHOW} 条`, `${rows.length - SHOW} earlier`)}
         </button>
       )}
     </div>

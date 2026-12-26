@@ -3,6 +3,7 @@ import { api, errorText, localDay, type JobView, type ProjectSummary } from "../
 import { useGlobalChanges } from "../chat/useLiveUpdates";
 import { TabBar, TabBody, useTab } from "../dashboard/Dashboard";
 import { RecentSessions } from "../dashboard/RecentSessions";
+import { locale, t } from "../i18n";
 import { go, rememberDashboardProject, replaceRoute } from "../route";
 import { shell } from "../shell";
 
@@ -92,26 +93,27 @@ export default function Global({ projects, selected, onChanged }: {
       }}>
         <div>
           <h1>Dashboard</h1>
-          <p>{localDay()}{current ? ` · ${current.project.title}` : ""}</p>
+          <p>{t(localDay(), new Date().toLocaleDateString(locale(), { dateStyle: "medium" }))}{current ? ` · ${current.project.title}` : ""}</p>
         </div>
         <div className="topright">
           {projects && projects.length > 0 && (
-            <select className="dashproject" aria-label="选择 Project" value={chosen}
+            <select className="dashproject" aria-label={t("选择 Project", "Select Project")} value={chosen}
               onChange={(e) => replaceRoute({ kind: "global", project: e.target.value })}>
               {projects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
             </select>
           )}
           <TabBar tab={tab} onChange={setTab} />
-          <button className="primary" disabled={creating || !chosen} onClick={() => void newSession()}>＋ 新建 Session</button>
+          <button className="primary" disabled={creating || !chosen} onClick={() => void newSession()}>{t("＋ 新建 Session", "+ New Session")}</button>
         </div>
       </div>
       {error && <p className="error">{error}</p>}
-      {projects === null && !error && <p className="muted">读取中…</p>}
+      {projects === null && !error && <p className="muted">{t("读取中…", "Loading…")}</p>}
       {projects !== null && projects.length === 0 && (
-        <div className="panel"><p className="empty">还没有 Project。在左边新建一个，再在里面新建 Session，让 Agent 去找岗位。</p></div>
+        <div className="panel"><p className="empty">{t("还没有 Project。在左边新建一个，再在里面新建 Session，让 Agent 去找岗位。",
+          "No Projects yet. Create one on the left, then start a Session in it to have the Agent find jobs.")}</p></div>
       )}
       {chosen && (current === null
-        ? !error && <p className="muted">读取中…</p>
+        ? !error && <p className="muted">{t("读取中…", "Loading…")}</p>
         : <TabBody key={current.id} tab={tab} onTab={setTab} jobs={current.jobs} sessions={current.project.sessions}
             reload={load} projectId={current.id} recent={<RecentSessions sessions={current.project.sessions} />} />)}
     </>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, MAX_ATTACHMENT_BYTES, type Attachment } from "../api";
+import { t } from "../i18n";
 
 // 输入框里待发的附件（C006-fix）：选中就上传，拿到编号；失败的留一张出错的小卡，写明原因
 export interface PendingFile {
@@ -48,10 +49,10 @@ export function useAttachments(upload: (file: File) => Promise<Attachment>): Att
   const add = useCallback((files: File[]) => {
     for (const file of files) {
       const key = nextKey.current++;
-      const name = file.name || "粘贴的图片";
+      const name = file.name || t("粘贴的图片", "Pasted image");
       if (file.size > MAX_ATTACHMENT_BYTES) {
         setItems((old) => [...old, { key, name, size: file.size, preview: null, status: "error",
-          error: "超过 20 MB，不能附" }]);
+          error: t("超过 20 MB，不能附", "Over 20 MB, can't attach") }]);
         continue;
       }
       let preview: string | null = null;

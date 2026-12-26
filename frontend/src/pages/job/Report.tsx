@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
 import { Markdown } from "../../chat/Markdown";
+import { plural, t } from "../../i18n";
 import { Fold } from "./Fold";
 import { describe } from "./shared";
 
@@ -29,14 +30,14 @@ export function Report({ jobId, version }: { jobId: string; version: string }) {
   return (
     <>
       <div className="row reporttools">
-        <button className="btn-xs" onClick={() => void loadReport()}>重新读取</button>
+        <button className="btn-xs" onClick={() => void loadReport()}>{t("重新读取", "Reload")}</button>
         {report && (
-          <button className="btn-xs" onClick={() => setRaw((on) => !on)}>{raw ? "分节视图" : "查看原文"}</button>
+          <button className="btn-xs" onClick={() => setRaw((on) => !on)}>{raw ? t("分节视图", "Section view") : t("查看原文", "View source")}</button>
         )}
       </div>
       {reportError && <p className="error">{reportError}</p>}
       {loaded && !reportError && (report === null
-        ? <p className="muted">还没有报告。</p>
+        ? <p className="muted">{t("还没有报告。", "No report yet.")}</p>
         : raw ? <pre className="report">{report}</pre>
         : parts && parts.sections.length > 0 ? (
           <>
@@ -47,7 +48,7 @@ export function Report({ jobId, version }: { jobId: string; version: string }) {
               return (
                 <Fold key={section.title} level={2} title={section.title}
                   open={count.n > 0 && (section.title === "未解决" || section.title === "字段")}
-                  meta={count.n === 0 ? "无" : `${count.n} ${count.unit}`}>
+                  meta={count.n === 0 ? t("无", "None") : count.text}>
                   <Markdown text={section.body} />
                 </Fold>
               );
@@ -78,11 +79,13 @@ function splitReport(text: string): { head: string | null; intro: string; sectio
 }
 
 // 一节里有几行表格 / 几条列表（「- 无」不算）
-function countItems(body: string): { n: number; unit: string } {
+function countItems(body: string): { n: number; text: string } {
   const lines = body.split("\n").map((line) => line.trim());
   const rows = lines.filter((line) => line.startsWith("|")).length;
   if (rows >= 2) {
-    return { n: rows - 2, unit: "行" };
+    const n = rows - 2;
+    return { n, text: t(`${n} 行`, plural(n, "row")) };
   }
-  return { n: lines.filter((line) => /^[-*] /.test(line) && line !== "- 无").length, unit: "条" };
+  const n = lines.filter((line) => /^[-*] /.test(line) && line !== "- 无").length;
+  return { n, text: t(`${n} 条`, plural(n, "item")) };
 }

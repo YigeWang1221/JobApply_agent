@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { localDay, type JobView } from "../api";
+import { plural, t } from "../i18n";
 import { go } from "../route";
 import {
   CheckChip, checkedTime, labelText, OUTCOME, PORTAL, proposalText, ROUND_RESULT, RoundProgress, RunChip, stageText,
@@ -58,28 +59,29 @@ export function Timeline({ jobs }: { jobs: JobView[] }) {
   return (
     <div className="panel">
       <div className="ph">
-        <h2>时间线</h2>
-        <span className="boardnote">每份已投递的申请一条，最近有动静的在上；点一条看详情</span>
+        <h2>{t("时间线", "Timeline")}</h2>
+        <span className="boardnote">{t("每份已投递的申请一条，最近有动静的在上；点一条看详情", "One row per submitted application, latest activity first. Click a row for details.")}</span>
       </div>
-      {rows.length === 0 ? <p className="empty">还没有已投递的申请。</p> : (
+      {rows.length === 0 ? <p className="empty">{t("还没有已投递的申请。", "No submitted applications yet.")}</p> : (
         <ul className="tlist">
           {shown.map(({ job, applied, last }) => {
             const expanded = open.has(job.id);
             const level = reached(job);
+            const levels = FUNNEL_LEVELS.map((text) => t(text));
             const end = job.phase === "closed" ? last : today;
             return (
               <li key={job.id} className={`tbar ${tone(job)}${expanded ? " open" : ""}`}>
                 <button className="tbar-h" aria-expanded={expanded} onClick={() => toggle(job.id)}>
                   <span className="nm"><b>{job.company}</b> · {job.title}</span>
-                  <span className="steps" aria-label={`走到 ${FUNNEL_LEVELS[level - 1] ?? "投递"}`}
-                    title={FUNNEL_LEVELS.map((name, i) => `${i < level ? "●" : "○"} ${name}`).join("\n")}>
-                    {FUNNEL_LEVELS.map((name, i) => <i key={name} className={i < level ? "on" : ""} />)}
+                  <span className="steps" aria-label={t(`走到 ${levels[level - 1] ?? "投递"}`, `Reached ${levels[level - 1] ?? "Applied"}`)}
+                    title={levels.map((name, i) => `${i < level ? "●" : "○"} ${name}`).join("\n")}>
+                    {levels.map((_, i) => <i key={i} className={i < level ? "on" : ""} />)}
                   </span>
                   <span className="stage"><RunChip job={job} /><CheckChip job={job} /><span className="chip">{stageText(job)}</span></span>
                   <span className="dates num">
-                    {last === applied ? `投递 ${md(applied)}`
-                      : `${md(applied)} → ${job.phase === "closed" ? "结束" : "最近"} ${md(last)}`}
-                    <span className="muted"> · {daysBetween(applied, end)} 天</span>
+                    {last === applied ? t(`投递 ${md(applied)}`, `Applied ${md(applied)}`)
+                      : `${md(applied)} → ${job.phase === "closed" ? t("结束", "closed") : t("最近", "latest")} ${md(last)}`}
+                    <span className="muted"> · {t(`${daysBetween(applied, end)} 天`, plural(daysBetween(applied, end), "day"))}</span>
                   </span>
                 </button>
                 {expanded && <Detail job={job} />}
@@ -90,7 +92,7 @@ export function Timeline({ jobs }: { jobs: JobView[] }) {
       )}
       {rows.length > SHOW && (
         <button className="linkbtn morebtn" onClick={() => setAll(!all)}>
-          {all ? "收起" : `更早 ${rows.length - SHOW} 份`}
+          {all ? t("收起", "Show less") : t(`更早 ${rows.length - SHOW} 份`, `${rows.length - SHOW} earlier`)}
         </button>
       )}
     </div>
@@ -107,33 +109,33 @@ function Detail({ job }: { job: JobView }) {
   return (
     <div className="tbar-d">
       <dl>
-        <dt>岗位</dt>
+        <dt>{t("岗位", "Job")}</dt>
         <dd>
-          {[job.city.join("、"), job.type, job.site].filter(Boolean).join(" · ") || "—"}
-          {job.url && <> · <a href={job.url} target="_blank" rel="noreferrer">岗位链接</a></>}
+          {[job.city.join(t("、", ", ")), job.type, job.site].filter(Boolean).join(" · ") || "—"}
+          {job.url && <> · <a href={job.url} target="_blank" rel="noreferrer">{t("岗位链接", "Posting")}</a></>}
           {job.officialUrl && job.officialUrl !== job.url
-            && <> · <a href={job.officialUrl} target="_blank" rel="noreferrer">官方</a></>}
-          {job.verified === "verified" && <span className="muted"> · 官网已核验</span>}
+            && <> · <a href={job.officialUrl} target="_blank" rel="noreferrer">{t("官方", "Official")}</a></>}
+          {job.verified === "verified" && <span className="muted"> · {t("官网已核验", "Verified on official site")}</span>}
         </dd>
-        <dt>简历</dt>
+        <dt>{t("简历", "Resume")}</dt>
         <dd>
-          {choice?.file ?? (choice?.skipped ? `没有排（${choice.skipped}）` : "—")}
-          {picked?.reason && <span className="muted"> · 匹配：{picked.reason}</span>}
-          {picked?.gap && <span className="muted"> · 差距：{picked.gap}</span>}
+          {choice?.file ?? (choice?.skipped ? t(`没有排（${choice.skipped}）`, `Not ranked (${choice.skipped})`) : "—")}
+          {picked?.reason && <span className="muted"> · {t("匹配：", "Match: ")}{picked.reason}</span>}
+          {picked?.gap && <span className="muted"> · {t("差距：", "Gap: ")}{picked.gap}</span>}
         </dd>
-        <dt>经过</dt>
+        <dt>{t("经过", "History")}</dt>
         <dd>
           {steps.length === 0 ? "—" : (
             <ol className="tsteps">
               {steps.map((e, i) => (
-                <li key={i}><span className="num muted">{md(e.at)}</span> {e.type === "converted" ? "开始申请" : labelText(e.to)}</li>
+                <li key={i}><span className="num muted">{md(e.at)}</span> {e.type === "converted" ? t("开始申请", "Application started") : labelText(e.to)}</li>
               ))}
             </ol>
           )}
         </dd>
         {rounds.length > 0 && (
           <>
-            <dt>轮次</dt>
+            <dt>{t("轮次", "Rounds")}</dt>
             <dd>
               <RoundProgress rounds={rounds} />
               <ol className="tsteps">
@@ -148,32 +150,32 @@ function Detail({ job }: { job: JobView }) {
         )}
         {job.portalCheck && (
           <>
-            <dt>官网状态</dt>
+            <dt>{t("官网状态", "Portal status")}</dt>
             <dd>
               {job.portalCheck.result === "found" ? (job.portalCheck.stage ?? "—") : PORTAL[job.portalCheck.result]}
-              {job.portalCheck.quote && <span className="muted"> 「{job.portalCheck.quote}」</span>}
+              {job.portalCheck.quote && <span className="muted"> {t(`「${job.portalCheck.quote}」`, `“${job.portalCheck.quote}”`)}</span>}
               <span className="muted"> · {checkedTime(job.portalCheck.checkedAt)}</span>
-              {job.portalCheck.url && <> · <a href={job.portalCheck.url} target="_blank" rel="noreferrer">状态页</a></>}
+              {job.portalCheck.url && <> · <a href={job.portalCheck.url} target="_blank" rel="noreferrer">{t("状态页", "Status page")}</a></>}
             </dd>
           </>
         )}
         {job.proposal && (
           <>
-            <dt>待核准</dt>
+            <dt>{t("待核准", "Needs approval")}</dt>
             <dd>
               {proposalText(job.proposal)}
-              {job.proposal.quote && <span className="muted"> 「{job.proposal.quote}」</span>}
+              {job.proposal.quote && <span className="muted"> {t(`「${job.proposal.quote}」`, `“${job.proposal.quote}”`)}</span>}
             </dd>
           </>
         )}
         {job.phase === "closed" && (
           <>
-            <dt>结局</dt>
-            <dd>{OUTCOME[outcome ?? ""] ?? outcome}{job.outcomeReason && <span className="muted"> · 原因：{job.outcomeReason}</span>}</dd>
+            <dt>{t("结局", "Outcome")}</dt>
+            <dd>{OUTCOME[outcome ?? ""] ?? outcome}{job.outcomeReason && <span className="muted"> · {t("原因：", "Reason: ")}{job.outcomeReason}</span>}</dd>
           </>
         )}
       </dl>
-      <button className="linkbtn" onClick={() => go({ kind: "job", id: job.id })}>打开工作台</button>
+      <button className="linkbtn" onClick={() => go({ kind: "job", id: job.id })}>{t("打开工作台", "Open workspace")}</button>
     </div>
   );
 }

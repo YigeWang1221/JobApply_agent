@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ContextUse } from "../api";
+import { t } from "../i18n";
 import { ContextMeter } from "./contextUse";
 import { Icon, Spinner } from "./icons";
 import { INTERJECT_MODE_KEY, readInterjectMode, writeInterjectMode, type InterjectMode } from "./interjectMode";
@@ -15,7 +16,7 @@ const MAX_HEIGHT = 8 * 25; // 约 8 行
 // 给了 attach 才能附文件（C006-fix）：回形针选、拖进来、粘贴截图；上传中不能发送；只有附件没有文字也能发
 export function Composer({
   value, onChange, onSend, onStop, onInterrupt, running, disabled, placeholder, attach, allowEmpty, blocked, lockedReason,
-  sendLabel = "发送（Enter）", context,
+  sendLabel = t("发送（Enter）", "Send (Enter)"), context,
 }: {
   value: string;
   onChange: (text: string) => void;
@@ -101,7 +102,8 @@ export function Composer({
       <div className="composerrow">
         {attach && (
           <>
-            <button className="iconbtn clipbtn" title="附文件或图片（也可以拖进来、粘贴截图）" aria-label="附文件"
+            <button className="iconbtn clipbtn" title={t("附文件或图片（也可以拖进来、粘贴截图）", "Attach files or images (or drag them in, or paste a screenshot)")}
+              aria-label={t("附文件", "Attach files")}
               disabled={!canAttach} onClick={() => picker.current?.click()}>
               <Icon name="clip" size={17} />
             </button>
@@ -131,21 +133,22 @@ export function Composer({
           }} />
         {context && <ContextMeter use={context} />}
         {running && (
-          <span className="interject" role="group" aria-label="运行中发送的方式">
+          <span className="interject" role="group" aria-label={t("运行中发送的方式", "How to send while the Agent is working")}>
             <button className={mode === "steer" ? "on" : ""} aria-pressed={mode === "steer"}
-              title="插话：Agent 下一步就会看到" onClick={() => setMode("steer")}>插话</button>
+              title={t("插话：Agent 下一步就会看到", "Interject: the Agent sees it at its next step")} onClick={() => setMode("steer")}>{t("插话", "Interject")}</button>
             <button className={mode === "queue" ? "on" : ""} aria-pressed={mode === "queue"}
-              title="排队：等这一轮做完，再作为新消息发出" onClick={() => setMode("queue")}>排队</button>
+              title={t("排队：等这一轮做完，再作为新消息发出", "Queue: send it as a new message when this turn finishes")} onClick={() => setMode("queue")}>{t("排队", "Queue")}</button>
           </span>
         )}
         {running && onInterrupt && canSend && (
-          <button className="textbtn" title="停下现在做的，马上按这条做" onClick={onInterrupt}>打断并发送</button>
+          <button className="textbtn" title={t("停下现在做的，马上按这条做", "Stop the current work and act on this message now")} onClick={onInterrupt}>{t("打断并发送", "Interrupt and send")}</button>
         )}
-        {running && onStop && <button className="sendbtn stop" title="停止" aria-label="停止" onClick={onStop}><Icon name="stop" size={14} /></button>}
+        {running && onStop && <button className="sendbtn stop" title={t("停止", "Stop")} aria-label={t("停止", "Stop")} onClick={onStop}><Icon name="stop" size={14} /></button>}
         <button className="sendbtn"
-          title={attach?.uploading ? "附件还在上传" : !running ? sendLabel
-            : queue ? "排队（Enter）：这一轮做完后发出" : "插话（Enter）：Agent 下一步会看到"}
-          aria-label={!running ? sendLabel : queue ? "排队" : "插话"} disabled={!canSend} onClick={() => onSend(queue)}>
+          title={attach?.uploading ? t("附件还在上传", "Attachments are still uploading") : !running ? sendLabel
+            : queue ? t("排队（Enter）：这一轮做完后发出", "Queue (Enter): sent when this turn finishes")
+              : t("插话（Enter）：Agent 下一步会看到", "Interject (Enter): the Agent sees it at its next step")}
+          aria-label={!running ? sendLabel : queue ? t("排队", "Queue") : t("插话", "Interject")} disabled={!canSend} onClick={() => onSend(queue)}>
           <Icon name="send" size={16} />
         </button>
       </div>
@@ -155,17 +158,17 @@ export function Composer({
 
 function AttachChip({ item, onRemove }: { item: PendingFile; onRemove: () => void }) {
   return (
-    <div className={`attchip ${item.status}`} title={item.error ? `${item.name}：${item.error}` : item.name}>
+    <div className={`attchip ${item.status}`} title={item.error ? t(`${item.name}：${item.error}`, `${item.name}: ${item.error}`) : item.name}>
       {item.preview
         ? <img src={item.preview} alt={item.name} />
         : <span className="attchip-icon"><Icon name="file" size={16} /></span>}
       <span className="attchip-t">
         <span className="attchip-name">{item.name}</span>
         <span className="attchip-meta">
-          {item.status === "uploading" ? <><Spinner /> 上传中</> : item.status === "error" ? item.error : formatSize(item.size)}
+          {item.status === "uploading" ? <><Spinner /> {t("上传中", "Uploading")}</> : item.status === "error" ? item.error : formatSize(item.size)}
         </span>
       </span>
-      <button className="iconbtn" aria-label={`移除 ${item.name}`} title="移除" onClick={onRemove}>
+      <button className="iconbtn" aria-label={t(`移除 ${item.name}`, `Remove ${item.name}`)} title={t("移除", "Remove")} onClick={onRemove}>
         <Icon name="cross" size={12} />
       </button>
     </div>

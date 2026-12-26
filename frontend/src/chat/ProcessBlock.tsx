@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { JobView } from "../api";
+import { t, texts } from "../i18n";
 import { go } from "../route";
 import { JobState } from "../status";
 import { Icon, Spinner } from "./icons";
@@ -46,7 +47,7 @@ export function StreamingThinking({ text, live }: { text: string; live: boolean 
     <div className={`process${open ? " open" : ""}`}>
       <button className="process-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         {live ? <Spinner /> : <Icon name="chevron" size={14} />}
-        <span>{live ? "思考中" : "思考"}</span>
+        <span>{live ? t("思考中", "Thinking") : t("思考", "Thoughts")}</span>
       </button>
       {open && (
         <ol className="process-list">
@@ -70,13 +71,19 @@ function Thinking({ text }: { text: string }) {
       <Icon name="think" size={14} />
       <div>
         <p className={full ? "" : "clamp"}>{text}</p>
-        {long && <button className="textbtn" onClick={() => setFull(!full)}>{full ? "收起" : "展开"}</button>}
+        {long && <button className="textbtn" onClick={() => setFull(!full)}>{full ? t("收起", "Show less") : t("展开", "Show more")}</button>}
       </div>
     </div>
   );
 }
 
-const STATUS_LABEL = { running: "进行中", done: "完成", failed: "失败", rejected: "被拒绝", unknown: "结果未知" } as const;
+const STATUS_LABEL = texts<Step["status"]>({
+  running: { zh: "进行中", en: "In progress" },
+  done: { zh: "完成", en: "Done" },
+  failed: { zh: "失败", en: "Failed" },
+  rejected: { zh: "被拒绝", en: "Rejected" },
+  unknown: { zh: "结果未知", en: "Result unknown" },
+});
 
 function StatusMark({ status }: { status: Step["status"] }) {
   if (status === "running") {
@@ -117,7 +124,7 @@ function LeadCard({ lead, jobs }: { lead: ReturnType<typeof leadOf>; jobs: JobVi
   return (
     <button className="leadcard" disabled={!id} onClick={() => id && go({ kind: "job", id })}>
       <span className="leadcard-t">{[company, title].filter(Boolean).join(" · ") || id}</span>
-      <small>{job ? job.city.join("、") : lead.city}</small>
+      <small>{job ? job.city.join(t("、", ", ")) : lead.city}</small>
       {job && <span className="leadcard-s"><JobState job={job} /></span>}
     </button>
   );
@@ -140,9 +147,9 @@ function ToolDetail({ step }: { step: Step }) {
         </dl>
       )}
       {result === null
-        ? <p className="muted small">{step.status === "running" ? "等结果…" : "没有结果。"}</p>
+        ? <p className="muted small">{step.status === "running" ? t("等结果…", "Waiting for the result…") : t("没有结果。", "No result.")}</p>
         : step.status === "rejected"
-          ? <p className="warn small">原因：{result.replace(/^被拒绝：?/, "")}</p>
+          ? <p className="warn small">{t("原因：", "Reason: ")}{result.replace(/^被拒绝：?/, "")}</p>
           : <ToolResult name={step.name ?? ""} result={result} />}
     </div>
   );
@@ -172,7 +179,7 @@ function ToolResult({ name, result }: { name: string; result: string }) {
         <p className="muted small">{page.head}</p>
         {page.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
         {(page.more || page.savedTo) && (
-          <p className="muted small">{page.savedTo ? `全文在 ${page.savedTo}` : "……"}</p>
+          <p className="muted small">{page.savedTo ? t(`全文在 ${page.savedTo}`, `Full text saved at ${page.savedTo}`) : t("……", "…")}</p>
         )}
       </div>
     );

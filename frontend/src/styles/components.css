@@ -850,6 +850,14 @@ pre.report {
     border-bottom: 1px solid var(--line);
   }
 
+  /* 侧栏堆在页面上方：列表随页面滚动，不单独限高（P-007 T02） */
+  .sideprojects,
+  .sidelist {
+    flex: none;
+    overflow: visible;
+    padding-right: 0;
+  }
+
   .main {
     padding-left: 16px;
     padding-right: 16px;

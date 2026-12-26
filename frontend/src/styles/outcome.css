@@ -132,6 +132,31 @@ button.bcard.line {
   gap: 4px;
 }
 
+/* 英文的标签更长（P-007 T01）：看板卡片放不下时换行，Failures 和时间线加宽固定列；中文布局不变 */
+.bcard.line .st:lang(en) {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
+}
+
+.bcard.line .st:lang(en) .chip {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (min-width: 761px) {
+  .outcomes li:lang(en) {
+    grid-template-columns: 9.5em minmax(0, 1.2fr) minmax(0, 2fr) 4em 11em;
+  }
+
+  button.tbar-h:lang(en) {
+    grid-template-columns: minmax(0, 1fr) auto 18em 14.5em;
+  }
+}
+
 .colmore,
 .morebtn {
   align-self: flex-start;

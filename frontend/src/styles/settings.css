@@ -415,6 +415,12 @@ button.ms-panel-head {
   color: var(--accent);
 }
 
+.language-setting {
+  margin-bottom: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
 .computer-use-setting {
   margin-top: 12px;
   padding-top: 8px;

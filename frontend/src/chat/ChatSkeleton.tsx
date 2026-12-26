@@ -1,7 +1,9 @@
+import { t } from "../i18n";
+
 // 读取对话时的简单骨架
 export function ChatSkeleton() {
   return (
-    <div className="skeleton" aria-label="读取中">
+    <div className="skeleton" aria-label={t("读取中", "Loading")}>
       <div className="skel w40" />
       <div className="skel w70 right" />
       <div className="skel w90" />

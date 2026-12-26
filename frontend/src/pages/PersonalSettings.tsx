@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, errorText, type PersonalKey } from "../api";
+import { t } from "../i18n";
 import { toast } from "../toast";
 
 const KEY_PATTERN = /^[A-Z_][A-Z0-9_]*$/;
@@ -14,7 +15,7 @@ const ETHNIC_GROUPS = [
   "独龙族", "鄂伦春族", "赫哲族", "门巴族", "珞巴族", "基诺族",
 ];
 
-// 预设键的值建议（C025）：只是建议，仍可手填。这些字段输入时不遮罩（选项本身不敏感），保存后照样不回显
+// 预设键的值建议（C025）：只是建议，仍可手填。会原样存进 personal.env 并填进表单，不随界面语言翻译（P-007）。这些字段输入时不遮罩（选项本身不敏感），保存后照样不回显
 const SUGGESTIONS: Record<string, string[]> = {
   ID_TYPE: ["居民身份证", "护照", "港澳居民来往内地通行证", "台湾居民来往大陆通行证", "外国人永久居留身份证"],
   NEEDS_SPONSORSHIP: ["是", "否"],
@@ -66,18 +67,17 @@ export default function PersonalSettings() {
   if (!keys) {
     return (
       <section className="card">
-        <h2>敏感信息</h2>
-        {error ? <p className="error">{error}</p> : <p>加载中…</p>}
+        <h2>{t("敏感信息", "Sensitive info")}</h2>
+        {error ? <p className="error">{error}</p> : <p>{t("加载中…", "Loading…")}</p>}
       </section>
     );
   }
   return (
     <section className="card">
-      <h2>敏感信息</h2>
+      <h2>{t("敏感信息", "Sensitive info")}</h2>
       <p className="muted small">
-        值只存在这台电脑的 storage/settings/personal.env 里（权限 600），保存后页面不再显示；可以写中文和任何字符，只是不能换行。
-        资料里登记的是占位符{" {KEY}"}，模型只看到占位符，系统把填表动作发给浏览器的那一刻才换成真实值。没设置的字段照旧由你在浏览器里亲手填；
-        法律声明、承诺勾选也由你亲手勾。
+        {t("值只存在这台电脑的 storage/settings/personal.env 里（权限 600），保存后页面不再显示；可以写中文和任何字符，只是不能换行。 资料里登记的是占位符 {KEY}，模型只看到占位符，系统把填表动作发给浏览器的那一刻才换成真实值。没设置的字段照旧由你在浏览器里亲手填； 法律声明、承诺勾选也由你亲手勾。",
+          "Values are stored only on this computer in storage/settings/personal.env (permissions 600) and are not shown again after saving. Any characters are allowed except line breaks. Your Profile holds the placeholder {KEY}, which is all the model sees; the real value is filled in only when the form action is sent to the browser. You still fill unset fields yourself in the browser, and tick legal statements and declarations yourself.")}
       </p>
       <div className="pkeys">
         {keys.map((row) => <Row key={row.key} row={row} onSaved={replace} />)}
@@ -119,8 +119,8 @@ function ValueInput({ id, keyName, value, onChange, placeholder }: {
     <span className="pkey-secret">
       <input className={`pkey-input${shown ? "" : " masked"}`} type="text" {...NO_FILL} value={value}
         placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
-      <button type="button" className="ghost btn-xs pkey-eye" aria-label={shown ? "隐藏" : "显示"} aria-pressed={shown}
-        title={shown ? "隐藏" : "显示"} onClick={() => setShown((s) => !s)}>
+      <button type="button" className="ghost btn-xs pkey-eye" aria-label={shown ? t("隐藏", "Hide") : t("显示", "Show")} aria-pressed={shown}
+        title={shown ? t("隐藏", "Hide") : t("显示", "Show")} onClick={() => setShown((s) => !s)}>
         <EyeIcon open={!shown} />
       </button>
     </span>
@@ -141,6 +141,7 @@ function EyeIcon({ open }: { open: boolean }) {
 function Row({ row, onSaved }: { row: PersonalKey; onSaved: (row: PersonalKey) => void }) {
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
+  const name = t(row.zh, row.en); // 自己加的项没有英文名，照旧显示它的名字
 
   async function run(action: () => Promise<PersonalKey>, done: string) {
     setBusy(true);
@@ -158,22 +159,22 @@ function Row({ row, onSaved }: { row: PersonalKey; onSaved: (row: PersonalKey) =
   return (
     <div className="pkey">
       <div className="pkey-name" title={row.fields}>
-        <strong>{row.zh}</strong>
-        {row.en && <span className="muted">{row.en}</span>}
+        <strong>{name}</strong>
+        {row.en && row.en !== name && <span className="muted">{row.en}</span>}
         <span className="mono pkey-code">{`{${row.key}}`}</span>
       </div>
-      <span className={`chip ${row.set ? "good" : "muted"}`}>{row.set ? "已设置" : "未设置"}</span>
+      <span className={`chip ${row.set ? "good" : "muted"}`}>{row.set ? t("已设置", "Set") : t("未设置", "Not set")}</span>
       <div className="pkey-edit">
         <ValueInput id={`pk-${row.key}`} keyName={row.key} value={value} onChange={setValue}
-          placeholder={row.set ? "填新的值会覆盖" : "填写真实值"} />
+          placeholder={row.set ? t("填新的值会覆盖", "A new value replaces the old one") : t("填写真实值", "Enter the real value")} />
         <button className="primary btn-xs" disabled={busy || !value.trim()}
-          onClick={() => run(() => api.savePersonal(row.key, value), `${row.zh} 已保存`)}>
-          保存
+          onClick={() => run(() => api.savePersonal(row.key, value), t(`${name} 已保存`, `${name} saved`))}>
+          {t("保存", "Save")}
         </button>
         {row.set && (
           <button className="danger btn-xs" disabled={busy}
-            onClick={() => run(() => api.clearPersonal(row.key), `${row.zh} 已清除`)}>
-            清除
+            onClick={() => run(() => api.clearPersonal(row.key), t(`${name} 已清除`, `${name} cleared`))}>
+            {t("清除", "Clear")}
           </button>
         )}
       </div>
@@ -198,7 +199,7 @@ function AddCustom({ existing, onSaved }: { existing: string[]; onSaved: (row: P
       setKey("");
       setLabel("");
       setValue("");
-      toast(`${name} 已保存`);
+      toast(t(`${name} 已保存`, `${name} saved`));
     } catch (e) {
       toast(errorText(e), "error");
     } finally {
@@ -208,24 +209,25 @@ function AddCustom({ existing, onSaved }: { existing: string[]; onSaved: (row: P
 
   return (
     <div className="pkey-add">
-      <h3>自己加一项</h3>
+      <h3>{t("自己加一项", "Add your own")}</h3>
       <div className="pkey-add-row">
-        <input value={label} placeholder="名字（例如 户口所在地）" onChange={(e) => setLabel(e.target.value)} />
-        <input className="mono" {...NO_FILL} value={key} placeholder="KEY（可留空，按名字生成）"
+        <input value={label} placeholder={t("名字（例如 户口所在地）", "Name (e.g. Tax ID)")} onChange={(e) => setLabel(e.target.value)} />
+        <input className="mono" {...NO_FILL} value={key} placeholder={t("KEY（可留空，按名字生成）", "KEY (optional, generated from the name)")}
           onChange={(e) => setKey(e.target.value)} />
-        <ValueInput id="pk-new" value={value} onChange={setValue} placeholder="真实值" />
-        <button className="primary btn-xs" disabled={busy || !valid || !value.trim()} onClick={save}>添加</button>
+        <ValueInput id="pk-new" value={value} onChange={setValue} placeholder={t("真实值", "Real value")} />
+        <button className="primary btn-xs" disabled={busy || !valid || !value.trim()} onClick={save}>{t("添加", "Add")}</button>
       </div>
       {name && (
         <p className="small">
-          <span className="muted">占位符：</span><span className="mono">{`{${name}}`}</span>
+          <span className="muted">{t("占位符：", "Placeholder: ")}</span><span className="mono">{`{${name}}`}</span>
         </p>
       )}
       <p className="muted small">
-        KEY 只能用大写字母、数字和下划线（不以数字开头），因为它是模型原样抄进填表动作的占位符 {"{KEY}"}；名字可以写中文。
+        {t("KEY 只能用大写字母、数字和下划线（不以数字开头），因为它是模型原样抄进填表动作的占位符 {KEY}；名字可以写中文。",
+          "KEY may only contain uppercase letters, digits and underscores, and cannot start with a digit, because the model copies it as is into form actions as the placeholder {KEY}. The name can be in any language.")}
       </p>
-      {typed && !valid && <p className="error small">KEY 只能用大写字母、数字和下划线，不以数字开头。</p>}
-      {valid && existing.includes(name) && <p className="muted small">{name} 已经有了，添加会覆盖它的值。</p>}
+      {typed && !valid && <p className="error small">{t("KEY 只能用大写字母、数字和下划线，不以数字开头。", "KEY may only contain uppercase letters, digits and underscores, and cannot start with a digit.")}</p>}
+      {valid && existing.includes(name) && <p className="muted small">{t(`${name} 已经有了，添加会覆盖它的值。`, `${name} already exists; adding it replaces its value.`)}</p>}
     </div>
   );
 }

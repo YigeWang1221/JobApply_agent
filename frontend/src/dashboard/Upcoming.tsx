@@ -1,4 +1,5 @@
 import { localDay, type JobView } from "../api";
+import { t } from "../i18n";
 import { go } from "../route";
 import { PHASE, PREP } from "../status";
 import { addDays, applications, md } from "./metrics";
@@ -19,29 +20,29 @@ export function Upcoming({ jobs }: { jobs: JobView[] }) {
   const waiting = apps.filter((j) => j.bucket === "waiting" || j.bucket === "ready");
   return (
     <div className="panel">
-      <h2>接下来 7 天</h2>
+      <h2>{t("接下来 7 天", "Next 7 days")}</h2>
       {soon.length === 0 && waiting.length === 0
-        ? <p className="empty">接下来 7 天没有安排。</p>
+        ? <p className="empty">{t("接下来 7 天没有安排。", "Nothing scheduled in the next 7 days.")}</p>
         : (
           <div className="list">
             {soon.map((job) => (
               <div key={job.id} className="li tm">
                 <time>{md(job.nextCheckAt)}</time>
                 <div className="t">
-                  <div>{job.company} · 查看进展</div>
+                  <div>{job.company} · {t("查看进展", "Check progress")}</div>
                   <small>{[job.title, PHASE[job.phase ?? ""]].filter(Boolean).join(" · ")}</small>
                 </div>
-                <button className="linkbtn" onClick={() => go({ kind: "job", id: job.id })}>打开</button>
+                <button className="linkbtn" onClick={() => go({ kind: "job", id: job.id })}>{t("打开", "Open")}</button>
               </div>
             ))}
             {waiting.map((job) => (
               <div key={job.id} className="li tm">
-                <time>待你</time>
+                <time>{t("待你", "To do")}</time>
                 <div className="t">
                   <div>{job.company} · {job.title}</div>
                   <small>{job.prepState ? PREP[job.prepState] : ""}</small>
                 </div>
-                <button className="linkbtn" onClick={() => go({ kind: "job", id: job.id })}>工作台</button>
+                <button className="linkbtn" onClick={() => go({ kind: "job", id: job.id })}>{t("工作台", "Workspace")}</button>
               </div>
             ))}
           </div>

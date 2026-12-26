@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { api, errorText, type Asset, type AssetCategory, type ProjectSummary } from "../api";
+import { t, type Text } from "../i18n";
 import { lastDashboardProject, rememberDashboardProject } from "../route";
 import ImportReview from "./ImportReview";
 import Profile from "./Profile";
@@ -12,8 +13,11 @@ interface Notice {
 
 type Tab = "originals" | "sources" | "review" | "profile";
 
-const TABS: [Tab, string][] = [
-  ["originals", "简历与原件"], ["sources", "来源"], ["review", "整理与确认"], ["profile", "事实与画像"],
+const TABS: [Tab, Text][] = [
+  ["originals", { zh: "简历与原件", en: "Resumes & files" }],
+  ["sources", { zh: "来源", en: "Sources" }],
+  ["review", { zh: "整理与确认", en: "Extract & confirm" }],
+  ["profile", { zh: "事实与画像", en: "Facts & summary" }],
 ];
 
 // 「资料」页的页签：原件（C004-A）、来源（C004-A-1）、整理与确认和事实与画像（C004-A-2）
@@ -26,7 +30,7 @@ export default function Assets() {
         {TABS.map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "active" : ""}
             onClick={() => setTab(id)}>
-            {label}
+            {t(label)}
           </button>
         ))}
       </nav>
@@ -78,17 +82,19 @@ function Originals() {
     for (const file of Array.from(files)) {
       try {
         const result = await api.upload(file, category, chosen);
-        const where = result.asset.category === "简历" ? `${projectTitle(projects, result.asset.project)}的简历` : "通用资料";
+        const where = result.asset.category === "简历" ? t(`${projectTitle(projects, result.asset.project)}的简历`, `${projectTitle(projects, result.asset.project)} resumes`)
+          : t("通用资料", "general files");
         if (result.duplicate) {
-          next.push({ kind: "warn", text: `${file.name}：已在${where}里（${result.asset.fileName}）` });
+          next.push({ kind: "warn", text: t(`${file.name}：已在${where}里（${result.asset.fileName}）`, `${file.name}: already in ${where} (${result.asset.fileName})`) });
         } else {
           next.push({
             kind: "ok",
-            text: `${file.name}：登记为${where}` + (result.analysisNote ? `；${result.analysisNote}` : ""),
+            text: t(`${file.name}：登记为${where}`, `${file.name}: added to ${where}`)
+              + (result.analysisNote ? t("；", "; ") + result.analysisNote : ""),
           });
         }
       } catch (e) {
-        next.push({ kind: "error", text: `${file.name}：${errorText(e)}` });
+        next.push({ kind: "error", text: t(`${file.name}：${errorText(e)}`, `${file.name}: ${errorText(e)}`) });
       }
     }
     setNotices(next);
@@ -106,9 +112,9 @@ function Originals() {
     <>
       <section className="card">
         <div className="row spread">
-          <h2>资料原件</h2>
+          <h2>{t("资料原件", "Original files")}</h2>
           {projects.length > 0 && (
-            <select aria-label="选择 Project" value={chosen} onChange={(e) => choose(e.target.value)}>
+            <select aria-label={t("选择 Project", "Select Project")} value={chosen} onChange={(e) => choose(e.target.value)}>
               {projects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
             </select>
           )}
@@ -119,42 +125,47 @@ function Originals() {
           onDragLeave={() => setDragging(false)}
           onDrop={(e) => { e.preventDefault(); setDragging(false); void upload(e.dataTransfer.files); }}
         >
-          <p>把简历、成绩单、证书等文件拖到这里（每个不超过 20MB）</p>
+          <p>{t("把简历、成绩单、证书等文件拖到这里（每个不超过 20MB）", "Drop resumes, transcripts, certificates and other files here (up to 20 MB each)")}</p>
           <div className="row">
-            <select aria-label="上传为" value={category}
+            <select aria-label={t("上传为", "Upload as")} value={category}
               onChange={(e) => setCategory(e.target.value as AssetCategory | "")}>
-              <option value="">按文件名自动分类</option>
-              <option value="简历">简历（归属 {projectTitle(projects, chosen)}）</option>
-              <option value="通用资料">通用资料（所有 Project 共用）</option>
+              <option value="">{t("按文件名自动分类", "Sort by file name automatically")}</option>
+              <option value="简历">{t(`简历（归属 ${projectTitle(projects, chosen)}）`, `Resume (for ${projectTitle(projects, chosen)})`)}</option>
+              <option value="通用资料">{t("通用资料（所有 Project 共用）", "General (shared by all Projects)")}</option>
             </select>
             <button disabled={uploading} onClick={() => input.current?.click()}>
-              {uploading ? "上传中…" : "选择文件"}
+              {uploading ? t("上传中…", "Uploading…") : t("选择文件", "Choose files")}
             </button>
           </div>
           <input ref={input} type="file" multiple hidden
             onChange={(e) => { if (e.target.files) { void upload(e.target.files); } e.target.value = ""; }} />
         </div>
         <p className="muted">
-          原件保存在 storage/base/originals/，登记在 storage/base/assets.md。简历只给它归属的 Project 用（Agent 看不到未归属的简历），
-          同一份要给别的 Project 用就在那里再传一次；通用资料所有 Project 都能用。对话里发来的文件只用于那次申请，不进这里。
-          删除时挪进 storage/.trash/。分析时，文件开头的文字会发给辅助模型。
+          {t("原件保存在 storage/base/originals/，登记在 storage/base/assets.md。简历只给它归属的 Project 用（Agent 看不到未归属的简历）， "
+            + "同一份要给别的 Project 用就在那里再传一次；通用资料所有 Project 都能用。对话里发来的文件只用于那次申请，不进这里。 "
+            + "删除时挪进 storage/.trash/。分析时，文件开头的文字会发给辅助模型。",
+            "Files are stored in storage/base/originals/ and listed in storage/base/assets.md. A resume is used only by its own Project (the Agent can't see unassigned resumes); "
+            + "to use it in another Project, upload it there too. General files are available to every Project. Files sent in a chat are used only for that application and don't appear here. "
+            + "Deleted files move to storage/.trash/. During analysis, the beginning of each file is sent to the auxiliary model.")}
         </p>
         {notices.map((notice, i) => (
           <p key={i} className={notice.kind}>{notice.text}</p>
         ))}
       </section>
-      <AssetTable title={`${projectTitle(projects, chosen)}的简历`} empty="这个 Project 还没有简历。" rows={rows(mine)} />
+      <AssetTable title={t(`${projectTitle(projects, chosen)}的简历`, `${projectTitle(projects, chosen)} resumes`)}
+        empty={t("这个 Project 还没有简历。", "No resumes in this Project yet.")} rows={rows(mine)} />
       {unassigned.length > 0 && (
-        <AssetTable title={`未归属的简历（${unassigned.length}）`} rows={rows(unassigned)}
-          note="Agent 看不到这些简历：在「Project」一栏选它属于哪个 Project，不要了就删除。" />
+        <AssetTable title={t(`未归属的简历（${unassigned.length}）`, `Unassigned resumes (${unassigned.length})`)} rows={rows(unassigned)}
+          note={t("Agent 看不到这些简历：在「Project」一栏选它属于哪个 Project，不要了就删除。",
+            "The Agent can't see these resumes. Pick a Project for each in the “Project” column, or delete the ones you don't need.")} />
       )}
-      <AssetTable title="通用资料" empty="还没有通用资料。" rows={rows(general)} />
+      <AssetTable title={t("通用资料", "General files")} empty={t("还没有通用资料。", "No general files yet.")} rows={rows(general)} />
     </>
   );
 }
 
 function projectTitle(projects: ProjectSummary[], id: string): string {
-  return projects.find((p) => p.id === id)?.title ?? (id || "未归属");
+  return projects.find((p) => p.id === id)?.title ?? (id || t("未归属", "Unassigned"));
 }
 
 function AssetTable({ title, rows, empty, note }: {
@@ -172,7 +183,7 @@ function AssetTable({ title, rows, empty, note }: {
       ) : (
         <table className="assets">
           <thead>
-            <tr><th>文件名</th><th>分类</th><th>Project</th><th>说明</th><th></th></tr>
+            <tr><th>{t("文件名", "File name")}</th><th>{t("分类", "Category")}</th><th>Project</th><th>{t("说明", "Description")}</th><th></th></tr>
           </thead>
           <tbody>{rows}</tbody>
         </table>
@@ -219,29 +230,29 @@ function AssetRow({ asset, projects, onSaved }: { asset: Asset; projects: Projec
     <tr>
       <td>{asset.fileName}<div className="muted small">{asset.size} · {asset.type}</div></td>
       <td>
-        <select aria-label="分类" value={asset.category || "通用资料"} disabled={busy}
+        <select aria-label={t("分类", "Category")} value={asset.category || "通用资料"} disabled={busy}
           onChange={(e) => void change({ category: e.target.value as AssetCategory })}>
-          <option value="简历">简历</option>
-          <option value="通用资料">通用资料</option>
+          <option value="简历">{t("简历", "Resume")}</option>
+          <option value="通用资料">{t("通用资料", "General")}</option>
         </select>
       </td>
       <td>
         {resume ? (
           <select aria-label="Project" value={asset.project} disabled={busy}
             onChange={(e) => void change({ project: e.target.value })}>
-            <option value="">未归属</option>
+            <option value="">{t("未归属", "Unassigned")}</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
             {asset.project && !projects.some((p) => p.id === asset.project) && (
-              <option value={asset.project}>{asset.project}（已删除）</option>
+              <option value={asset.project}>{t(`${asset.project}（已删除）`, `${asset.project} (deleted)`)}</option>
             )}
           </select>
-        ) : <span className="muted small">所有 Project</span>}
+        ) : <span className="muted small">{t("所有 Project", "All Projects")}</span>}
       </td>
       <td>
         <div className="row">
-          <input value={description} maxLength={200} placeholder="手填一句说明"
+          <input value={description} maxLength={200} placeholder={t("手填一句说明", "Add a short description")}
             onChange={(e) => setDescription(e.target.value)} />
-          {description !== asset.description && <button onClick={() => void change({ description })}>保存</button>}
+          {description !== asset.description && <button onClick={() => void change({ description })}>{t("保存", "Save")}</button>}
         </div>
         {error && <p className="error">{error}</p>}
       </td>
@@ -249,12 +260,12 @@ function AssetRow({ asset, projects, onSaved }: { asset: Asset; projects: Projec
         {confirming ? (
           <div className="row">
             <button className="danger" disabled={busy} onClick={() => void remove()}>
-              {busy ? "删除中…" : "确认删除"}
+              {busy ? t("删除中…", "Deleting…") : t("确认删除", "Confirm delete")}
             </button>
-            <button disabled={busy} onClick={() => setConfirming(false)}>取消</button>
+            <button disabled={busy} onClick={() => setConfirming(false)}>{t("取消", "Cancel")}</button>
           </div>
         ) : (
-          <button title="挪进 storage/.trash/，用过它的岗位仍显示文件名" onClick={() => setConfirming(true)}>删除</button>
+          <button title={t("挪进 storage/.trash/，用过它的岗位仍显示文件名", "Moves to storage/.trash/. Jobs that used it still show the file name.")} onClick={() => setConfirming(true)}>{t("删除", "Delete")}</button>
         )}
       </td>
     </tr>
