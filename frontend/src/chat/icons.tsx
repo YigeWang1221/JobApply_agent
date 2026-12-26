@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 // 对话界面用到的小图标：内联 SVG，颜色跟随文字（currentColor），不加图标库
 const PATHS: Record<string, string> = {
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.35-4.35",
@@ -46,5 +48,5 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
 
 // 进行中的小圈
 export function Spinner() {
-  return <span className="spinner" aria-label="进行中" />;
+  return <span className="spinner" aria-label={t("进行中", "In progress")} />;
 }

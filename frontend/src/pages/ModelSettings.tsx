@@ -1,55 +1,65 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText, type Assignment, type ModelFormat as Format, type ModelSettings as Settings, type Preset,
   type Provider, type ProviderHeader, type TestResult, type Thinking, type Usage } from "../api";
+import { plural, t, texts, type Text } from "../i18n";
 import { toast } from "../toast";
 
-const USAGES: { usage: Usage; label: string; hint: string }[] = [
-  { usage: "main", label: "主模型", hint: "对话、规划、填表循环；必须通过工具调用测试" },
-  { usage: "auxiliary", label: "辅助模型", hint: "长页面摘要、资料的一句说明等；便宜、快的模型" },
-  { usage: "cross_check", label: "交叉核验（可选）", hint: "复核匹配评分；最好和主模型不是同一家" },
+const USAGES: { usage: Usage; label: Text; hint: Text }[] = [
+  { usage: "main", label: { zh: "主模型", en: "Main model" },
+    hint: { zh: "对话、规划、填表循环；必须通过工具调用测试", en: "Chat, planning and form filling; must pass the tool call test" } },
+  { usage: "auxiliary", label: { zh: "辅助模型", en: "Auxiliary model" },
+    hint: { zh: "长页面摘要、资料的一句说明等；便宜、快的模型", en: "Long page summaries, one-line file descriptions, etc.; pick a cheap, fast model" } },
+  { usage: "cross_check", label: { zh: "交叉核验（可选）", en: "Cross-check (optional)" },
+    hint: { zh: "复核匹配评分；最好和主模型不是同一家", en: "Reviews match scores; ideally from a different provider than the main model" } },
 ];
 
-const PRIVACY =
-  "填表与对话时，A / B 级信息（简历内容、联系方式等）会发送给所选的模型供应商；C 级信息（证件、工作授权、薪资等）永不发送。";
+const PRIVACY: Text = {
+  zh: "填表与对话时，A / B 级信息（简历内容、联系方式等）会发送给所选的模型供应商；C 级信息（证件、工作授权、薪资等）永不发送。",
+  en: "While filling forms and chatting, level A / B information (resume content, contact details, etc.) is sent to the selected model provider. Level C information (IDs, work authorization, salary, etc.) is never sent.",
+};
 
-const USAGE_LABEL: Record<Usage, string> = { main: "主模型", auxiliary: "辅助模型", cross_check: "交叉核验" };
-const usageNames = (usages: Usage[]) => usages.map((u) => USAGE_LABEL[u] ?? u).join("、");
+const USAGE_LABEL: Record<Usage, string> = texts({
+  main: { zh: "主模型", en: "Main model" },
+  auxiliary: { zh: "辅助模型", en: "Auxiliary model" },
+  cross_check: { zh: "交叉核验", en: "Cross-check" },
+});
+const usageNames = (usages: Usage[]) => usages.map((u) => USAGE_LABEL[u] ?? u).join(t("、", ", "));
 
 // 思考强度（C027 / C027-fix）：值为空 = 默认，不发参数。按模型给档位，没有档位的模型不显示下拉
-type ThinkingOption = { value: Thinking | ""; label: string };
+type ThinkingOption = { value: Thinking | ""; label: Text };
 const DEEPSEEK_THINKING: ThinkingOption[] = [
-  { value: "", label: "默认（模型自己的，现在是高）" },
-  { value: "off", label: "关（最快）" },
-  { value: "low", label: "低" },
-  { value: "high", label: "高" },
-  { value: "max", label: "最高" },
+  { value: "", label: { zh: "默认（模型自己的，现在是高）", en: "Default (model's own, currently high)" } },
+  { value: "off", label: { zh: "关（最快）", en: "Off (fastest)" } },
+  { value: "low", label: { zh: "低", en: "Low" } },
+  { value: "high", label: { zh: "高", en: "High" } },
+  { value: "max", label: { zh: "最高", en: "Max" } },
 ];
 // Gemini 2.5 Flash / Flash-Lite 能关（reasoning_effort=none）；3.x 和 2.5 Pro 关不掉，低就是最快
 const GEMINI_25_FLASH_THINKING: ThinkingOption[] = [
-  { value: "", label: "默认（模型自己的）" },
-  { value: "off", label: "关（最快）" },
-  { value: "low", label: "低" },
-  { value: "medium", label: "中" },
-  { value: "high", label: "高" },
+  { value: "", label: { zh: "默认（模型自己的）", en: "Default (model's own)" } },
+  { value: "off", label: { zh: "关（最快）", en: "Off (fastest)" } },
+  { value: "low", label: { zh: "低", en: "Low" } },
+  { value: "medium", label: { zh: "中", en: "Medium" } },
+  { value: "high", label: { zh: "高", en: "High" } },
 ];
 const GEMINI_THINKING: ThinkingOption[] = [
-  { value: "", label: "默认（模型自己的）" },
-  { value: "low", label: "低（最快）" },
-  { value: "medium", label: "中" },
-  { value: "high", label: "高" },
+  { value: "", label: { zh: "默认（模型自己的）", en: "Default (model's own)" } },
+  { value: "low", label: { zh: "低（最快）", en: "Low (fastest)" } },
+  { value: "medium", label: { zh: "中", en: "Medium" } },
+  { value: "high", label: { zh: "高", en: "High" } },
 ];
 // GPT（ChatGPT 套餐，C028）：映射成 Responses 的 reasoning.effort；默认不发
 const GPT_THINKING: ThinkingOption[] = [
-  { value: "", label: "默认（模型自己的）" },
-  { value: "low", label: "低" },
-  { value: "medium", label: "中" },
-  { value: "high", label: "高" },
+  { value: "", label: { zh: "默认（模型自己的）", en: "Default (model's own)" } },
+  { value: "low", label: { zh: "低", en: "Low" } },
+  { value: "medium", label: { zh: "中", en: "Medium" } },
+  { value: "high", label: { zh: "高", en: "High" } },
 ];
-const FORMAT_LABEL: Record<Format, string> = {
-  openai: "OpenAI 兼容",
-  anthropic: "Anthropic",
-  chatgpt: "ChatGPT 套餐（Responses）",
-};
+const FORMAT_LABEL: Record<Format, string> = texts({
+  openai: { zh: "OpenAI 兼容", en: "OpenAI-compatible" },
+  anthropic: { zh: "Anthropic", en: "Anthropic" },
+  chatgpt: { zh: "ChatGPT 套餐（Responses）", en: "ChatGPT plan (Responses)" },
+});
 
 // ChatGPT 登录（C028）：等浏览器里完成登录时每 1.5 秒查一次状态，最多等 5 分钟
 const SIGNIN_POLL_MS = 1500;
@@ -77,14 +87,14 @@ export default function ModelSettings() {
   }, [reload]);
 
   if (!settings) {
-    return <section className="card">{error ? <p className="error">{error}</p> : <p>加载中…</p>}</section>;
+    return <section className="card">{error ? <p className="error">{error}</p> : <p>{t("加载中…", "Loading…")}</p>}</section>;
   }
   return (
     <>
       {error && <p className="error">{error}</p>}
       <section className="card">
-        <h2>模型提供方</h2>
-        {settings.providers.length === 0 && <p className="muted">还没有提供方。先在下面添加一个。</p>}
+        <h2>{t("模型提供方", "Model providers")}</h2>
+        {settings.providers.length === 0 && <p className="muted">{t("还没有提供方。先在下面添加一个。", "No providers yet. Add one below.")}</p>}
         {settings.providers.map((provider) => (
           <ProviderCard key={provider.id} provider={provider} presets={settings.presets}
             assignments={settings.assignments} onChanged={reload}
@@ -138,7 +148,7 @@ function AddProvider({ presets, existing, hasChatGpt, onAdded }: {
         models: [],
       });
       setError(null);
-      toast(`已添加 ${id.trim()}`);
+      toast(t(`已添加 ${id.trim()}`, `Added ${id.trim()}`));
       setId(presetId === "custom" ? "" : `${presetId}-main`);
       onAdded();
     } catch (e) {
@@ -150,28 +160,28 @@ function AddProvider({ presets, existing, hasChatGpt, onAdded }: {
 
   return (
     <section className="card">
-      <h2>添加提供方</h2>
+      <h2>{t("添加提供方", "Add provider")}</h2>
       <div className="form-grid">
         <label>
-          预设
+          {t("预设", "Preset")}
           <select value={presetId} onChange={(e) => choose(e.target.value)}>
             {presets.map((p) => {
               const taken = p.format === "chatgpt" && hasChatGpt;
               return (
-                <option key={p.id} value={p.id} disabled={taken}>{p.label}{taken ? "（已添加 ChatGPT 套餐）" : ""}</option>
+                <option key={p.id} value={p.id} disabled={taken}>{p.label}{taken ? t("（已添加 ChatGPT 套餐）", " (ChatGPT plan already added)") : ""}</option>
               );
             })}
           </select>
         </label>
         <div className="ms-field">
-          <span>接口格式</span>
+          <span>{t("接口格式", "API format")}</span>
           {fixedFormat ? (
             <span><span className="chip">{FORMAT_LABEL[fixedFormat]}</span></span>
           ) : (
-            <div className="seg ms-seg" role="group" aria-label="接口格式">
+            <div className="seg ms-seg" role="group" aria-label={t("接口格式", "API format")}>
               {(["openai", "anthropic"] as Format[]).map((f) => (
                 <button key={f} type="button" aria-pressed={format === f} onClick={() => setFormat(f)}>
-                  {f === "openai" ? "OpenAI 兼容" : "Anthropic"}
+                  {FORMAT_LABEL[f]}
                 </button>
               ))}
             </div>
@@ -179,24 +189,26 @@ function AddProvider({ presets, existing, hasChatGpt, onAdded }: {
         </div>
         {!isChatGpt && (
           <label className="wide">
-            Base URL（也可以写占位符 {"${变量名}"}）
+            {t("Base URL（也可以写占位符 ${变量名}）", "Base URL (placeholders like ${VARIABLE} also work)")}
             <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
           </label>
         )}
       </div>
       {preset?.note && <p className="muted small">{preset.note}</p>}
       <details className="ms-advanced">
-        <summary>高级 · id：<span className="mono">{id.trim() || "（未填）"}</span></summary>
+        <summary>{t("高级 · id：", "Advanced · id: ")}<span className="mono">{id.trim() || t("（未填）", "(not set)")}</span></summary>
         <label>
-          id（小写字母、数字、-；按预设自动生成）
-          <input value={id} placeholder="例如 deepseek-main" onChange={(e) => setId(e.target.value)} />
+          {t("id（小写字母、数字、-；按预设自动生成）", "id (lowercase letters, digits, -; generated from the preset)")}
+          <input value={id} placeholder={t("例如 deepseek-main", "e.g. deepseek-main")} onChange={(e) => setId(e.target.value)} />
         </label>
-        {existing.includes(id.trim()) && <p className="muted small">这个 id 已经存在，会修改它的设置。</p>}
+        {existing.includes(id.trim()) && <p className="muted small">{t("这个 id 已经存在，会修改它的设置。", "This id already exists; its settings will be changed.")}</p>}
       </details>
       <div className="ms-actions">
-        <button className="primary" disabled={busy || !id.trim() || blocked} onClick={add}>添加</button>
+        <button className="primary" disabled={busy || !id.trim() || blocked} onClick={add}>{t("添加", "Add")}</button>
         <span className="muted small">
-          {blocked ? "已添加 ChatGPT 套餐" : isChatGpt ? "添加后在卡片上用 ChatGPT 登录，登录后自动拉取模型列表。" : "添加后再填 Key、拉取模型列表。"}
+          {blocked ? t("已添加 ChatGPT 套餐", "ChatGPT plan already added")
+            : isChatGpt ? t("添加后在卡片上用 ChatGPT 登录，登录后自动拉取模型列表。", "After adding, sign in with ChatGPT on its card; the model list then loads automatically.")
+              : t("添加后再填 Key、拉取模型列表。", "After adding, enter a key and load the model list.")}
         </span>
       </div>
       {error && <p className="error">{error}</p>}
@@ -243,7 +255,7 @@ function ProviderCard({ provider, presets, assignments, onChanged, onCleared }: 
     run(async () => {
       await api.saveKey(provider.id, key);
       setKey(""); // 保存后清空，页面上只显示末四位
-      toast("Key 已保存");
+      toast(t("Key 已保存", "Key saved"));
       onChanged();
     });
 
@@ -253,7 +265,7 @@ function ProviderCard({ provider, presets, assignments, onChanged, onCleared }: 
       const models = result.models;
       setCatalog(models);
       setLabels(result.labels ?? {});
-      toast(`拉到 ${models.length} 个模型`);
+      toast(t(`拉到 ${models.length} 个模型`, `Loaded ${plural(models.length, "model")}`));
     });
 
   // 轮询里要用最新的 loadCatalog / onChanged
@@ -281,7 +293,7 @@ function ProviderCard({ provider, presets, assignments, onChanged, onCleared }: 
         return;
       }
       if (Date.now() > deadline) {
-        setSignin({ state: "error", error: "等了 5 分钟还没完成登录，请重试" });
+        setSignin({ state: "error", error: t("等了 5 分钟还没完成登录，请重试", "Sign-in was not completed within 5 minutes. Try again.") });
         return;
       }
       try {
@@ -291,17 +303,17 @@ function ProviderCard({ provider, presets, assignments, onChanged, onCleared }: 
         }
         if (status.state === "signed_in") {
           setSignin(null);
-          toast(status.email ? `已登录 ChatGPT · ${status.email}` : "已登录 ChatGPT");
+          toast(status.email ? t(`已登录 ChatGPT · ${status.email}`, `Signed in to ChatGPT · ${status.email}`) : t("已登录 ChatGPT", "Signed in to ChatGPT"));
           latest.current.onChanged();
           latest.current.loadCatalog(); // 登录后自动拉一次模型列表
           return;
         }
         if (status.state === "error") {
-          setSignin({ state: "error", error: status.error || "登录失败" });
+          setSignin({ state: "error", error: status.error || t("登录失败", "Sign-in failed") });
           return;
         }
         if (status.state === "idle") {
-          setSignin({ state: "error", error: "登录没有完成，请重试" });
+          setSignin({ state: "error", error: t("登录没有完成，请重试", "Sign-in was not completed. Try again.") });
           return;
         }
       } catch (e) {
@@ -322,12 +334,12 @@ function ProviderCard({ provider, presets, assignments, onChanged, onCleared }: 
 
   const signOut = () =>
     run(async () => {
-      if (!window.confirm("退出 ChatGPT 登录？之后要重新登录才能用这个提供方。")) {
+      if (!window.confirm(t("退出 ChatGPT 登录？之后要重新登录才能用这个提供方。", "Sign out of ChatGPT? You will need to sign in again to use this provider."))) {
         return;
       }
       await api.chatgptSignout(provider.id);
       setCatalog(null);
-      toast("已退出 ChatGPT");
+      toast(t("已退出 ChatGPT", "Signed out of ChatGPT"));
       onChanged();
     });
 
@@ -340,7 +352,8 @@ function ProviderCard({ provider, presets, assignments, onChanged, onCleared }: 
   const persistModels = (models: string[], message: string) =>
     run(async () => {
       const lost = provider.models.filter((m) => !models.includes(m)).flatMap(usagesOf);
-      if (lost.length > 0 && !window.confirm(`会一起清掉用途分配里的${usageNames(lost)}，之后要重新分配。继续？`)) {
+      if (lost.length > 0 && !window.confirm(t(`会一起清掉用途分配里的${usageNames(lost)}，之后要重新分配。继续？`,
+        `This also clears these model assignments: ${usageNames(lost)}. You will need to assign them again. Continue?`))) {
         setSelected(provider.models);
         return;
       }
@@ -357,13 +370,13 @@ function ProviderCard({ provider, presets, assignments, onChanged, onCleared }: 
       onChanged();
     });
 
-  const saveModels = () => persistModels(selected, "模型选择已保存");
+  const saveModels = () => persistModels(selected, t("模型选择已保存", "Model selection saved"));
 
   // 已保存的模型点 ×：立即保存，免得只在页面上消失、刷新后又回来
   function removeModel(model: string) {
     const next = selected.filter((m) => m !== model);
     if (provider.models.includes(model)) {
-      void persistModels(next, `已移除 ${model}`); // 成功后重新加载；失败时模型留在列表里，错误显示在删除按钮旁
+      void persistModels(next, t(`已移除 ${model}`, `Removed ${model}`)); // 成功后重新加载；失败时模型留在列表里，错误显示在删除按钮旁
     } else {
       setSelected(next);
     }
@@ -371,12 +384,13 @@ function ProviderCard({ provider, presets, assignments, onChanged, onCleared }: 
 
   const remove = () =>
     run(async () => {
-      const also = providerUsages.length > 0 ? `\n用途分配里的${usageNames(providerUsages)}也会清空，之后要重新分配。` : "";
-      const what = isChatGpt ? "" : "它在 .env 里的 Key 也会一起删掉。";
-      if (window.confirm(`删除提供方 ${provider.id}？${what}${also}`)) {
+      const also = providerUsages.length > 0 ? t(`\n用途分配里的${usageNames(providerUsages)}也会清空，之后要重新分配。`,
+        `\nThis also clears these model assignments: ${usageNames(providerUsages)}. You will need to assign them again.`) : "";
+      const what = isChatGpt ? "" : t("它在 .env 里的 Key 也会一起删掉。", " Its key in .env is deleted too.");
+      if (window.confirm(t(`删除提供方 ${provider.id}？${what}${also}`, `Delete provider ${provider.id}?${what}${also}`))) {
         await api.deleteProvider(provider.id);
         onCleared(providerUsages);
-        toast(`已删除 ${provider.id}`);
+        toast(t(`已删除 ${provider.id}`, `Deleted ${provider.id}`));
         onChanged();
       }
     });
@@ -427,12 +441,12 @@ function ProviderCard({ provider, presets, assignments, onChanged, onCleared }: 
           <strong>{provider.id}</strong>{" "}
           <span className="chip muted">{preset?.label ?? provider.preset}</span>{" "}
           <span className="chip">{FORMAT_LABEL[provider.format]}</span>{" "}
-          {providerUsages.length > 0 && <span className="chip good">用作 {usageNames(providerUsages)}</span>}
+          {providerUsages.length > 0 && <span className="chip good">{t("用作", "Used as")} {usageNames(providerUsages)}</span>}
           {!isChatGpt && <div className="mono muted small">{provider.baseUrl}</div>}
         </div>
         <div className="ms-head-actions">
           {error && <span className="error small">{error}</span>}
-          <button className="danger btn-xs" disabled={busy} onClick={remove}>删除</button>
+          <button className="danger btn-xs" disabled={busy} onClick={remove}>{t("删除", "Delete")}</button>
         </div>
       </div>
 
@@ -446,9 +460,9 @@ function ProviderCard({ provider, presets, assignments, onChanged, onCleared }: 
             </div>
           ) : pending ? (
             <div className="row">
-              <span className="chip wait">等待浏览器里完成登录…</span>
-              <a href={signin.url} target="_blank" rel="noopener">没打开浏览器？点这里</a>
-              <button className="ghost btn-xs" onClick={() => setSignin(null)}>取消</button>
+              <span className="chip wait">{t("等待浏览器里完成登录…", "Waiting for sign-in in the browser…")}</span>
+              <a href={signin.url} target="_blank" rel="noopener">{t("没打开浏览器？点这里", "Browser didn't open? Click here")}</a>
+              <button className="ghost btn-xs" onClick={() => setSignin(null)}>{t("取消", "Cancel")}</button>
             </div>
           ) : (
             <div className="row">
@@ -457,27 +471,28 @@ function ProviderCard({ provider, presets, assignments, onChanged, onCleared }: 
             </div>
           )}
           {!signedIn && (
-            <p className="muted small">在你自己的浏览器里登录 ChatGPT，使用订阅内的 Work/Codex 额度；JobApply 不接触你的密码。</p>
+            <p className="muted small">{t("在你自己的浏览器里登录 ChatGPT，使用订阅内的 Work/Codex 额度；JobApply 不接触你的密码。", "Sign in to ChatGPT in your own browser to use your plan's Work/Codex quota. JobApply never sees your password.")}</p>
           )}
         </div>
       ) : (
       <div className="row">
         <span>
           Key{" "}
-          {provider.keySet ? <span className="chip good">已设置 ····{provider.keyLast4}</span>
-            : <span className="chip muted">{keyNotNeeded ? "本地不需要" : "未设置"}</span>}
+          {provider.keySet ? <span className="chip good">{t("已设置", "Set")} ····{provider.keyLast4}</span>
+            : <span className="chip muted">{keyNotNeeded ? t("本地不需要", "Not needed locally") : t("未设置", "Not set")}</span>}
         </span>
-        <input type="password" autoComplete="off" value={key} placeholder={`写进 storage/settings/.env 的 ${provider.keyVariable}`}
+        <input type="password" autoComplete="off" value={key} placeholder={t(`写进 storage/settings/.env 的 ${provider.keyVariable}`, `Saved as ${provider.keyVariable} in storage/settings/.env`)}
           onChange={(e) => setKey(e.target.value)} />
-        <button className={key.trim() ? "primary" : undefined} disabled={busy || !key.trim()} onClick={saveKey}>保存 Key</button>
+        <button className={key.trim() ? "primary" : undefined} disabled={busy || !key.trim()} onClick={saveKey}>{t("保存 Key", "Save key")}</button>
       </div>
       )}
 
       {(!isChatGpt || signedIn) && (
       <div className="row">
-        <button disabled={busy} onClick={loadCatalog}>拉取模型列表</button>
+        <button disabled={busy} onClick={loadCatalog}>{t("拉取模型列表", "Load model list")}</button>
         <input list={listId} value={search} spellCheck={false} autoComplete="off"
-          placeholder={catalog ? "搜索模型，回车或选中即加入" : "手填模型名，回车加入（拉到列表后可搜索）"}
+          placeholder={catalog ? t("搜索模型，回车或选中即加入", "Search models; press Enter or select to add")
+            : t("手填模型名，回车加入（拉到列表后可搜索）", "Type a model name and press Enter (searchable once the list loads)")}
           onChange={(e) => onSearch(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -488,7 +503,7 @@ function ProviderCard({ provider, presets, assignments, onChanged, onCleared }: 
         <datalist id={listId}>
           {(catalog ?? []).filter((m) => !selected.includes(m)).map((m) => <option key={m} value={m} label={labels[m]} />)}
         </datalist>
-        <button disabled={!search.trim()} onClick={() => addModel(search)}>加入</button>
+        <button disabled={!search.trim()} onClick={() => addModel(search)}>{t("加入", "Add")}</button>
       </div>
       )}
 
@@ -503,12 +518,12 @@ function ProviderCard({ provider, presets, assignments, onChanged, onCleared }: 
                 <span className="mono">{model}</span>
                 {saved ? (
                   <button className="btn-xs" disabled={testing !== null} onClick={() => test(model)}>
-                    {testing === model ? "测试中…" : "测试"}
+                    {testing === model ? t("测试中…", "Testing…") : t("测试", "Test")}
                   </button>
-                ) : <span className="chip inp">未保存</span>}
+                ) : <span className="chip inp">{t("未保存", "Unsaved")}</span>}
                 <TestSummary result={tests[model]} record={provider.tested.find((t) => t.model === model)} />
-                {saved && usagesOf(model).length > 0 && <span className="chip">用作 {usageNames(usagesOf(model))}</span>}
-                <button className="ghost btn-xs ms-remove" title="移除" aria-label={`移除 ${model}`} disabled={busy}
+                {saved && usagesOf(model).length > 0 && <span className="chip">{t("用作", "Used as")} {usageNames(usagesOf(model))}</span>}
+                <button className="ghost btn-xs ms-remove" title={t("移除", "Remove")} aria-label={t(`移除 ${model}`, `Remove ${model}`)} disabled={busy}
                   onClick={() => removeModel(model)}>×</button>
               </li>
             );
@@ -516,12 +531,12 @@ function ProviderCard({ provider, presets, assignments, onChanged, onCleared }: 
         </ul>
       )}
       {(dirty || provider.models.length > 0) && (
-        <button className={dirty ? "primary" : undefined} disabled={busy || !dirty} onClick={saveModels}>保存模型选择</button>
+        <button className={dirty ? "primary" : undefined} disabled={busy || !dirty} onClick={saveModels}>{t("保存模型选择", "Save model selection")}</button>
       )}
 
       {!isChatGpt && (
         <details className="ms-advanced">
-          <summary>高级 · 自定义请求头{provider.headers.length > 0 ? `（${provider.headers.length}）` : ""}</summary>
+          <summary>{t("高级 · 自定义请求头", "Advanced · Custom headers")}{provider.headers.length > 0 ? t(`（${provider.headers.length}）`, ` (${provider.headers.length})`) : ""}</summary>
           <HeadersEditor provider={provider} onChanged={onChanged} />
         </details>
       )}
@@ -557,12 +572,12 @@ function CatalogPanel({ catalog, labels, selected, onToggle }: { catalog: string
   return (
     <div className="ms-panel" ref={ref}>
       <button type="button" className="ms-panel-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span>已选 {selected.length} 个 · 共 {catalog.length} 个</span>
+        <span>{t(`已选 ${selected.length} 个 · 共 ${catalog.length} 个`, `${selected.length} selected · ${catalog.length} total`)}</span>
         <span className="muted">{open ? "▴" : "▾"}</span>
       </button>
       {open && (
         <div className="ms-panel-body">
-          <input value={filter} autoFocus spellCheck={false} placeholder="筛选" onChange={(e) => setFilter(e.target.value)} />
+          <input value={filter} autoFocus spellCheck={false} placeholder={t("筛选", "Filter")} onChange={(e) => setFilter(e.target.value)} />
           <ul className="ms-panel-list">
             {shown.map((model) => (
               <li key={model}>
@@ -573,7 +588,7 @@ function CatalogPanel({ catalog, labels, selected, onToggle }: { catalog: string
                 </label>
               </li>
             ))}
-            {shown.length === 0 && <li className="muted small">没有匹配的模型</li>}
+            {shown.length === 0 && <li className="muted small">{t("没有匹配的模型", "No matching models")}</li>}
           </ul>
         </div>
       )}
@@ -614,7 +629,7 @@ function HeadersEditor({ provider, onChanged }: { provider: Provider; onChanged:
         .map((r) => ({ name: r.name.trim(), value: r.value, secret: r.secret }));
       await api.saveHeaders(provider.id, headers);
       setError(null);
-      toast("请求头已保存");
+      toast(t("请求头已保存", "Headers saved"));
       onChanged();
     } catch (e) {
       setError(errorText(e));
@@ -628,7 +643,7 @@ function HeadersEditor({ provider, onChanged }: { provider: Provider; onChanged:
       {rows.length > 0 && (
         <table className="ms-headers-table">
           <thead>
-            <tr><th>名字</th><th>值</th><th>密钥</th><th /></tr>
+            <tr><th>{t("名字", "Name")}</th><th>{t("值", "Value")}</th><th>{t("密钥", "Secret")}</th><th /></tr>
           </thead>
           <tbody>
             {rows.map((row, i) => (
@@ -639,15 +654,15 @@ function HeadersEditor({ provider, onChanged }: { provider: Provider; onChanged:
                 </td>
                 <td>
                   <input type={row.secret ? "password" : "text"} value={row.value} spellCheck={false} autoComplete="off"
-                    placeholder={row.secret ? (row.set ? "已设置（留空不改）" : "未设置") : "值或 ${变量名}"}
+                    placeholder={row.secret ? (row.set ? t("已设置（留空不改）", "Set (leave blank to keep)") : t("未设置", "Not set")) : t("值或 ${变量名}", "Value or ${VARIABLE}")}
                     onChange={(e) => update(i, { value: e.target.value })} />
                 </td>
                 <td>
-                  <input type="checkbox" checked={row.secret} aria-label="密钥"
+                  <input type="checkbox" checked={row.secret} aria-label={t("密钥", "Secret")}
                     onChange={(e) => update(i, { secret: e.target.checked })} />
                 </td>
                 <td>
-                  <button className="ghost btn-xs" title="删除这一行" aria-label="删除这一行"
+                  <button className="ghost btn-xs" title={t("删除这一行", "Delete this row")} aria-label={t("删除这一行", "Delete this row")}
                     onClick={() => setRows((old) => old.filter((_, j) => j !== i))}>×</button>
                 </td>
               </tr>
@@ -657,12 +672,13 @@ function HeadersEditor({ provider, onChanged }: { provider: Provider; onChanged:
       )}
       <div className="ms-actions">
         <button className="btn-xs" onClick={() => setRows((old) => [...old, { name: "", value: "", secret: false, set: false }])}>
-          添加一行
+          {t("添加一行", "Add row")}
         </button>
-        <button className={dirty ? "primary btn-xs" : "btn-xs"} disabled={busy || !dirty} onClick={save}>保存请求头</button>
+        <button className={dirty ? "primary btn-xs" : "btn-xs"} disabled={busy || !dirty} onClick={save}>{t("保存请求头", "Save headers")}</button>
       </div>
       <p className="muted small">
-        值可以写 {"${变量名}"}，运行时和 Key 一样从 .env 解析；勾「密钥」的值写进 storage/settings/.env，models.yaml 里只留占位符。
+        {t("值可以写 ${变量名}，运行时和 Key 一样从 .env 解析；勾「密钥」的值写进 storage/settings/.env，models.yaml 里只留占位符。",
+          "Values can use ${VARIABLE}, resolved from .env at run time like keys. Values marked “Secret” are saved in storage/settings/.env; models.yaml keeps only a placeholder.")}
       </p>
       {error && <p className="error">{error}</p>}
     </div>
@@ -674,7 +690,7 @@ function TestSummary({ result, record }: { result?: TestResult; record?: Provide
     if (!result.ok) {
       return (
         <>
-          <span className="chip bad">失败</span>
+          <span className="chip bad">{t("失败", "Failed")}</span>
           <span className="error small ms-test-error">{result.error}</span>
         </>
       );
@@ -682,15 +698,15 @@ function TestSummary({ result, record }: { result?: TestResult; record?: Provide
     return (
       <span className={result.supportsTools ? "chip good" : "chip wait"}
         title={result.promptTokens != null ? `${result.model} · ${result.promptTokens} / ${result.completionTokens} tokens` : result.model}>
-        {result.supportsTools ? "支持工具调用" : "不支持工具调用"} · {result.latencyMs} ms
+        {result.supportsTools ? t("支持工具调用", "Supports tool calls") : t("不支持工具调用", "No tool call support")} · {result.latencyMs} ms
       </span>
     );
   }
   if (record) {
     const cls = !record.ok ? "chip bad" : record.tools ? "chip good" : "chip wait";
     return (
-      <span className={cls} title="上次测试的结果">
-        上次：{record.ok ? (record.tools ? "支持工具调用" : "不支持") : "失败"} · {record.latencyMs} ms
+      <span className={cls} title={t("上次测试的结果", "Last test result")}>
+        {t("上次：", "Last: ")}{record.ok ? (record.tools ? t("支持工具调用", "supports tool calls") : t("不支持", "no tool call support")) : t("失败", "failed")} · {record.latencyMs} ms
       </span>
     );
   }
@@ -746,11 +762,11 @@ function Assignments({ settings, cleared, onSaved }: { settings: Settings; clear
     let contextWindow = 0;
     if (rawWindow) {
       if (!/^\d+$/.test(rawWindow)) {
-        throw new Error("上下文窗口请填写正整数，或留空按模型默认");
+        throw new Error(t("上下文窗口请填写正整数，或留空按模型默认", "Enter a positive whole number for the context window, or leave it blank for the model default"));
       }
       const n = Number(rawWindow);
       if (n < 4096 || n > 10_000_000) {
-        throw new Error("上下文窗口需在 4096 到 10000000 之间，或留空按模型默认");
+        throw new Error(t("上下文窗口需在 4096 到 10000000 之间，或留空按模型默认", "The context window must be between 4096 and 10000000, or blank for the model default"));
       }
       contextWindow = n;
     }
@@ -769,7 +785,7 @@ function Assignments({ settings, cleared, onSaved }: { settings: Settings; clear
     try {
       await api.assign(assignment("main"), assignment("auxiliary"), assignment("cross_check"));
       setError(null);
-      toast("已保存，立即生效");
+      toast(t("已保存，立即生效", "Saved, effective immediately"));
       onSaved();
     } catch (e) {
       setError(errorText(e));
@@ -780,12 +796,12 @@ function Assignments({ settings, cleared, onSaved }: { settings: Settings; clear
 
   return (
     <section className="card">
-      <h2>用途分配</h2>
+      <h2>{t("用途分配", "Model assignments")}</h2>
       <div className="form-grid">
         {USAGES.map(({ usage, label, hint }) => (
           <div key={usage} className="usage">
             <label>
-              {label}
+              {t(label)}
               <select
                 value={values[usage]}
                 onChange={(e) => {
@@ -796,39 +812,39 @@ function Assignments({ settings, cleared, onSaved }: { settings: Settings; clear
                   }
                 }}
               >
-                <option value="">（不分配）</option>
+                <option value="">{t("（不分配）", "(Not assigned)")}</option>
                 {options.map((option) => (
                   <option key={option.value} value={option.value} disabled={usage === "main" && !option.tools}>
-                    {option.label}{usage === "main" && !option.tools ? "（没有通过工具调用测试）" : ""}
+                    {option.label}{usage === "main" && !option.tools ? t("（没有通过工具调用测试）", " (has not passed the tool call test)") : ""}
                   </option>
                 ))}
               </select>
-              <span className="muted small">{hint}</span>
+              <span className="muted small">{t(hint)}</span>
               {cleared.includes(usage) && !settings.assignments[usage] && (
-                <span className="error small">随删除清空了，请重新选一个再保存</span>
+                <span className="error small">{t("随删除清空了，请重新选一个再保存", "Cleared by the deletion. Choose another model and save.")}</span>
               )}
             </label>
             {thinkingOptions(values[usage]) && (
               <label>
-                思考
+                {t("思考", "Thinking")}
                 <select value={thinkingValue(usage)}
                   onChange={(e) => setThinking({ ...thinking, [usage]: e.target.value as Thinking | "" })}>
                   {thinkingOptions(values[usage])!.map((option) => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
+                    <option key={option.value} value={option.value}>{t(option.label)}</option>
                   ))}
                 </select>
               </label>
             )}
             {values[usage] && (
               <label>
-                上下文窗口（可选）
+                {t("上下文窗口（可选）", "Context window (optional)")}
                 <input
                   type="number"
                   inputMode="numeric"
                   min={4096}
                   max={10000000}
                   step={1024}
-                  placeholder="留空按模型默认"
+                  placeholder={t("留空按模型默认", "Blank = model default")}
                   value={windows[usage]}
                   onChange={(e) => setWindows({ ...windows, [usage]: e.target.value })}
                 />
@@ -838,12 +854,12 @@ function Assignments({ settings, cleared, onSaved }: { settings: Settings; clear
         ))}
       </div>
       <div className="ms-actions">
-        <button className="primary" disabled={busy} onClick={save}>保存分配</button>
+        <button className="primary" disabled={busy} onClick={save}>{t("保存分配", "Save assignments")}</button>
       </div>
       {error && <p className="error">{error}</p>}
       <p className="muted small ms-footnote">
-        思考过程：OpenAI 兼容的推理模型（例如 DeepSeek）和 ChatGPT 套餐的模型返回了思考内容时，会显示在对话的「过程」里；Anthropic 格式暂不开启思考（现用的
-        Spring AI 版本没法在工具调用的多轮对话里把思考原样发回给模型）。{PRIVACY}
+        {t("思考过程：OpenAI 兼容的推理模型（例如 DeepSeek）和 ChatGPT 套餐的模型返回了思考内容时，会显示在对话的「过程」里；Anthropic 格式暂不开启思考（现用的 Spring AI 版本没法在工具调用的多轮对话里把思考原样发回给模型）。",
+          "Thinking: when OpenAI-compatible reasoning models (such as DeepSeek) or ChatGPT plan models return their thinking, it appears with the steps in the chat. Thinking is not yet enabled for the Anthropic format (the current Spring AI version cannot send it back unchanged in multi-turn tool calls). ")}{t(PRIVACY)}
       </p>
     </section>
   );

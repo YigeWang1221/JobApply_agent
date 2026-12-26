@@ -19,6 +19,7 @@
 }
 
 .iconbtn.labeled {
+  white-space: nowrap;
   padding: 5px 9px;
   font-size: 13px;
   border: 1px solid var(--line);

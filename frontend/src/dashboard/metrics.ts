@@ -1,22 +1,29 @@
 import { localDay, type JobView } from "../api";
+import { getLang, locale, type Text } from "../i18n";
 
 // Dashboard 的口径（tracking.md「Dashboard 组件」，C006-fix-ui）：全部从 JobView 的 phase、事件、日期算出来
 
 export const DAY_MS = 24 * 3600 * 1000;
 
 // 看板的列（阶段固定枚举）；「已结束」只放正常结局，投递失败 / 不投了在 Failures（C024-fix）
-export const BOARD_PHASES: [string, string][] = [
-  ["prep", "准备中"],
-  ["applied", "已投递"],
-  ["screening", "筛选"],
-  ["assessment", "笔试"],
-  ["interview", "面试"],
-  ["offer", "Offer"],
-  ["closed", "已结束"],
+export const BOARD_PHASES: [string, Text][] = [
+  ["prep", { zh: "准备中", en: "Preparing" }],
+  ["applied", { zh: "已投递", en: "Applied" }],
+  ["screening", { zh: "筛选", en: "Screening" }],
+  ["assessment", { zh: "笔试", en: "Assessment" }],
+  ["interview", { zh: "面试", en: "Interview" }],
+  ["offer", { zh: "Offer", en: "Offer" }],
+  ["closed", { zh: "已结束", en: "Closed" }],
 ];
 
 // 漏斗的层：第 i 层（从 1 起）是「曾经走到过」这一步
-export const FUNNEL_LEVELS = ["已投递", "简历筛选", "笔试 / OA", "面试中", "Offer"];
+export const FUNNEL_LEVELS: Text[] = [
+  { zh: "已投递", en: "Applied" },
+  { zh: "简历筛选", en: "Screening" },
+  { zh: "笔试 / OA", en: "Assessment" },
+  { zh: "面试中", en: "Interviewing" },
+  { zh: "Offer", en: "Offer" },
+];
 const LEVEL: Record<string, number> = { applied: 1, screening: 2, assessment: 3, interview: 4, offer: 5 };
 
 export function applications(jobs: JobView[]): JobView[] {
@@ -90,8 +97,12 @@ export function dayMs(day: string): number {
   return new Date(y, m - 1, d).getTime();
 }
 
+// 短日期：中文 MM-DD，英文 Dec 26
 export function md(value: string | null | undefined): string {
   const day = dayOf(value);
+  if (day && getLang() === "en" && !Number.isNaN(dayMs(day))) {
+    return new Date(dayMs(day)).toLocaleDateString(locale(), { month: "short", day: "numeric" });
+  }
   return day ? day.slice(5) : "—";
 }
 

@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, errorText, type SubRunView } from "../api";
+import { t, texts } from "../i18n";
 import { eventsUrl, subscribe } from "./eventStream";
 import { Icon, Spinner } from "./icons";
 import { Markdown } from "./Markdown";
@@ -9,15 +10,20 @@ import { elapsed, type Step } from "./process";
 // Subagent 运行（C030）：父运行调 delegate 交出去的一件事，在对话里折成一张状态卡（ui.md「可折叠的 Subagent 状态卡」）。
 // 列表先读一次 REST，之后跟着推送里的 subrun 事件（开始、结束）更新；展开看步骤时读单个，运行中每几秒重读一次
 
-export const MODE: Record<string, string> = {
-  "web-research": "找岗位 / 核实",
-  "resume-match": "简历匹配",
-  "portal-check": "查官网状态",
-  "interview-prep": "面试准备",
-  reflect: "投递复盘",
-};
+export const MODE: Record<string, string> = texts({
+  "web-research": { zh: "找岗位 / 核实", en: "Find / verify jobs" },
+  "resume-match": { zh: "简历匹配", en: "Resume match" },
+  "portal-check": { zh: "查官网状态", en: "Portal status check" },
+  "interview-prep": { zh: "面试准备", en: "Interview prep" },
+  reflect: { zh: "投递复盘", en: "Application review" },
+});
 
-const STATUS: Record<string, string> = { running: "进行中", done: "完成", stopped: "停下了", failed: "出错了" };
+const STATUS: Record<string, string> = texts({
+  running: { zh: "进行中", en: "In progress" },
+  done: { zh: "完成", en: "Done" },
+  stopped: { zh: "停下了", en: "Stopped" },
+  failed: { zh: "出错了", en: "Error" },
+});
 const STEPS_POLL_MS = 3000;
 
 const SubRunsContext = createContext<SubRunView[]>([]);
@@ -100,7 +106,7 @@ export function SubRunCard({ run, mode, task, status, result, startedAt, endedAt
     <div className={`toolcard subrun ${running ? "running" : status === "failed" ? "failed" : "done"}`}>
       <button className="toolcard-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name="tool" size={14} />
-        <span className="toolcard-label">子任务 · {MODE[mode] ?? mode}：{firstLine(task)}</span>
+        <span className="toolcard-label">{t("子任务", "Subtask")} · {MODE[mode] ?? mode}{t("：", ": ")}{firstLine(task)}</span>
         {took && <span className="muted small">{took}</span>}
         <SubRunMark status={status} />
       </button>
@@ -108,11 +114,12 @@ export function SubRunCard({ run, mode, task, status, result, startedAt, endedAt
       {open && (
         <div className="toolcard-body">
           <dl className="toolargs">
-            <div><dt>任务</dt><dd>{task}</dd></div>
+            <div><dt>{t("任务", "Task")}</dt><dd>{task}</dd></div>
           </dl>
           {result
             ? <div className="subrun-result"><Markdown text={result} /></div>
-            : <p className="muted small">{running ? "进行中，结果出来后交回这里。" : "没有交回内容。"}</p>}
+            : <p className="muted small">{running ? t("进行中，结果出来后交回这里。", "In progress. The result will appear here.")
+              : t("没有交回内容。", "Nothing was returned.")}</p>}
           {run && <SubRunSteps run={run} live={running} />}
         </div>
       )}
@@ -161,14 +168,14 @@ function SubRunSteps({ run, live }: { run: SubRunView; live: boolean }) {
   return (
     <div className="subrun-steps">
       <button className="textbtn" aria-expanded={show} onClick={() => setShow(!show)}>
-        <Icon name="down" size={13} /> {show ? "收起步骤" : "查看步骤"}
+        <Icon name="down" size={13} /> {show ? t("收起步骤", "Hide steps") : t("查看步骤", "Show steps")}
       </button>
       {show && (error
-        ? <p className="error small">读不出步骤：{error}</p>
+        ? <p className="error small">{t("读不出步骤：", "Couldn't load the steps: ")}{error}</p>
         : !detail
-          ? <p className="muted small">读取中…</p>
+          ? <p className="muted small">{t("读取中…", "Loading…")}</p>
           : messages.length === 0
-            ? <p className="muted small">还没有步骤。</p>
+            ? <p className="muted small">{t("还没有步骤。", "No steps yet.")}</p>
             : <TranscriptTurns messages={messages} running={live} />)}
     </div>
   );

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { t } from "./i18n";
 import { shell } from "./shell";
 
 export type ThemeMode = "system" | "light" | "dark";
@@ -41,11 +42,11 @@ export function nextTheme(mode: ThemeMode): ThemeMode {
 export function themeLabel(mode: ThemeMode): string {
   switch (mode) {
     case "light":
-      return "浅色模式";
+      return t("浅色模式", "Light");
     case "dark":
-      return "深色模式";
+      return t("深色模式", "Dark");
     default:
-      return "跟随系统";
+      return t("跟随系统", "System");
   }
 }
 

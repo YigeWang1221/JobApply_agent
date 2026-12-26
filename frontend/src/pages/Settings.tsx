@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { closeSettings, replaceRoute, type SettingsTab } from "../route";
 import { Icon, type IconName } from "../chat/icons";
+import { t, texts, type Text } from "../i18n";
 import { shell } from "../shell";
 import Assets from "./Assets";
 import CheckSettings from "./CheckSettings";
@@ -18,8 +19,10 @@ import WorkerSettings from "./WorkerSettings";
 type Sub = "models" | "run" | "personal" | "data";
 
 // 「模型」标签内的子页签（C025）：模型 / 运行 / 敏感信息 / 经验检索与数据位置
-const SUBS: [Sub, string][] = [
-  ["models", "模型"], ["run", "运行"], ["personal", "敏感信息"], ["data", "经验检索与数据位置"],
+const SUBS: [Sub, Text][] = [
+  ["models", { zh: "模型", en: "Models" }], ["run", { zh: "运行", en: "Runs" }],
+  ["personal", { zh: "敏感信息", en: "Sensitive info" }],
+  ["data", { zh: "经验检索与数据位置", en: "Experience search & data location" }],
 ];
 
 const SUB_KEY = "jobapply.settings.sub";
@@ -47,14 +50,17 @@ function RunSettings() {
 
 // 设置浮窗左侧的分类（P-004）：通用、模型（C004-A，子页签见上）、Web Search（T05）、资料（原件、来源、整理与确认、
 // 事实与画像）、用量（P-002）
-const TABS: [SettingsTab, string, IconName][] = [
-  ["general", "通用", "gear"], ["models", "模型", "think"], ["search", "Web Search", "web"],
-  ["profile", "资料", "file"], ["usage", "用量", "monitor"],
+const TABS: [SettingsTab, IconName][] = [
+  ["general", "gear"], ["models", "think"], ["search", "web"], ["profile", "file"], ["usage", "monitor"],
 ];
 
-const TITLES: Record<SettingsTab, string> = {
-  general: "通用", models: "模型", search: "Web Search", profile: "资料", usage: "用量",
-};
+const TITLES: Record<SettingsTab, string> = texts({
+  general: { zh: "通用", en: "General" },
+  models: { zh: "模型", en: "Models" },
+  search: { zh: "Web Search", en: "Web Search" },
+  profile: { zh: "资料", en: "Profile" },
+  usage: { zh: "用量", en: "Usage" },
+});
 
 // 设置（P-004 改为类 ChatGPT 的悬浮窗口）：半透明遮罩上的居中模态框，左边竖排分类、右边内容（内容多时在框里滚动）。
 // 仍是 #/settings/<分类> 路由；Esc、点遮罩、右上角 × 都关掉，回到打开前那一页（App 在下面照常渲染它）
@@ -103,20 +109,20 @@ export default function Settings({ tab }: { tab: SettingsTab }) {
         }
         downOnBack.current = false;
       }}>
-      <div ref={dialog} className="settings-modal" role="dialog" aria-modal="true" aria-label="设置" tabIndex={-1}>
-        <nav className="settings-nav" role="tablist" aria-orientation="vertical" aria-label="设置分类">
-          <div className="settings-nav-title" onMouseDown={dragWindow}>设置</div>
-          {TABS.map(([id, label, icon]) => (
+      <div ref={dialog} className="settings-modal" role="dialog" aria-modal="true" aria-label={t("设置", "Settings")} tabIndex={-1}>
+        <nav className="settings-nav" role="tablist" aria-orientation="vertical" aria-label={t("设置分类", "Settings categories")}>
+          <div className="settings-nav-title" onMouseDown={dragWindow}>{t("设置", "Settings")}</div>
+          {TABS.map(([id, icon]) => (
             <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "active" : ""}
               onClick={() => replaceRoute({ kind: "settings", tab: id })}>
-              <Icon name={icon} size={15} />{label}
+              <Icon name={icon} size={15} />{TITLES[id]}
             </button>
           ))}
         </nav>
         <div className="settings-main">
           <div className="settings-head" onMouseDown={dragWindow}>
             <h2>{TITLES[tab]}</h2>
-            <button className="iconbtn settings-close" title="关闭（Esc）" aria-label="关闭设置" onClick={closeSettings}>
+            <button className="iconbtn settings-close" title={t("关闭（Esc）", "Close (Esc)")} aria-label={t("关闭设置", "Close settings")} onClick={closeSettings}>
               <Icon name="cross" size={16} />
             </button>
           </div>
@@ -128,7 +134,7 @@ export default function Settings({ tab }: { tab: SettingsTab }) {
                     {SUBS.map(([id, label]) => (
                       <button key={id} role="tab" aria-selected={sub === id} className={sub === id ? "active" : ""}
                         onClick={() => choose(id)}>
-                        {label}
+                        {t(label)}
                       </button>
                     ))}
                   </nav>

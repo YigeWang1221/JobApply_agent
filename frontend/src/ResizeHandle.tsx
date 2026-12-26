@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { t } from "./i18n";
 
 // 左右栏拖拽伸缩（C023-B）：一条竖向手柄 + 记在 localStorage 的宽度。不加拖拽库。
 // 只有下限；上限由调用方按当前窗口推出来（保证主对话区还能用），拖动开始时取一次。
@@ -128,7 +129,7 @@ export function ResizeHandle({ edge, label, value, min, max, initial, target, me
     <div ref={ref} className={`resizer ${edge}${className ? ` ${className}` : ""}`} role="separator"
       aria-orientation="vertical" aria-label={label} aria-valuenow={value} aria-valuemin={min}
       aria-valuemax={Math.max(min, Math.round(max()))} tabIndex={0}
-      title={`${label}：拖动调宽，双击复位`}
+      title={t(`${label}：拖动调宽，双击复位`, `${label}: drag to resize, double-click to reset`)}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
       onDoubleClick={() => onCommit(clampWidth(initial, min, max()))} onKeyDown={key} />
   );
@@ -150,7 +151,7 @@ export function ResizablePanel({ storageKey, label, children }: {
   const max = () => (aside.current?.parentElement?.clientWidth ?? window.innerWidth) - KEEP_MAIN;
   return (
     <>
-      <ResizeHandle edge="right" className="rightpanel" label="调整右栏宽度" value={width} min={PANEL_MIN} max={max}
+      <ResizeHandle edge="right" className="rightpanel" label={t("调整右栏宽度", "Resize right panel")} value={width} min={PANEL_MIN} max={max}
         initial={PANEL_DEFAULT} target={() => aside.current} cssVar="--panel-w" onCommit={commit} />
       <aside ref={aside} className="jobsside" aria-label={label} style={{ "--panel-w": `${width}px` } as CSSProperties}>
         {children}

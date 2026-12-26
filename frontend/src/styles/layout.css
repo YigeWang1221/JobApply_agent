@@ -18,7 +18,31 @@
   position: sticky;
   top: 0;
   height: 100vh;
+}
+
+/* 侧栏中段（P-007 T02）：「Projects」标题固定，下面的列表自己滚动；滚动条在侧栏内边距以内，不压在宽度手柄下面 */
+.sideprojects {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidelist {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  /* 行末的小按钮不贴着滚动条 */
+  padding-right: 4px;
+}
+
+.sidelist::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 80%, transparent);
+}
+
+.sidelist::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
 }
 
 .macapp .side {
@@ -229,6 +253,21 @@
   color: var(--muted);
 }
 
+/* 「展开更多 / 收起」（P-007 T02）：和 Session 标题左对齐 */
+.side .sessmore {
+  margin: -4px 0 8px 20px;
+  padding: 3px 6px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.side .sessmore:hover {
+  color: var(--ink);
+}
+
 .rundot {
   width: 7px;
   height: 7px;
@@ -280,6 +319,7 @@
   padding: 14px 8px;
   align-items: center;
   gap: 8px;
+  overflow-y: auto;
 }
 
 .sess button:hover {

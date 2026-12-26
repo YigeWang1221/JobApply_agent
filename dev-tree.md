@@ -265,3 +265,19 @@ ContextDoc: [harness](backend/src/main/java/jobapply/harness/CONTEXT.md) | [tool
   Context: 第二部分：接入两大场景——① Session 视频文件分析工具（面试录屏、宣讲会、作品 Demo、页面复现录屏）；② Computer Use 按需短时动态采样观察（2–3 秒内浓缩 before→peak→settled 关键帧捕捉瞬态弹窗/动画，不拖慢常规动作）。
   Code: docs/dev-plans/P-006-ComputerUseVisualRagAndVideo.md, backend/src/main/java/jobapply/tools/ChromeVision.java, backend/src/main/java/jobapply/tools/BrowserTools.java, backend/src/main/java/jobapply/tools/CONTEXT.md, frontend/src/CONTEXT.md
   Verify: mvn -B clean verify 与 frontend npm run build 退出码 0；用户实机分别用 deepseek-v4.1-flash 与纯文本+vision 辅助模型跑通 Session 视频理解与 Computer Use 动态观察，临时文件自动清理。
+
+## P-007 中英文切换与侧栏 Session 列表
+Design: [ui](docs/system-design/ui.md) | [P-007-LanguageAndSidebarFixes](docs/dev-plans/P-007-LanguageAndSidebarFixes.md) | Handoff: [P-007-handoff](docs/dev-plans/P-007-handoff.md)
+ContextDoc: [frontend](frontend/src/CONTEXT.md)
+
+### 第一部分：两个小修复
+
+- [x] **设置中的中英文切换** <!-- id: P007-T01 -->
+  Context: 「设置 → 通用」切换中文 / English，默认中文，整个前端即时生效不刷新；自写 i18n.ts（t(中文, 英文)），不引依赖，一次做完；后端文字、Agent 回复与用户数据不翻译，代码用来判断或存储的中文不动。
+  Code: docs/dev-plans/P-007-LanguageAndSidebarFixes.md, frontend/src/i18n.ts, frontend/src/pages/GeneralSettings.tsx, frontend/src/CONTEXT.md
+  Verify: frontend npm run build 退出码 0；切到 English 后逐页除计划列明的内容外没有中文，草稿保留，刷新后仍是 English。
+
+- [x] **侧栏每个 Project 默认 5 个 Session 与独立滚动区** <!-- id: P007-T02 -->
+  Context: 每个 Project 先显示最新 5 个 Session（工作台不计数），「展开更多 / 收起」切换；当前打开的不在前 5 时额外显示；中间列表单独滚动，滚动条看得清且不被宽度手柄盖住。
+  Code: docs/dev-plans/P-007-LanguageAndSidebarFixes.md, frontend/src/App.tsx, frontend/src/styles/layout.css, frontend/src/styles/components.css
+  Verify: frontend npm run build 退出码 0；用户目测 5 条限制、展开收起、当前 Session 可见与明暗主题下的滚动条。

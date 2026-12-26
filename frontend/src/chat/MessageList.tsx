@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Activity, ChatMessage, JobView, SentAttachment } from "../api";
+import { getLang, locale, t } from "../i18n";
 import { CopyButton } from "./CopyButton";
 import { Icon, Spinner } from "./icons";
 import { Markdown } from "./Markdown";
@@ -90,7 +91,7 @@ export function MessageList(props: MessageListProps) {
         {inserted.map((text, i) => (
           <div key={`inserted-${i}`} className="umsg inserted">
             <div className="bubble">{text}</div>
-            <div className="muted small">已插入，Agent 下一步会看到</div>
+            <div className="muted small">{t("已插入，Agent 下一步会看到", "Added; the Agent will see it at its next step")}</div>
           </div>
         ))}
         {pending && (
@@ -99,8 +100,8 @@ export function MessageList(props: MessageListProps) {
             <SentFiles files={pending.attachments ?? []} />
             {pending.failed && (
               <div className="msgerror">
-                没发出去。
-                {props.onResend && <button className="textbtn" onClick={props.onResend}><Icon name="retry" size={13} /> 重发</button>}
+                {t("没发出去。", "Not sent.")}
+                {props.onResend && <button className="textbtn" onClick={props.onResend}><Icon name="retry" size={13} /> {t("重发", "Resend")}</button>}
               </div>
             )}
           </div>
@@ -112,10 +113,11 @@ export function MessageList(props: MessageListProps) {
           <div key={`queued-${i}`} className="umsg queued">
             <div className="bubble">{text}</div>
             <div className="muted small queuedmeta">
-              {running ? "排队中，这一轮做完后发出" : "已保留，继续操作后再发出"}
+              {running ? t("排队中，这一轮做完后发出", "Queued; sent when this turn finishes")
+                : t("已保留，继续操作后再发出", "On hold; sent after you continue")}
               {props.onUnqueue && (
-                <button className="textbtn" title="取消这条排队的消息" onClick={() => props.onUnqueue?.(i)}>
-                  <Icon name="cross" size={12} /> 取消
+                <button className="textbtn" title={t("取消这条排队的消息", "Cancel this queued message")} onClick={() => props.onUnqueue?.(i)}>
+                  <Icon name="cross" size={12} /> {t("取消", "Cancel")}
                 </button>
               )}
             </div>
@@ -123,13 +125,13 @@ export function MessageList(props: MessageListProps) {
         ))}
         {error && !running && (!errorInChat || props.onRetry) && (
           <div className="msgerror block">
-            {!errorInChat && <span>出错：{error}</span>}
-            {props.onRetry && <button className="textbtn" onClick={props.onRetry}><Icon name="retry" size={13} /> 重试</button>}
+            {!errorInChat && <span>{t("出错：", "Error: ")}{error}</span>}
+            {props.onRetry && <button className="textbtn" onClick={props.onRetry}><Icon name="retry" size={13} /> {t("重试", "Retry")}</button>}
           </div>
         )}
       </div>
       {!stick && (
-        <button className="tobottom" onClick={toBottom}><Icon name="down" size={14} /> 回到底部</button>
+        <button className="tobottom" onClick={toBottom}><Icon name="down" size={14} /> {t("回到底部", "Back to bottom")}</button>
       )}
     </div>
   );
@@ -184,7 +186,7 @@ function TurnView({ turn, jobs, live, last, onRegenerate }: {
               case "ask":
                 return (
                   <div key={i} className="askblock">
-                    <div className="askblock-h"><Icon name="ask" size={14} /> 需要你回复</div>
+                    <div className="askblock-h"><Icon name="ask" size={14} /> {t("需要你回复", "Needs your reply")}</div>
                     <Markdown text={block.text} />
                   </div>
                 );
@@ -209,10 +211,10 @@ function TurnView({ turn, jobs, live, last, onRegenerate }: {
               <Time at={turn.at} />
               {onRegenerate && (
                 <>
-                  <button className="textbtn" title="已经做过的操作不会撤销" onClick={onRegenerate}>
-                    <Icon name="retry" size={13} /> 重新生成
+                  <button className="textbtn" title={t("已经做过的操作不会撤销", "Actions already taken won't be undone")} onClick={onRegenerate}>
+                    <Icon name="retry" size={13} /> {t("重新生成", "Regenerate")}
                   </button>
-                  <span className="muted small">已经做过的操作不会撤销</span>
+                  <span className="muted small">{t("已经做过的操作不会撤销", "Actions already taken won't be undone")}</span>
                 </>
               )}
             </div>
@@ -230,13 +232,16 @@ function CompactionDivider({ summary }: { summary: string }) {
     <div className="compaction">
       <button className="compaction-bar" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className="compaction-rule" />
-        <span className="compaction-label">已自动压缩早期上下文</span>
+        <span className="compaction-label">{t("已自动压缩早期上下文", "Earlier context compacted automatically")}</span>
         <span className={`compaction-chevron${open ? " open" : ""}`}><Icon name="chevron" size={12} /></span>
         <span className="compaction-rule" />
       </button>
       {open && (
         <div className="compaction-body">
-          <div className="muted small">上面的对话原文都还在；从这里起 Agent 只带着这份摘要和之后的消息继续。</div>
+          <div className="muted small">
+            {t("上面的对话原文都还在；从这里起 Agent 只带着这份摘要和之后的消息继续。",
+              "The full conversation above is still here. From this point the Agent continues with only this summary and later messages.")}
+          </div>
           <Markdown text={summary} />
         </div>
       )}
@@ -274,7 +279,7 @@ function LiveStatus({ activity, since, onStop }: { activity: Activity | null; si
       <Spinner />
       <span>{activityText(activity)}…</span>
       {took && <span className="muted">{took}</span>}
-      {onStop && <button className="textbtn danger" onClick={onStop}><Icon name="stop" size={12} /> 停止</button>}
+      {onStop && <button className="textbtn danger" onClick={onStop}><Icon name="stop" size={12} /> {t("停止", "Stop")}</button>}
     </div>
   );
 }
@@ -305,7 +310,9 @@ function Time({ at }: { at: string | null }) {
   if (Number.isNaN(date.getTime())) {
     return null;
   }
-  const hm = date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+  const hm = date.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const today = date.toDateString() === new Date().toDateString();
-  return <time className="muted small" dateTime={at}>{today ? hm : `${date.getMonth() + 1}月${date.getDate()}日 ${hm}`}</time>;
+  const day = getLang() === "en" ? `${date.toLocaleDateString(locale(), { month: "short", day: "numeric" })},`
+    : `${date.getMonth() + 1}月${date.getDate()}日`;
+  return <time className="muted small" dateTime={at}>{today ? hm : `${day} ${hm}`}</time>;
 }

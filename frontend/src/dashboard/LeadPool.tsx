@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, type JobView, type LeadGroups } from "../api";
 import { Icon } from "../chat/icons";
+import { plural, t } from "../i18n";
 import { LEAD, LeadChip, VerifiedChip } from "../status";
 
 export type LeadMark = "new" | "shortlisted" | "skipped" | "closed";
 
-const NO_CITY = "地点未写";
+// 地点小节的标识：地点名用换行连起来，没写地点是空串；显示文字由 placeName 给
+const NO_CITY = "";
+
+function placeName(place: string): string {
+  return place === NO_CITY ? t("地点未写", "Location not listed") : place.split("\n").join(t("、", ", "));
+}
 
 const uniq = (names: string[]) => [...new Set(names.filter((n) => n && n.trim()))].sort();
 
@@ -61,14 +67,14 @@ export function LeadPool({ leads, applications, sessionTitle, onMark, onClosed, 
   }, [namesKey]);
 
   if (leads.length === 0) {
-    return <p className="empty">候选池是空的。新建一个 Session，让 Agent 去调研。</p>;
+    return <p className="empty">{t("候选池是空的。新建一个 Session，让 Agent 去调研。", "The lead pool is empty. Start a new Session to have the Agent research jobs.")}</p>;
   }
 
   const coOf = (job: JobView) => groups.companies[job.company] ?? job.company;
   const cityOf = (city: string) => groups.cities[city] ?? city;
   const placeOf = (job: JobView) => {
     const places = [...new Set(job.city.filter((c) => c.trim()).map(cityOf))].sort((a, b) => a.localeCompare(b, "zh"));
-    return places.length > 0 ? places.join("、") : NO_CITY;
+    return places.length > 0 ? places.join("\n") : NO_CITY;
   };
   const active = (j: JobView) => j.leadStatus !== "skipped" && j.leadStatus !== "closed";
   const unmapped = companyNames.filter((n) => !(n in groups.companies)).length
@@ -98,7 +104,7 @@ export function LeadPool({ leads, applications, sessionTitle, onMark, onClosed, 
 
   const leadRow = (job: JobView) => {
     // 范围内找不到的 Session 是删掉的（C013）：Job 留着，只标一句
-    const from = job.discoveredIn ? sessionTitle(job.discoveredIn) ?? "会话已删除" : null;
+    const from = job.discoveredIn ? sessionTitle(job.discoveredIn) ?? t("会话已删除", "deleted chat") : null;
     return (
       <div key={job.id} className="lead">
         <div className="nm">
@@ -107,11 +113,11 @@ export function LeadPool({ leads, applications, sessionTitle, onMark, onClosed, 
           </div>
           <small>
             {/* 公司和城市照原文写：同一组里看得出是哪个部门、页面上怎么写的 */}
-            {[job.company, job.city.join("、"), job.type,
-              from ? `发现于「${from}」` : null,
-              job.resumeChoice?.file ? `拟用简历：${job.resumeChoice.file}` : null].filter(Boolean).join(" · ")}
-            {job.officialUrl && <> · <a href={job.officialUrl} target="_blank" rel="noreferrer">官方链接</a></>}
-            {job.skipReason && ` · 跳过：${job.skipReason}`}
+            {[job.company, job.city.join(t("、", ", ")), job.type,
+              from ? t(`发现于「${from}」`, `Found in “${from}”`) : null,
+              job.resumeChoice?.file ? t(`拟用简历：${job.resumeChoice.file}`, `Resume to use: ${job.resumeChoice.file}`) : null].filter(Boolean).join(" · ")}
+            {job.officialUrl && <> · <a href={job.officialUrl} target="_blank" rel="noreferrer">{t("官方链接", "Official link")}</a></>}
+            {job.skipReason && t(` · 跳过：${job.skipReason}`, ` · Skipped: ${job.skipReason}`)}
             {job.note && ` · ${job.note}`}
           </small>
         </div>
@@ -120,17 +126,17 @@ export function LeadPool({ leads, applications, sessionTitle, onMark, onClosed, 
           <LeadChip status={job.leadStatus} />
         </div>
         <div className="acts">
-          {job.leadStatus === "new" && <button className="linkbtn" onClick={() => void onMark(job, "shortlisted")}>想投</button>}
-          {job.leadStatus === "shortlisted" && <button className="linkbtn" onClick={() => void onMark(job, "new")}>取消想投</button>}
+          {job.leadStatus === "new" && <button className="linkbtn" onClick={() => void onMark(job, "shortlisted")}>{t("想投", "Shortlist")}</button>}
+          {job.leadStatus === "shortlisted" && <button className="linkbtn" onClick={() => void onMark(job, "new")}>{t("取消想投", "Remove from shortlist")}</button>}
           {(job.leadStatus === "new" || job.leadStatus === "shortlisted") && (
             <>
-              <button className="linkbtn" title="跳过这个岗位（写原因），它会挪到 Dashboard 的 Failures" onClick={() => { setSkipping(job.id); setReason(""); }}>跳过</button>
-              <button className="linkbtn" title="岗位已下线 / 停止招聘" onClick={() => void onClosed(job)}>已下线</button>
-              <button className="linkbtn" onClick={() => onStart(job)}>开始申请</button>
+              <button className="linkbtn" title={t("跳过这个岗位（写原因），它会挪到 Dashboard 的 Failures", "Skip this job (give a reason). It moves to Failures on the Dashboard.")} onClick={() => { setSkipping(job.id); setReason(""); }}>{t("跳过", "Skip")}</button>
+              <button className="linkbtn" title={t("岗位已下线 / 停止招聘", "The posting is closed or no longer hiring")} onClick={() => void onClosed(job)}>{t("已下线", "Closed")}</button>
+              <button className="linkbtn" onClick={() => onStart(job)}>{t("开始申请", "Start application")}</button>
             </>
           )}
           {job.leadStatus === "closed" && (
-            <button className="linkbtn" title="岗位又开放了" onClick={() => void onMark(job, "new")}>重新开放</button>
+            <button className="linkbtn" title={t("岗位又开放了", "The posting is open again")} onClick={() => void onMark(job, "new")}>{t("重新开放", "Reopen")}</button>
           )}
         </div>
         {skipping === job.id && (
@@ -140,11 +146,11 @@ export function LeadPool({ leads, applications, sessionTitle, onMark, onClosed, 
               void onMark(job, "skipped", reason.trim()).then((ok) => ok && setSkipping(null));
             }
           }}>
-            <input autoFocus value={reason} placeholder="跳过的原因，例如：要求博士"
+            <input autoFocus value={reason} placeholder={t("跳过的原因，例如：要求博士", "Why skip it? e.g. Requires a PhD")}
               onChange={(e) => setReason(e.target.value)}
               onKeyDown={(e) => e.key === "Escape" && setSkipping(null)} />
-            <button className="primary" type="submit" disabled={!reason.trim()}>确定</button>
-            <button type="button" onClick={() => setSkipping(null)}>取消</button>
+            <button className="primary" type="submit" disabled={!reason.trim()}>{t("确定", "Save")}</button>
+            <button type="button" onClick={() => setSkipping(null)}>{t("取消", "Cancel")}</button>
           </form>
         )}
       </div>
@@ -168,19 +174,19 @@ export function LeadPool({ leads, applications, sessionTitle, onMark, onClosed, 
     return (
       <div key={key} className="cogrp">
         <button className="cohead" aria-expanded={expanded} onClick={() => toggle(key)}
-          title={raw.length > 1 || raw[0] !== co ? `页面上的写法：${raw.join("、")}` : undefined}>
+          title={raw.length > 1 || raw[0] !== co ? t(`页面上的写法：${raw.join("、")}`, `As written on the page: ${raw.join(", ")}`) : undefined}>
           <span className={`chev${expanded ? " open" : ""}`}><Icon name="chevron" size={13} /></span>
           <b>{co}</b>
           <span>
-            {[`候选 ${rows.length}`, ...counts,
-              applied.length > 0 ? `已申请 ${applied.length}（进行中 ${inflight}）` : null].filter(Boolean).join(" · ")}
+            {[t(`候选 ${rows.length}`, plural(rows.length, "lead")), ...counts,
+              applied.length > 0 ? t(`已申请 ${applied.length}（进行中 ${inflight}）`, `${plural(applied.length, "application")} (${inflight} in progress)`) : null].filter(Boolean).join(" · ")}
           </span>
         </button>
         {expanded && (places.length < 2 ? rows.map(leadRow) : places.map((place) => {
           const here = rows.filter((j) => placeOf(j) === place);
           return (
             <div key={place} className="locsec">
-              <div className="lochead">{place}<span>{here.length}</span></div>
+              <div className="lochead">{placeName(place)}<span>{here.length}</span></div>
               {here.map(leadRow)}
             </div>
           );
@@ -198,17 +204,18 @@ export function LeadPool({ leads, applications, sessionTitle, onMark, onClosed, 
     <div>
       <div className="cotools">
         <span className="muted small">
-          {companyCount} 家公司 · {leads.length} 个岗位
-          {grouping && " · 正在归并公司名和地点…"}
+          {t(`${companyCount} 家公司 · ${leads.length} 个岗位`, `${plural(companyCount, "company", "companies")} · ${plural(leads.length, "job")}`)}
+          {grouping && t(" · 正在归并公司名和地点…", " · Merging company names and locations…")}
         </span>
         <button className="linkbtn" onClick={() => setOpen(allOpen ? new Set() : new Set(allKeys))}>
-          {allOpen ? "全部收起" : "全部展开"}
+          {allOpen ? t("全部收起", "Collapse all") : t("全部展开", "Expand all")}
         </button>
       </div>
       {groupError && unmapped > 0 && (
         <p className="groupnote">
-          有 {unmapped} 个公司名 / 地点没有归并（按原文分组）：{groupError}
-          <button className="linkbtn" disabled={grouping} onClick={() => void resolve(true)}>重试</button>
+          {t(`有 ${unmapped} 个公司名 / 地点没有归并（按原文分组）：${groupError}`,
+            `${plural(unmapped, "company name or location", "company names or locations")} not merged (grouped as written): ${groupError}`)}
+          <button className="linkbtn" disabled={grouping} onClick={() => void resolve(true)}>{t("重试", "Retry")}</button>
         </p>
       )}
       {projectIds.flatMap((pid) => companiesOf(pid))}

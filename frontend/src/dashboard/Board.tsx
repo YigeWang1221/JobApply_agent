@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { JobView } from "../api";
+import { plural, t } from "../i18n";
 import { go } from "../route";
 import { CheckChip, OUTCOME, phaseText, portalTitle, RunChip, stageText } from "../status";
 import { applications, BOARD_PHASES, lane, md } from "./metrics";
@@ -24,29 +25,30 @@ export function Board({ jobs }: { jobs: JobView[] }) {
   return (
     <div className="panel">
       <div className="ph">
-        <h2>看板</h2>
-        <span className="boardnote">状态通过在 Session 里回复更新；点卡片打开工作台</span>
+        <h2>{t("看板", "Board")}</h2>
+        <span className="boardnote">{t("状态通过在 Session 里回复更新；点卡片打开工作台", "Reply in a Session to update statuses. Click a card to open its workspace.")}</span>
       </div>
       <div className="boardwrap">
         <div className="board">
-          {BOARD_PHASES.map(([phase, name]) => {
+          {BOARD_PHASES.map(([phase, label]) => {
+            const name = t(label);
             const items = apps.filter((j) => (j.phase ?? "") === phase);
             const open = unfolded.has(phase);
             const shown = open ? items : items.slice(0, FOLD_AT);
             return (
               <div key={phase} className="col">
                 <div className="colh"><b>{name}</b><span>{items.length}</span></div>
-                {items.length === 0 && <div className="empty colempty">暂无</div>}
+                {items.length === 0 && <div className="empty colempty">{t("暂无", "None")}</div>}
                 {shown.map((job) => {
                   // 动态阶段（C026）：和列名不同才写在标题下面（例如「面试中」列里的「二面」）
                   const stage = stageText(job);
                   const portal = job.portalCheck?.result === "found" && job.portalCheck.stage
-                    ? `官网：${job.portalCheck.stage}${portalTitle(job) ? `\n${portalTitle(job)}` : ""}` : null;
+                    ? `${t("官网：", "Portal: ")}${job.portalCheck.stage}${portalTitle(job) ? `\n${portalTitle(job)}` : ""}` : null;
                   return (
                     <button key={job.id} className="bcard line" onClick={() => go({ kind: "job", id: job.id })}
-                      title={[`${job.company} · ${job.title}`, job.city.join("、"), job.type,
-                        stateText(job), job.phase === "closed" && job.outcomeReason ? `原因：${job.outcomeReason}` : null,
-                        portal, job.lastCheckedAt ? `最近查看 ${md(job.lastCheckedAt)}` : null]
+                      title={[`${job.company} · ${job.title}`, job.city.join(t("、", ", ")), job.type,
+                        stateText(job), job.phase === "closed" && job.outcomeReason ? t(`原因：${job.outcomeReason}`, `Reason: ${job.outcomeReason}`) : null,
+                        portal, job.lastCheckedAt ? t(`最近查看 ${md(job.lastCheckedAt)}`, `Last checked ${md(job.lastCheckedAt)}`) : null]
                         .filter(Boolean).join("\n")}>
                       <span className="nm"><b>{job.company}</b> · {job.title}</span>
                       <span className="st">
@@ -67,7 +69,8 @@ export function Board({ jobs }: { jobs: JobView[] }) {
                       next.add(phase);
                     }
                     setUnfolded(next);
-                  }}>{open ? "收起" : `还有 ${items.length - FOLD_AT} 张`}</button>
+                  }}>{open ? t("收起", "Show less")
+                    : t(`还有 ${items.length - FOLD_AT} 张`, `${plural(items.length - FOLD_AT, "more card")}`)}</button>
                 )}
               </div>
             );

@@ -3,11 +3,12 @@ import {
   api, errorText, type Profile as ProfileData, type ProfileCard, type ProfileFact, type Section,
   type SummaryCandidate,
 } from "../api";
+import { t } from "../i18n";
 import { GROUPS } from "./ImportReview";
 
 const SECTION_IDS = ["directions", "skills", "highlights", "positioning"];
 
-// 单值事实的组合框建议（C025）：按键名末段认，仍可手填
+// 单值事实的组合框建议（C025）：按键名末段认，仍可手填。选中的值会存进用户资料，不翻译
 const SUGGESTIONS: Record<string, string[]> = {
   gender: ["男", "女"],
   degree: ["大专", "本科", "硕士", "博士"],
@@ -39,27 +40,28 @@ export default function Profile() {
   useEffect(() => { void reload(); }, [reload]);
 
   if (!profile) {
-    return <section className="card">{error ? <p className="error">{error}</p> : <p className="muted">读取中…</p>}</section>;
+    return <section className="card">{error ? <p className="error">{error}</p> : <p className="muted">{t("读取中…", "Loading…")}</p>}</section>;
   }
   const empty = GROUPS.every(([g]) => (profile.groups[g] ?? []).length === 0) && profile.projects.length === 0;
   return (
     <>
       {error && <p className="error">{error}</p>}
       {empty && (
-        <section className="card"><p className="muted">事实层还是空的。在「整理与确认」里确认候选以后，会出现在这里。</p></section>
+        <section className="card"><p className="muted">{t("事实层还是空的。在「整理与确认」里确认候选以后，会出现在这里。",
+          "No facts yet. They appear here once you confirm candidates in “Extract & confirm”.")}</p></section>
       )}
       {GROUPS.filter(([g]) => g !== "projects").map(([group, label]) => {
         const facts = profile.groups[group] ?? [];
         return facts.length === 0 ? null : (
           <section key={group} className="card">
-            <h2>{label}</h2>
+            <h2>{t(label)}</h2>
             {facts.map((fact) => <FactRow key={fact.key} fact={fact} onSaved={reload} />)}
           </section>
         );
       })}
       {profile.projects.length > 0 && (
         <section className="card">
-          <h2>项目卡</h2>
+          <h2>{t("项目卡", "Project cards")}</h2>
           {profile.projects.map((card) => <CardView key={card.slug} card={card} onSaved={reload} />)}
         </section>
       )}
@@ -69,7 +71,7 @@ export default function Profile() {
 }
 
 function Unreviewed({ reviewed, lang, present }: { reviewed: string[]; lang: "zh" | "en"; present: boolean }) {
-  return present && !reviewed.includes(lang) ? <> <span className="chip wait">未审阅</span></> : null;
+  return present && !reviewed.includes(lang) ? <> <span className="chip wait">{t("未审阅", "Not reviewed")}</span></> : null;
 }
 
 function FactRow({ fact, onSaved }: { fact: ProfileFact; onSaved: () => void }) {
@@ -101,13 +103,13 @@ function FactRow({ fact, onSaved }: { fact: ProfileFact; onSaved: () => void }) 
           <div className="fact-head">
             <span className="mono small">{fact.key}</span>
             <span className={fact.class === "B" ? "chip inp" : "chip muted"}>
-              {fact.class === "B" ? "个人信息（B 级）" : "A"}
+              {fact.class === "B" ? t("个人信息（B 级）", "Personal info (class B)") : "A"}
             </span>
-            {unreviewed && <span className="chip wait">未审阅</span>}
+            {unreviewed && <span className="chip wait">{t("未审阅", "Not reviewed")}</span>}
           </div>
           <div className="muted small">
-            {fact.source ?? "—"}{fact.sourceDeleted && "（来源已删除）"}
-            {fact.claim && ` · 论断 ${fact.claim}`}{fact.confirmedAt && ` · ${fact.confirmedAt} 确认`}
+            {fact.source ?? "—"}{fact.sourceDeleted && t("（来源已删除）", " (source deleted)")}
+            {fact.claim && t(` · 论断 ${fact.claim}`, ` · claim ${fact.claim}`)}{fact.confirmedAt && t(` · ${fact.confirmedAt} 确认`, ` · confirmed ${fact.confirmedAt}`)}
           </div>
         </div>
       </div>
@@ -122,7 +124,7 @@ function FactRow({ fact, onSaved }: { fact: ProfileFact; onSaved: () => void }) 
         </div>
       ) : (
         <div className="form-grid bilingual">
-          <label><span className="muted small">中文<Unreviewed reviewed={fact.reviewed} lang="zh" present={!!fact.zh} /></span>
+          <label><span className="muted small">{t("中文", "Chinese")}<Unreviewed reviewed={fact.reviewed} lang="zh" present={!!fact.zh} /></span>
             <input value={zh} onChange={(e) => setZh(e.target.value)} /></label>
           <label><span className="muted small">English<Unreviewed reviewed={fact.reviewed} lang="en" present={!!fact.en} /></span>
             <input value={en} onChange={(e) => setEn(e.target.value)} /></label>
@@ -130,11 +132,11 @@ function FactRow({ fact, onSaved }: { fact: ProfileFact; onSaved: () => void }) 
       )}
       <div className="row">
         {changed && (
-          <button className="primary" onClick={() => void save(fact.value !== null ? { value } : { zh, en })}>保存</button>
+          <button className="primary" onClick={() => void save(fact.value !== null ? { value } : { zh, en })}>{t("保存", "Save")}</button>
         )}
         {!changed && unreviewed && (
           <button onClick={() => void save({ reviewed: [fact.zh && "zh", fact.en && "en"].filter(Boolean) as string[] })}>
-            标为已审阅
+            {t("标为已审阅", "Mark as reviewed")}
           </button>
         )}
       </div>
@@ -194,14 +196,14 @@ function CardView({ card, onSaved }: { card: ProfileCard; onSaved: () => void })
           <strong className="mono">{card.slug}</strong>
           <div className="muted small">
             {[card.kind, card.period && `${card.period.from ?? "?"} – ${card.period.to ?? "?"}`,
-              card.teamSize && `${card.teamSize} 人`, card.stack.join("、"), card.sources.join("、")]
+              card.teamSize && t(`${card.teamSize} 人`, `team of ${card.teamSize}`), card.stack.join(t("、", ", ")), card.sources.join(t("、", ", "))]
               .filter(Boolean).join(" · ")}
-            {card.roleClaim && ` · 论断 ${card.roleClaim}`}
+            {card.roleClaim && t(` · 论断 ${card.roleClaim}`, ` · claim ${card.roleClaim}`)}
           </div>
         </div>
       </div>
       <div className="form-grid bilingual">
-        <label><span className="muted small">中文名</span><input value={draft["title.zh"]} onChange={set("title.zh")} /></label>
+        <label><span className="muted small">{t("中文名", "Chinese title")}</span><input value={draft["title.zh"]} onChange={set("title.zh")} /></label>
         <label><span className="muted small">English title</span><input value={draft["title.en"]} onChange={set("title.en")} /></label>
         {ids.map((id) => (["zh", "en"] as const).map((lang) => (
           <label key={`${lang}.${id}`}>
@@ -212,8 +214,8 @@ function CardView({ card, onSaved }: { card: ProfileCard; onSaved: () => void })
         )))}
       </div>
       <div className="row">
-        {changed && <button className="primary" onClick={() => void save(false)}>保存</button>}
-        <button onClick={() => void save(true)}>{changed ? "保存并标为已审阅" : "标为已审阅"}</button>
+        {changed && <button className="primary" onClick={() => void save(false)}>{t("保存", "Save")}</button>}
+        <button onClick={() => void save(true)}>{changed ? t("保存并标为已审阅", "Save and mark as reviewed") : t("标为已审阅", "Mark as reviewed")}</button>
       </div>
       {error && <p className="error">{error}</p>}
     </div>
@@ -286,8 +288,9 @@ function Summary({ profile, onSaved }: { profile: ProfileData; onSaved: () => vo
   const currentTexts = current ? { zh: texts(current.zh), en: texts(current.en) } : null;
   return (
     <section className="card">
-      <h2>画像</h2>
-      <p className="muted small">画像只根据事实层生成（不读来源原文），中英双语四节；你手改过的小节重新生成时不覆盖，只给建议。</p>
+      <h2>{t("画像", "Summary")}</h2>
+      <p className="muted small">{t("画像只根据事实层生成（不读来源原文），中英双语四节；你手改过的小节重新生成时不覆盖，只给建议。",
+        "The summary is built only from your facts (not the original sources), in four sections, Chinese and English. Sections you edited aren't overwritten when you regenerate; you get suggestions instead.")}</p>
       {current && !candidate && (
         <div className="form-grid bilingual">
           {(["zh", "en"] as const).map((lang) => (
@@ -295,13 +298,13 @@ function Summary({ profile, onSaved }: { profile: ProfileData; onSaved: () => vo
               {current[lang].map((s) => (
                 <div key={s.id}>
                   <strong>{s.heading}</strong>
-                  {current.userEdited.includes(`${lang}.${s.id}`) && <span className="muted small"> · 用户编辑</span>}
+                  {current.userEdited.includes(`${lang}.${s.id}`) && <span className="muted small"> · {t("用户编辑", "edited by you")}</span>}
                   <p className="small" style={{ whiteSpace: "pre-wrap" }}>{s.text || "—"}</p>
                 </div>
               ))}
             </div>
           ))}
-          <p className="muted small wide">{current.generatedAt} 确认</p>
+          <p className="muted small wide">{t(`${current.generatedAt} 确认`, `Confirmed ${current.generatedAt}`)}</p>
         </div>
       )}
       {candidate && (
@@ -315,16 +318,16 @@ function Summary({ profile, onSaved }: { profile: ProfileData; onSaved: () => vo
               return (
                 <label key={mark}>
                   <span className="muted small">{lang} · {heading}
-                    {candidate.userEdited.includes(mark) && " · 用户编辑（保留）"}</span>
+                    {candidate.userEdited.includes(mark) && t(" · 用户编辑（保留）", " · edited by you (kept)")}</span>
                   <textarea rows={4} value={draft[mark] ?? ""}
                     onChange={(e) => setDraft({ ...draft, [mark]: e.target.value })} />
                   {before !== undefined && before !== draft[mark] && (
-                    <span className="muted small" style={{ whiteSpace: "pre-wrap" }}>现在：{before || "—"}</span>
+                    <span className="muted small" style={{ whiteSpace: "pre-wrap" }}>{t("现在：", "Current: ")}{before || "—"}</span>
                   )}
                   {candidate.suggestions[mark] !== undefined && (
                     <span className="small">
-                      建议：<span style={{ whiteSpace: "pre-wrap" }}>{candidate.suggestions[mark]}</span>{" "}
-                      <button onClick={() => setDraft({ ...draft, [mark]: candidate.suggestions[mark] })}>采用建议</button>
+                      {t("建议：", "Suggestion: ")}<span style={{ whiteSpace: "pre-wrap" }}>{candidate.suggestions[mark]}</span>{" "}
+                      <button onClick={() => setDraft({ ...draft, [mark]: candidate.suggestions[mark] })}>{t("采用建议", "Use suggestion")}</button>
                     </span>
                   )}
                 </label>
@@ -334,9 +337,9 @@ function Summary({ profile, onSaved }: { profile: ProfileData; onSaved: () => vo
         </>
       )}
       <div className="row">
-        <button disabled={busy} onClick={() => void generate()}>{busy && !candidate ? "生成中…" : "生成画像"}</button>
-        {candidate && <button className="primary" disabled={busy} onClick={() => void confirm()}>确认替换</button>}
-        {candidate && <button className="ghost" disabled={busy} onClick={() => setCandidate(null)}>放弃</button>}
+        <button disabled={busy} onClick={() => void generate()}>{busy && !candidate ? t("生成中…", "Generating…") : t("生成画像", "Generate summary")}</button>
+        {candidate && <button className="primary" disabled={busy} onClick={() => void confirm()}>{t("确认替换", "Confirm and replace")}</button>}
+        {candidate && <button className="ghost" disabled={busy} onClick={() => setCandidate(null)}>{t("放弃", "Discard")}</button>}
       </div>
       {error && <p className="error">{error}</p>}
     </section>

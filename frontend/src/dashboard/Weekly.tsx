@@ -1,4 +1,5 @@
 import { localDay, type JobView } from "../api";
+import { t } from "../i18n";
 import { addDays, applications, dayOf, md, submitted, weekStart } from "./metrics";
 
 // 宽度跟着周数走（每周 56），不再把 960 宽的图缩进窄列里、把坐标字缩到 7px（C023-A）
@@ -16,11 +17,11 @@ export function Weekly({ jobs }: { jobs: JobView[] }) {
   const days = applications(jobs).filter(submitted).map((j) => dayOf(j.appliedAt)).filter((d): d is string => d !== null);
   return (
     <div className="panel">
-      <h2>每周节奏</h2>
-      <p className="sub">按周统计的投递数（周一起算）</p>
-      <div className="legend"><span><i style={{ background: "var(--s1)" }} />投递</span></div>
+      <h2>{t("每周节奏", "Weekly pace")}</h2>
+      <p className="sub">{t("按周统计的投递数（周一起算）", "Applications per week (weeks start on Monday)")}</p>
+      <div className="legend"><span><i style={{ background: "var(--s1)" }} />{t("投递", "Applied")}</span></div>
       {days.length === 0
-        ? <p className="empty">还没有已投递的申请。</p>
+        ? <p className="empty">{t("还没有已投递的申请。", "No submitted applications yet.")}</p>
         : <div className="chartwrap"><Bars days={days} /></div>}
     </div>
   );
@@ -43,7 +44,7 @@ function Bars({ days }: { days: string[] }) {
   const band = (W - L - R) / weeks.length;
   const bw = Math.min(28, band / 2);
   return (
-    <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="每周投递数"
+    <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t("每周投递数", "Applications per week")}
       style={{ width: "100%", maxWidth: W, minWidth: W_MIN, height: "auto" }}>
       {[0, yMax / 2, yMax].map((v) => (
         <g key={v}>
@@ -54,7 +55,7 @@ function Bars({ days }: { days: string[] }) {
       {weeks.map((w, i) => {
         const cx = L + band * i + band / 2;
         const v = counts[i];
-        const tip = `${md(w)} 那周：投递 ${v}`;
+        const tip = t(`${md(w)} 那周：投递 ${v}`, `Week of ${md(w)}: ${v} applied`);
         const top = y(v);
         const h = y(0) - top;
         const r = Math.min(4, h);
@@ -65,7 +66,7 @@ function Bars({ days }: { days: string[] }) {
               ? <rect x={cx - bw / 2} y={y(0) - 1} width={bw} height={1} fill="var(--s1)" opacity={0.5} />
               : <path fill="var(--s1)" d={`M${cx - bw / 2},${y(0)} V${top + r} Q${cx - bw / 2},${top} ${cx - bw / 2 + r},${top} H${cx + bw / 2 - r} Q${cx + bw / 2},${top} ${cx + bw / 2},${top + r} V${y(0)} Z`} />}
             {v > 0 && <text x={cx} y={top - 4} textAnchor="middle" className="ink">{v}</text>}
-            <text x={cx} y={H - 8} textAnchor="middle">{md(w)}{w === thisWeek ? " (本周)" : ""}</text>
+            <text x={cx} y={H - 8} textAnchor="middle">{md(w)}{w === thisWeek ? t(" (本周)", " (now)") : ""}</text>
           </g>
         );
       })}

@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { api, errorText, type JobView, type SessionSummary } from "../api";
+import { t, type Text } from "../i18n";
 import { go } from "../route";
 import { LEAD } from "../status";
 import { toast } from "../toast";
@@ -21,7 +22,11 @@ import { Weekly } from "./Weekly";
 // Dashboard 页的三页签（示意页；C006-fix 全局 Dashboard：只看顶部下拉框选中的一个 Project）：Dashboard / 候选池 / 申请总表。轮次表、题库等第 6 段
 export type Tab = "dash" | "leads" | "apps";
 
-const TABS: [Tab, string][] = [["dash", "Dashboard"], ["leads", "候选池"], ["apps", "申请总表"]];
+const TABS: [Tab, Text][] = [
+  ["dash", { zh: "Dashboard", en: "Dashboard" }],
+  ["leads", { zh: "候选池", en: "Lead pool" }],
+  ["apps", { zh: "申请总表", en: "Applications" }],
+];
 const TAB_KEY = "jobapply.dashboard.tab";
 
 // 选中的页签记在本机浏览器里：从工作台回来还在同一页签
@@ -29,7 +34,7 @@ export function useTab(): [Tab, (tab: Tab) => void] {
   const [tab, setTab] = useState<Tab>(() => {
     try {
       const saved = window.localStorage.getItem(TAB_KEY);
-      return TABS.some(([t]) => t === saved) ? (saved as Tab) : "dash";
+      return TABS.some(([id]) => id === saved) ? (saved as Tab) : "dash";
     } catch {
       return "dash";
     }
@@ -46,10 +51,10 @@ export function useTab(): [Tab, (tab: Tab) => void] {
 
 export function TabBar({ tab, onChange }: { tab: Tab; onChange: (tab: Tab) => void }) {
   return (
-    <div className="tabs" role="tablist" aria-label="视图">
-      {TABS.map(([t, name]) => (
-        <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "active" : ""}
-          onClick={() => onChange(t)}>{name}</button>
+    <div className="tabs" role="tablist" aria-label={t("视图", "View")}>
+      {TABS.map(([id, name]) => (
+        <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "active" : ""}
+          onClick={() => onChange(id)}>{t(name)}</button>
       ))}
     </div>
   );
@@ -91,7 +96,8 @@ export function TabBody({ tab, jobs, sessions, reload, recent, onTab, projectId 
     }
   }
   const postingClosed = (job: JobView) =>
-    act(() => api.postingClosed(job.id), `${job.company} · ${job.title}：${job.leadStatus === "converted" ? "岗位下线，已结束" : "已下线"}`);
+    act(() => api.postingClosed(job.id), `${job.company} · ${job.title}${job.leadStatus === "converted"
+      ? t("：岗位下线，已结束", ": posting closed, application ended") : t("：已下线", ": posting closed")}`);
 
   if (tab === "leads") {
     const titles = new Map(sessions.map((s) => [s.id, s.title]));
@@ -101,10 +107,12 @@ export function TabBody({ tab, jobs, sessions, reload, recent, onTab, projectId 
     return (
       <div className="panel">
         <div className="ph">
-          <h2>候选池</h2>
-          <span className="boardnote">调研出来的岗位，按公司、再按地点分组；公司名写法不同的由模型归成一家；岗位不必和 Project 名字的方向一致</span>
+          <h2>{t("候选池", "Lead pool")}</h2>
+          <span className="boardnote">{t("调研出来的岗位，按公司、再按地点分组；公司名写法不同的由模型归成一家；岗位不必和 Project 名字的方向一致",
+            "Found by research, grouped by company, then location. The model merges name variants. Jobs may not match the Project name.")}</span>
           {failures > 0 && (
-            <button className="linkbtn failurelink" title={`跳过的 ${skipped} 个和投递失败 / 不投了都在 Dashboard 的 Failures`}
+            <button className="linkbtn failurelink" title={t(`跳过的 ${skipped} 个和投递失败 / 不投了都在 Dashboard 的 Failures`,
+                `${skipped} skipped, plus Application failed / Gave up, are under Failures on the Dashboard`)}
               onClick={() => {
                 onTab?.("dash");
                 window.setTimeout(() => document.getElementById("failures")?.scrollIntoView({ block: "start" }), 100);
@@ -116,7 +124,7 @@ export function TabBody({ tab, jobs, sessions, reload, recent, onTab, projectId 
           sessionTitle={(id) => titles.get(id)}
           onClosed={postingClosed}
           onMark={(job, status, reason) => act(() => api.markLead(job.id, status, reason),
-            `${job.company} · ${job.title}：${LEAD[status]}`)}
+            t(`${job.company} · ${job.title}：${LEAD[status]}`, `${job.company} · ${job.title}: ${LEAD[status]}`))}
           onStart={(job) => {
             // C021：直接在这个岗位自己的工作台里启动申请线程（第一轮先排简历、给修改建议），不再往 Session 发消息
             // 发现它的 Session 删了（C013）时用这个 Project 最近的一个；都没有就新建一个
@@ -125,7 +133,8 @@ export function TabBody({ tab, jobs, sessions, reload, recent, onTab, projectId 
             void act(async () => {
               const session = known ?? (await api.createSession(job.project)).session.id;
               await api.startApplication(job.id, { project: job.project, session });
-            }, `已启动 ${job.company} · ${job.title} 的工作台：先匹配简历`, () => go({ kind: "job", id: job.id }));
+            }, t(`已启动 ${job.company} · ${job.title} 的工作台：先匹配简历`,
+              `Workspace started for ${job.company} · ${job.title}. Matching your resume first.`), () => go({ kind: "job", id: job.id }));
           }} />
       </div>
     );
@@ -159,7 +168,8 @@ export function TabBody({ tab, jobs, sessions, reload, recent, onTab, projectId 
       {/* 看板下面是 Failures（C024-fix）：跳过的候选、投递失败、不投了；看板「已结束」列和时间线不再有它们 */}
       <Board jobs={filtered} />
       <Failures jobs={jobs}
-        onReopen={(job) => void act(() => api.reopen(job.id), `${job.company} · ${job.title}：已撤销，回到之前的状态`)} />
+        onReopen={(job) => void act(() => api.reopen(job.id), t(`${job.company} · ${job.title}：已撤销，回到之前的状态`,
+          `${job.company} · ${job.title}: undone, back to the previous status`))} />
       <Timeline jobs={filtered} />
     </>
   );
